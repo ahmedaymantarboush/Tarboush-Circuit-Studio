@@ -8,6 +8,7 @@
 // before the last three fixes, two fail, the unreadable file and the run files. The other six are guards against a future regression.
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,6 +35,110 @@ function makeRepo(): { dir: string; git: (...args: string[]) => void; run: () =>
   git('add', 'tracked.txt'); git('commit', '-q', '-m', 'base');
   return { dir, git, run: () => spawnSync(process.execPath, ['scripts/gate.mjs', '--only=static'], { cwd: dir, encoding: 'utf8' }) };
 }
+
+// The engine preflight: the gate has to say which engine is installed, stop when the tree is stale, and not claim a MATCH it has not
+// checked. These cases run the real gate in a temp root with a stub plan, so the exit code can only be about the preflight.
+const SHA = (c: string) => c.repeat(40);
+const PIN = {
+  name: 'esp32sim',
+  repo: 'https://github.com/example/esp32sim.git',
+  commit: SHA('a'),
+  license: 'MIT',
+  patches: [{ file: 'patches/0001.patch', sha256: 'b'.repeat(64) }],
+  outputs: ['jit.mjs'],
+  memoryMaxPages: 256,
+};
+
+/** A temp root with a pin and an install.json whose fields the test controls. */
+function makeEngineRepo(opts: { pin?: string | null; installCommit?: string; installPatches?: string[] }): { dir: string; run: (only: string) => { status: number | null; stdout: string; stderr: string } } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-pin-'));
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  for (const f of ['gate.mjs', 'gate-env.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
+  fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), `export { PARTS } from ${JSON.stringify(pathToFileURL(path.join(realRoot, 'scripts', 'gate-plan.mjs')).href)};\nexport const buildSteps = () => [['noop', process.execPath, ['-e', '0']]];\n`);
+  fs.mkdirSync(path.join(dir, 'desktop'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'desktop/esp32simRom.cjs'), '');
+  fs.mkdirSync(path.join(dir, 'engines/esp32sim'), { recursive: true });
+  const pinText = opts.pin === null ? null : opts.pin ?? JSON.stringify(PIN);
+  if (pinText !== null) fs.writeFileSync(path.join(dir, 'engines/esp32sim/pin.json'), pinText);
+  if (opts.installCommit) {
+    const dest = path.join(dir, 'desktop/vendor/esp32sim');
+    fs.mkdirSync(dest, { recursive: true });
+    const jit = Buffer.from('// installed engine stand-in\n');
+    fs.writeFileSync(path.join(dest, 'jit.mjs'), jit);
+    fs.writeFileSync(path.join(dest, 'install.json'), JSON.stringify({
+      name: 'esp32sim',
+      commit: opts.installCommit,
+      license: 'MIT',
+      patchSha256: opts.installPatches ?? [PIN.patches[0].sha256],
+      files: { 'jit.mjs': crypto.createHash('sha256').update(jit).digest('hex') },
+    }, null, 2));
+  }
+  const run = (only: string) => spawnSync(process.execPath, ['scripts/gate.mjs', `--only=${only}`], { cwd: dir, encoding: 'utf8' });
+  return { dir, run };
+}
+
+describe('the gate says which engine is installed, and stops on a stale one', () => {
+  it('stops before any step when the installed engine is not the pin, and says it is the environment', () => {
+    const { dir, run } = makeEngineRepo({ installCommit: SHA('c') });
+    try {
+      const r = run('unit-1');
+      expect(r.status).toBe(3);
+      expect(r.stderr).toMatch(/ENGINE ENVIRONMENT, NOT CODE/);
+      expect(r.stderr).toMatch(/installed commit differs from the pin/);
+      expect(r.stderr).toMatch(/npm run esp32sim:fetch/);
+      // nothing ran: no step banner, and no part-passed line
+      expect(r.stdout).not.toContain('=== gate:');
+      expect(r.stdout).toContain('MISMATCH');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('runs when the install matches the pin, and only then says MATCH', () => {
+    const { dir, run } = makeEngineRepo({ installCommit: SHA('a') });
+    try {
+      const r = run('static');
+      expect(r.stdout).toContain('-> MATCH');
+      expect(r.status).toBe(0);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('treats an install whose patches differ as a mismatch, not a match on the commit alone', () => {
+    const { dir, run } = makeEngineRepo({ installCommit: SHA('a'), installPatches: ['d'.repeat(64)] });
+    try {
+      const r = run('unit-1');
+      expect(r.status).toBe(3);
+      expect(r.stderr).toMatch(/installed patches differ from the pin/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('names an unreadable pin instead of calling it a tree with no pin', () => {
+    const { dir, run } = makeEngineRepo({ pin: '{oops' });
+    try {
+      const r = run('unit-1');
+      expect(r.status).toBe(3);
+      expect(r.stdout).toContain('PIN UNREADABLE');
+      expect(r.stdout).not.toContain('no engines/esp32sim/pin.json');
+      expect(r.stderr).toMatch(/ENGINE ENVIRONMENT, NOT CODE/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('says nothing about the engine in a tree that has no pin at all', () => {
+    const { dir, run } = makeEngineRepo({ pin: null });
+    try {
+      const r = run('static');
+      expect(r.stdout).toContain('NOT CHECKED');
+      expect(r.stderr).toBe('');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('still runs static under a mismatch, and says the engine environment is wrong', () => {
+    const { dir, run } = makeEngineRepo({ installCommit: SHA('c') });
+    try {
+      const r = run('static');
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(/static passed, but the engine environment is wrong/);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
 
 describe('the gate refuses a corpus dump anywhere in the tree, tracked or untracked', () => {
   it('an untracked dump in a subdirectory stops the gate and is named', () => {
