@@ -2,9 +2,11 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   MAX_SHARE_DECODED_BYTES,
+  MAX_SHARE_ENCODED_CHARS,
   MAX_SHARE_URL_CHARS,
   SHARE_VERSION_COMPRESSED,
   SHARE_VERSION_PLAIN,
+  browserCodec,
   buildShareUrl,
   decodeSharePayload,
   encodeSharePayload,
@@ -14,7 +16,7 @@ import {
   toBase64Url,
   type ShareCodec,
 } from '../services/shareLink';
-import { normalizeTcsProject } from '../services/exportService';
+import { PROJECT_FORMAT_VERSION, normalizeTcsProject, projectVersionRefusal } from '../services/exportService';
 import type { TcsProject } from '../types/circuit';
 
 /** Deterministic stand-in for the browser codec, so both payload shapes run here. */
@@ -176,18 +178,107 @@ describe('a link that cannot be trusted is refused, not half-loaded', () => {
     expect(res.reason).toBe('damaged');
   });
 
-  it('refuses a payload that expands past the size limit instead of inflating it', async () => {
-    const bomb: ShareCodec = {
-      deflate: async (b) => b,
-      inflate: async () => new Uint8Array(MAX_SHARE_DECODED_BYTES + 1),
-    };
-    const enc = await encodeSharePayload(demoProject(), bomb);
-    expect(enc.ok).toBe(true);
-    if (!enc.ok) return;
-    const res = await decodeSharePayload(enc.payload, bomb);
+  it('refuses a payload that expands past the size limit, even when it is valid JSON', async () => {
+    // The payload is a real project with one enormous field, so it inflates to
+    // JSON that parses and has a boards array. Removing the bound would make
+    // this load, which is the only way to know the bound is doing the refusing.
+    const big = JSON.stringify({
+      format: 'tarboush-project',
+      version: 1,
+      name: 'bomb',
+      boards: [],
+      pad: 'a'.repeat(MAX_SHARE_DECODED_BYTES + 1024),
+    });
+    const bytes = new TextEncoder().encode(big);
+    expect(bytes.length).toBeGreaterThan(MAX_SHARE_DECODED_BYTES);
+    const payload = `${SHARE_VERSION_COMPRESSED}.${toBase64Url(new Uint8Array(deflateRawSync(Buffer.from(bytes))))}`;
+    // Small on the wire: the encoded-length cap is not what refuses this one.
+    expect(payload.length).toBeLessThan(MAX_SHARE_ENCODED_CHARS);
+    expect(JSON.parse(big).boards).toEqual([]);
+
+    const res = await decodeSharePayload(payload, nodeCodec);
     expect(res.ok).toBe(false);
     if (res.ok) return;
-    expect(res.reason).toBe('damaged');
+    expect(res.reason).toBe('too-big');
+  });
+
+  it('stops a stream that expands past the limit instead of inflating all of it', async () => {
+    const codec = browserCodec();
+    // The browser codec is the one that has to bound a stream; if this runtime
+    // has no DecompressionStream the test cannot run, and says so.
+    expect(codec?.inflateStream, 'the browser codec must provide a streaming inflate').toBeTypeOf('function');
+    if (!codec?.inflateStream) return;
+    const zeros = new Uint8Array(MAX_SHARE_DECODED_BYTES + 1024);
+    const packed = new Uint8Array(deflateRawSync(Buffer.from(zeros)));
+    await expect(codec.inflateStream(packed, MAX_SHARE_DECODED_BYTES)).rejects.toThrow(/expands beyond the limit/);
+  });
+
+  it('refuses an oversized link before decoding any of it', async () => {
+    // Valid base64url of a valid project, longer than a link may be. Without the
+    // length check this decodes to a project and opens, so the check is what
+    // refuses it.
+    const json = JSON.stringify({ format: 'tarboush-project', version: 1, name: 'long', boards: [], pad: 'a'.repeat(MAX_SHARE_ENCODED_CHARS) });
+    const payload = `${SHARE_VERSION_PLAIN}.${toBase64Url(new TextEncoder().encode(json))}`;
+    expect(payload.length).toBeGreaterThan(MAX_SHARE_ENCODED_CHARS);
+    expect(JSON.parse(json).boards).toEqual([]);
+
+    const res = await decodeSharePayload(payload, nodeCodec);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('too-big');
+  });
+
+  it('loads a project whose parts are the wrong shape by dropping them, not by crashing', async () => {
+    // The shapes a hostile link uses: components that are not objects, a wire
+    // with a null end, a source group that is not a list. Each one used to reach
+    // the canvas and throw there.
+    const hostile = {
+      format: 'tarboush-project',
+      version: 1,
+      name: 'hostile',
+      boards: [{ id: 'b1', boardKind: 'esp32-c3', activeFileGroupId: 'g1' }],
+      components: [null, 7, { kind: 42 }, { id: 'led1', kind: 'led', props: 'not an object' }],
+      wires: [
+        { from: null },
+        { id: 'w1', from: { compId: 'b1', pinId: 'gpio2' }, to: { compId: 'led1', pinId: 'anode' } },
+      ],
+      fileGroups: { g1: 'not-an-array', g2: [{ name: 'main.c', content: 'int main(void){return 0;}' }, null] },
+      activeBoardId: 'b1',
+    };
+    const payload = `${SHARE_VERSION_PLAIN}.${toBase64Url(new TextEncoder().encode(JSON.stringify(hostile)))}`;
+
+    const res = await decodeSharePayload(payload, nodeCodec);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.project.components.map((c) => c.kind)).toEqual(['led']);
+    expect(res.project.components[0].props).toEqual({});
+    expect(res.project.wires).toHaveLength(1);
+    expect(Object.keys(res.project.fileGroups)).toEqual(['g2']);
+    expect(res.project.fileGroups.g2).toHaveLength(1);
+    expect(res.diagnostics.join(' ')).toMatch(/Dropped/);
+  });
+
+  it('refuses a project from a newer build instead of normalising it', async () => {
+    const future = { format: 'tarboush-project', version: PROJECT_FORMAT_VERSION + 1, name: 'future', boards: [] };
+    const payload = `${SHARE_VERSION_PLAIN}.${toBase64Url(new TextEncoder().encode(JSON.stringify(future)))}`;
+    const res = await decodeSharePayload(payload, nodeCodec);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('too-new');
+    expect(shareLinkNotice('too-new', 'it was saved by a newer version of Circuit Studio')).toContain('.tcs');
+  });
+
+  it('opens an older version, which is what the diagnostics are for', async () => {
+    const older = { format: 'tarboush-project', version: 1, name: 'older', boards: [] };
+    expect(projectVersionRefusal(older)).toBeNull();
+    const res = await decodeSharePayload(`${SHARE_VERSION_PLAIN}.${toBase64Url(new TextEncoder().encode(JSON.stringify(older)))}`, nodeCodec);
+    expect(res.ok).toBe(true);
+  });
+
+  it('reads a version that is not a number as the current one, and says so', () => {
+    const { project, diagnostics } = normalizeTcsProject({ format: 'tarboush-project', version: 'banana', boards: [] });
+    expect(project.version).toBe(PROJECT_FORMAT_VERSION);
+    expect(diagnostics.join(' ')).toMatch(/not a version number/);
   });
 
   it('refuses to build a link that no chat app would carry, and says why', async () => {

@@ -8,6 +8,7 @@ import type {
   BoardCameraConfig,
   TcsBoard,
   TcsComponent,
+  TcsFile,
   TcsProject,
   TcsWire,
 } from '../types/circuit';
@@ -26,6 +27,110 @@ export interface TcsImportResult {
  */
 /** Largest picture kept on a board's camera setting (characters of the data URL, about 8 MB). */
 export const MAX_CAMERA_IMAGE_CHARS = 8_000_000;
+
+/**
+ * The project format this build writes, and the newest one it will read.
+ *
+ * A project that says it is newer is refused rather than normalised. A newer
+ * build may have written fields this one does not know: normalising would drop
+ * them silently, and a circuit that opens looking almost right is worse than
+ * one that does not open at all. Older versions are normalised; that is what the
+ * diagnostics are for.
+ */
+export const PROJECT_FORMAT_VERSION = 1;
+
+/** Why a project must not be opened, or null when it may be. Used by every way a project arrives. */
+export function projectVersionRefusal(raw: unknown): string | null {
+  const v = raw && typeof raw === 'object' ? (raw as { version?: unknown }).version : undefined;
+  if (v === undefined || v === null) return null;
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : Number.NaN;
+  if (!Number.isFinite(n)) return `it does not say which version it is (version: ${JSON.stringify(v)})`;
+  if (n > PROJECT_FORMAT_VERSION) {
+    return `it was saved by a newer version of Circuit Studio (project version ${n}; this build reads up to ${PROJECT_FORMAT_VERSION})`;
+  }
+  return null;
+}
+
+/** True for an object that came from JSON and is not an array or null. */
+const isPlainObject = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Components from an untrusted file: each one has to be an object with a kind.
+ * A null, a number or a bare {kind: 42} reaches the canvas and throws there, so
+ * it is dropped here with a note instead. This runs for a .tcs file and for a
+ * share link, because both are the same untrusted JSON.
+ */
+function cleanComponents(raw: unknown, diagnostics: string[]): TcsComponent[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TcsComponent[] = [];
+  let dropped = 0;
+  raw.forEach((c: any, idx: number) => {
+    if (!isPlainObject(c) || typeof c.kind !== 'string' || c.kind === '') {
+      dropped++;
+      return;
+    }
+    out.push({
+      ...c,
+      id: typeof c.id === 'string' && c.id !== '' ? c.id : `comp-${idx + 1}`,
+      props: isPlainObject(c.props) ? c.props : {},
+    } as TcsComponent);
+  });
+  if (dropped > 0) diagnostics.push(`Dropped ${dropped} component(s) that could not be read (each one has to be an object with a kind).`);
+  return out;
+}
+
+/**
+ * Wires from an untrusted file: a wire is an object whose two ends are objects.
+ * A wire with a null end is a crash in the canvas, not a wire, so it is dropped
+ * with a note rather than passed on.
+ */
+function cleanWires(raw: unknown, diagnostics: string[]): TcsWire[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TcsWire[] = [];
+  let dropped = 0;
+  raw.forEach((w: any, idx: number) => {
+    if (!isPlainObject(w) || !isPlainObject(w.from) || !isPlainObject(w.to)) {
+      dropped++;
+      return;
+    }
+    const cleaned = cleanWireWaypoints(w, diagnostics);
+    out.push({ ...cleaned, id: typeof cleaned.id === 'string' && cleaned.id !== '' ? cleaned.id : `wire-${idx + 1}` } as TcsWire);
+  });
+  if (dropped > 0) diagnostics.push(`Dropped ${dropped} wire(s) that could not be read (a wire needs two ends, each an object with a pin).`);
+  return out;
+}
+
+/**
+ * Source groups from an untrusted file: group id -> list of files. A group that
+ * is not a list used to be passed straight to the editor, which then threw while
+ * rendering; it is dropped here with a note instead.
+ */
+function cleanFileGroups(raw: unknown, diagnostics: string[]): Record<string, TcsFile[]> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, TcsFile[]> = {};
+  let dropped = 0;
+  for (const [id, files] of Object.entries(raw)) {
+    if (!Array.isArray(files)) {
+      dropped++;
+      continue;
+    }
+    const kept: TcsFile[] = [];
+    for (const f of files) {
+      if (!isPlainObject(f)) {
+        dropped++;
+        continue;
+      }
+      kept.push({
+        ...f,
+        name: typeof f.name === 'string' && f.name !== '' ? f.name : 'file',
+        content: typeof f.content === 'string' ? f.content : '',
+      } as TcsFile);
+    }
+    out[id] = kept;
+  }
+  if (dropped > 0) diagnostics.push(`Dropped ${dropped} source entr${dropped === 1 ? 'y' : 'ies'} that could not be read (a source group is a list of files).`);
+  return out;
+}
 
 /** One rule for both the upload box and loading a file. SVG pictures are allowed: an <img> never runs their scripts. */
 export function checkCameraImage(url: unknown): 'ok' | 'too-big' | 'not-image' {
@@ -83,16 +188,22 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
       })
     : [];
 
+  const declaredVersion = Number(raw?.version ?? PROJECT_FORMAT_VERSION);
+  const version = Number.isInteger(declaredVersion) && declaredVersion >= 1 ? declaredVersion : PROJECT_FORMAT_VERSION;
+  if (raw?.version !== undefined && version !== declaredVersion) {
+    diagnostics.push(`The project's version (${JSON.stringify(raw.version)}) is not a version number; it is read as ${PROJECT_FORMAT_VERSION}.`);
+  }
+
   const project: TcsProject = {
     format: 'tarboush-project',
-    version: Number(raw?.version ?? 1),
+    version,
     exportedAt: String(raw?.exportedAt ?? new Date().toISOString()),
     name: String(raw?.name ?? 'Untitled Circuit'),
     boards,
-    fileGroups: raw?.fileGroups && typeof raw.fileGroups === 'object' ? raw.fileGroups : {},
+    fileGroups: cleanFileGroups(raw?.fileGroups, diagnostics),
     sourceDirs: cleanSourceDirs(raw?.sourceDirs),
-    components: Array.isArray(raw?.components) ? raw.components : [],
-    wires: Array.isArray(raw?.wires) ? raw.wires.map((w: any) => cleanWireWaypoints(w, diagnostics)) : [],
+    components: cleanComponents(raw?.components, diagnostics),
+    wires: cleanWires(raw?.wires, diagnostics),
     activeBoardId: String(raw?.activeBoardId ?? boards[0]?.id ?? ''),
     simulation: cleanSimulation(raw?.simulation),
     customComponents: Array.isArray(raw?.customComponents) ? raw.customComponents : undefined,

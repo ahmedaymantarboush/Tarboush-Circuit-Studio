@@ -11,21 +11,24 @@
  *   `1u.<base64url(json)>`              when it is not (older browsers, tests)
  *
  * The link carries the circuit and its sources. It does not carry a compiled
- * firmware image by design: the browser cannot build one, so a shared circuit
- * runs its firmware on the desktop app.
+ * firmware image by design: a browser cannot build one. What a browser does
+ * with firmware is run an image someone else built: AVR, RP2040, STM32 and
+ * RISC-V boards run an uploaded binary there. ESP32 firmware is the exception
+ * and needs the desktop app, which is where its engine runs.
  */
 import type { TcsProject } from '../types/circuit';
-import { normalizeTcsProject } from './exportService';
+import { normalizeTcsProject, projectVersionRefusal } from './exportService';
 
 /**
  * The one sentence the Share dialog shows about what a link does. Approved
- * wording: it promises the circuit and the source, and puts firmware on the
- * desktop, which is where it runs. Do not widen it to promise that the link
- * runs firmware, and do not promise a build button until that path has been
- * driven end to end by a person.
+ * wording, final: it promises the circuit and the source, says a browser cannot
+ * build firmware, and separates the boards whose images run in the browser from
+ * the ESP32, whose firmware needs the desktop app. Do not widen it to promise
+ * that the link runs or builds firmware, and do not narrow it to the desktop
+ * app alone: the in-browser runners are real.
  */
 export const SHARE_LINK_SENTENCE =
-  'The link opens this circuit and its source in any browser, with nothing installed. Building and running firmware happens in the desktop app, where the engine executes it.';
+  'The link opens this circuit and its source in any browser, with nothing installed. A browser cannot build firmware. AVR, RP2040, STM32 and RISC-V boards run an uploaded binary there; ESP32 firmware needs the desktop app.';
 
 /** Query parameter that carries the payload, in the hash: `#/editor?p=...`. */
 export const SHARE_PARAM = 'p';
@@ -42,16 +45,33 @@ export const MAX_SHARE_URL_CHARS = 60_000;
 /** Largest payload we will decode. A link is untrusted input. */
 export const MAX_SHARE_DECODED_BYTES = 8 * 1024 * 1024;
 
+/**
+ * Longest payload we will look at before decoding it. A link we build is under
+ * 60,000 characters, so this is roomy; what it stops is a link that is megabytes
+ * of base64 arriving from somewhere else, decoded and inflated just to be
+ * refused afterwards. The refusal has to cost nothing.
+ */
+export const MAX_SHARE_ENCODED_CHARS = 1_000_000;
+
+/** Thrown when a payload inflates past the limit. Caught and turned into a refusal. */
+const INFLATE_LIMIT = 'share payload expands beyond the limit';
+
 export interface ShareCodec {
   deflate: (bytes: Uint8Array) => Promise<Uint8Array>;
   inflate: (bytes: Uint8Array) => Promise<Uint8Array>;
+  /**
+   * Inflate, stopping as soon as the output passes `limit`. A codec that can
+   * stream provides this; the browser's own does. Without it the payload is
+   * inflated whole and measured afterwards, which is only safe for small ones.
+   */
+  inflateStream?: (bytes: Uint8Array, limit: number) => Promise<Uint8Array>;
 }
 
 export type ShareEncodeResult =
   | { ok: true; payload: string; chars: number; compressed: boolean }
   | { ok: false; reason: 'too-big'; payload: string; chars: number; compressed: boolean; message: string };
 
-export type ShareDecodeFailure = 'empty' | 'malformed' | 'damaged' | 'too-big' | 'not-a-project';
+export type ShareDecodeFailure = 'empty' | 'malformed' | 'damaged' | 'too-big' | 'not-a-project' | 'too-new';
 
 export type ShareDecodeResult =
   | { ok: true; project: TcsProject; diagnostics: string[] }
@@ -59,6 +79,54 @@ export type ShareDecodeResult =
 
 function hasCompressionStream(): boolean {
   return typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
+}
+
+/**
+ * The bytes as a stream. `Blob.prototype.stream` is missing in some runtimes
+ * (jsdom, for one), so the stream is built by hand when it has to be.
+ */
+function bytesToStream(bytes: Uint8Array): ReadableStream<Uint8Array> | null {
+  const g = globalThis as unknown as { ReadableStream?: typeof ReadableStream };
+  if (typeof g.ReadableStream !== 'function') return null;
+  return new g.ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  }) as ReadableStream<Uint8Array>;
+}
+
+/** Read a byte stream, stopping the moment its output passes `limit`. */
+async function readAllBounded(stream: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.length === 0) continue;
+      total += value.length;
+      // Refuse before keeping the chunk: the limit is on memory spent, not on
+      // what is reported afterwards.
+      if (total > limit) throw new Error(INFLATE_LIMIT);
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      /* the stream is already closed */
+    }
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const c of chunks) {
+    out.set(c, o);
+    o += c.length;
+  }
+  return out;
 }
 
 /** The browser's own codec, or null where it does not exist. */
@@ -71,6 +139,11 @@ export function browserCodec(): ShareCodec | null {
   return {
     deflate: (bytes) => pipe(bytes, new CompressionStream('deflate-raw')),
     inflate: (bytes) => pipe(bytes, new DecompressionStream('deflate-raw')),
+    inflateStream: (bytes, limit) => {
+      const source = bytesToStream(bytes);
+      if (!source) return Promise.reject(new Error('this runtime has no readable streams'));
+      return readAllBounded(source.pipeThrough(new DecompressionStream('deflate-raw')) as ReadableStream<Uint8Array>, limit);
+    },
   };
 }
 
@@ -150,9 +223,15 @@ export async function encodeSharePayload(
   return { ok: true, payload, chars, compressed };
 }
 
-async function inflateBounded(bytes: Uint8Array, codec: ShareCodec): Promise<Uint8Array> {
+/**
+ * Inflate without ever holding more than `limit` bytes. A codec that can stream
+ * stops at the limit; one that cannot is measured after the fact, which is only
+ * acceptable for a payload small enough to have been let through in the first place.
+ */
+async function inflateWithLimit(bytes: Uint8Array, codec: ShareCodec, limit: number): Promise<Uint8Array> {
+  if (codec.inflateStream) return codec.inflateStream(bytes, limit);
   const out = await codec.inflate(bytes);
-  if (out.length > MAX_SHARE_DECODED_BYTES) throw new Error('share payload expands beyond the limit');
+  if (out.length > limit) throw new Error(INFLATE_LIMIT);
   return out;
 }
 
@@ -169,14 +248,22 @@ export async function decodeSharePayload(
   if (tag !== SHARE_VERSION_COMPRESSED && tag !== SHARE_VERSION_PLAIN) {
     return { ok: false, reason: 'malformed', detail: `unknown link version "${tag}"` };
   }
+  // Length is checked before the base64 is decoded, so an oversized link costs a
+  // string length, not a decode and an inflate.
+  if (body.length > MAX_SHARE_ENCODED_CHARS) {
+    return { ok: false, reason: 'too-big', detail: 'the payload is longer than a link is allowed to be' };
+  }
   const raw = fromBase64Url(body);
   if (!raw) return { ok: false, reason: 'malformed', detail: 'the link payload is not valid base64url' };
   let bytes: Uint8Array = raw;
   if (tag === SHARE_VERSION_COMPRESSED) {
     if (!codec) return { ok: false, reason: 'damaged', detail: 'this link is compressed and this browser cannot decompress it' };
     try {
-      bytes = await inflateBounded(raw, codec);
-    } catch {
+      bytes = await inflateWithLimit(raw, codec, MAX_SHARE_DECODED_BYTES);
+    } catch (e) {
+      if (e instanceof Error && e.message === INFLATE_LIMIT) {
+        return { ok: false, reason: 'too-big', detail: 'the compressed payload expands past the size a link is allowed to hold' };
+      }
       return { ok: false, reason: 'damaged', detail: 'the compressed payload could not be read' };
     }
   } else if (raw.length > MAX_SHARE_DECODED_BYTES) {
@@ -191,6 +278,10 @@ export async function decodeSharePayload(
   if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as { boards?: unknown }).boards)) {
     return { ok: false, reason: 'not-a-project', detail: 'the payload is not a Circuit Studio project' };
   }
+  // A project from a newer build is refused, not normalised: this build would
+  // drop fields it does not know and open a circuit that is not the one sent.
+  const tooNew = projectVersionRefusal(parsed);
+  if (tooNew) return { ok: false, reason: 'too-new', detail: tooNew };
   const { project, diagnostics } = normalizeTcsProject(parsed);
   return { ok: true, project, diagnostics };
 }
@@ -225,6 +316,8 @@ export function shareLinkNotice(reason: ShareDecodeFailure, detail: string): str
   switch (reason) {
     case 'too-big':
       return `This link was not opened: ${detail}. Ask for the .tcs file instead.`;
+    case 'too-new':
+      return `This link was not opened: ${detail}. Open the .tcs file in the newer version of Circuit Studio instead.`;
     case 'not-a-project':
       return `This link was not opened: ${detail}.`;
     case 'damaged':

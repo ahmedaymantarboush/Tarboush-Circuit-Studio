@@ -87,6 +87,7 @@ import {
   exportSpiceNetlist,
   generateFirmwareForCircuit,
   normalizeTcsProject,
+  projectVersionRefusal,
   smartAutoWireComponent,
 } from './services/exportService';
 import { DEMO_PROJECTS, getWorkspaceUserProject } from './services/demoProjects';
@@ -1045,6 +1046,8 @@ export function App() {
   /** Open a project from any source (folder, repo, public GitHub). Custom parts travel inside the file. */
   const openProjectFromRaw = (raw: unknown, link: ProjectLink | null, notice: ToastNotice) => {
     try {
+      const tooNew = projectVersionRefusal(raw);
+      if (tooNew) throw new Error(tooNew);
       const { project: norm, diagnostics } = normalizeTcsProject(raw);
       const { customComponents: incoming, ...next } = norm;
       importHostDevices(next.hostDevices);
@@ -1121,6 +1124,11 @@ export function App() {
     reader.onload = () => {
       try {
         const raw = JSON.parse(String(reader.result));
+        const tooNew = projectVersionRefusal(raw);
+        if (tooNew) {
+          setOpenNotices((prev) => [...prev, `This project was not opened: ${tooNew}.`]);
+          return;
+        }
         const { project: norm, diagnostics } = normalizeTcsProject(raw);
         setIsRunning(false);
         setProject(norm);

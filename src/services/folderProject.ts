@@ -2,7 +2,7 @@
 // This module opens and saves it through any FolderBackend (desktop, File System Access, read-only web).
 // See docs/FOLDER-PROJECT.md for the format and the rules below.
 import type { TcsFile, TcsProject } from '../types/circuit';
-import { normalizeTcsProject } from './exportService';
+import { normalizeTcsProject, projectVersionRefusal } from './exportService';
 import { checkRelPath, type FolderBackend } from './folderBackend';
 import { entryExists } from './folderTree';
 
@@ -79,6 +79,8 @@ export async function openFolderProject(b: FolderBackend): Promise<OpenResult> {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return { status: 'invalid', message: 'project.tcs is not valid JSON.' }; }
   if (!raw || typeof raw !== 'object' || (raw as { format?: unknown }).format !== 'tarboush-project') return { status: 'invalid', message: 'project.tcs is not a Tarboush Circuit Studio project.' };
+  const tooNew = projectVersionRefusal(raw);
+  if (tooNew) return { status: 'invalid', message: `project.tcs was not opened: ${tooNew}.` };
   try {
     const { project, diagnostics } = normalizeTcsProject(raw);
     // The folder is the truth for sources: each group's files are the real files in its folder.

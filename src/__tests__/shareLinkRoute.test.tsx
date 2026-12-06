@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import App from '../App';
 import { normalizeTcsProject } from '../services/exportService';
-import { buildShareUrl, encodeSharePayload } from '../services/shareLink';
+import { buildShareUrl, encodeSharePayload, toBase64Url } from '../services/shareLink';
 import type { TcsProject } from '../types/circuit';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -82,5 +82,39 @@ describe('a share link opens the project it carries', () => {
     window.location.hash = '#/editor?p=1u.bm90IGEgcHJvamVjdA';
     await mountApp();
     expect(document.body.textContent).toMatch(/damaged|not opened/);
+  });
+
+  it('renders a hostile project-shaped link instead of a white screen', async () => {
+    // The shape that used to throw on mount: components that are not objects, a
+    // wire with a null end, a source group that is not a list. The app has to
+    // stay on screen and say what it dropped.
+    const hostile = {
+      boards: [{ id: 'b1', boardKind: 'esp32-c3', activeFileGroupId: 'g1' }],
+      components: [null, 7, { kind: 42 }],
+      wires: [{ from: null }],
+      fileGroups: { g1: 'not-an-array' },
+    };
+    const payload = `1u.${toBase64Url(new TextEncoder().encode(JSON.stringify(hostile)))}`;
+    window.history.replaceState(null, '', `#/editor?p=${encodeURIComponent(payload)}`);
+
+    await mountApp();
+
+    const text = document.body.textContent ?? '';
+    expect(text.trim().length).toBeGreaterThan(0);
+    expect(text).toMatch(/Dropped/);
+  });
+
+  it('applies a link once, even when the hash is read again', async () => {
+    // A second read of the same payload must not apply it twice: the project is
+    // rebuilt and the notices are re-shown for a link that did not change.
+    window.location.hash = '#/editor?p=9.not-a-version';
+    await mountApp();
+    const shown = () => ((document.body.textContent ?? '').match(/not a valid share link/g) ?? []).length;
+    expect(shown()).toBe(1);
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await new Promise((r) => setTimeout(r, 80));
+    });
+    expect(shown()).toBe(1);
   });
 });

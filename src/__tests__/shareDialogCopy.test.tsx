@@ -1,5 +1,7 @@
 // The Share dialog says exactly what a link does, in the approved words. A
-// copy change that widens the promise has to fail here first.
+// copy change that widens or narrows the promise has to fail here first.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import React from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,7 +17,21 @@ import { SHARE_LINK_SENTENCE } from '../services/shareLink';
  * wording; changing it is a decision, not a refactor.
  */
 const APPROVED =
-  'The link opens this circuit and its source in any browser, with nothing installed. Building and running firmware happens in the desktop app, where the engine executes it.';
+  'The link opens this circuit and its source in any browser, with nothing installed. A browser cannot build firmware. AVR, RP2040, STM32 and RISC-V boards run an uploaded binary there; ESP32 firmware needs the desktop app.';
+
+/**
+ * Claims that were in the tree at some point and are false for most boards:
+ * compiled images run in the browser for AVR, RP2040, STM32 and RISC-V, so
+ * anything that puts all firmware on the desktop overclaims, and anything that
+ * says the link runs firmware overpromises.
+ */
+const FORBIDDEN = [
+  /compiled firmware/i,
+  /runs the firmware/i,
+  /browser cannot build one/i,
+  /download the app/i,
+  /where the engine executes it/i,
+];
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { document.body.innerHTML = ''; });
@@ -31,20 +47,49 @@ const project = normalizeTcsProject({
   activeBoardId: 'b1',
 }).project;
 
+const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+
 describe('Share dialog wording', () => {
-  it('shows the approved sentence once the link is built', async () => {
+  it('shows the approved sentence, and nothing else about firmware', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     await act(async () => {
       createRoot(host).render(<ShareEmbedModal project={project} onDownloadTcs={() => {}} onClose={() => {}} />);
       await new Promise((r) => setTimeout(r, 60));
     });
-    expect(host.textContent).toContain(APPROVED);
+    const text = host.textContent ?? '';
+    expect(text).toContain(APPROVED);
     // The constant and the approved wording are the same words, so neither can
     // drift from the other without this failing.
     expect(SHARE_LINK_SENTENCE).toBe(APPROVED);
-    // The two things it must never say: that the link runs firmware, or that
-    // there is something to download.
-    expect(host.textContent).not.toMatch(/runs the firmware|download the app/i);
+    // The approved sentence is the only thing the dialog says about firmware:
+    // the word appears twice in it, so it must appear exactly twice on screen.
+    expect(count(text, 'firmware')).toBe(count(APPROVED, 'firmware'));
+    for (const bad of FORBIDDEN) expect(text).not.toMatch(bad);
+    // The .tcs download is legitimate and stays: a copy test that failed here
+    // would be aimed at the panel rather than at the sentence.
+    expect(text).toContain('.tcs');
+    expect(text).toMatch(/Download/i);
+  });
+
+  it('keeps the old claim out of the whole source tree, not just this dialog', () => {
+    // The false sentence lived in this dialog and then in a comment; it is a
+    // claim about boards, so it must not come back anywhere in the app.
+    const roots = [join(process.cwd(), 'src')];
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(name)) files.push(p);
+      }
+    };
+    for (const r of roots) walk(r);
+    expect(files.length).toBeGreaterThan(100);
+    // This file names the claim in its pattern, so it is the one file exempt.
+    const offenders = files.filter(
+      (f) => !f.endsWith('shareDialogCopy.test.tsx') && /Compiled firmware runs in the desktop app|browser cannot build one, so a shared circuit/i.test(readFileSync(f, 'utf8')),
+    );
+    expect(offenders).toEqual([]);
   });
 });
