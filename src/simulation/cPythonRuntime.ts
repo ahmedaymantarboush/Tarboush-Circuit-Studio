@@ -3052,6 +3052,7 @@ function transpileMicroPythonToCLike(src: string): string {
   let lambdaN = 0;
   let forN = 0;
   let classSkip = -1; // indent of a class line whose body is being dropped
+  let forSkip = -1; // indent of a for line whose whole loop was skipped (its body is dropped, not run with a wrong iterable)
   const tryAt = new Set<number>(); // indents where a try/except chain just closed (an else: there runs when nothing was raised)
   const indentStack = [0];
   // THE SKIP NOTICE RULE lives here and in skipNotice() below: every `__note("...")` the transpiler emits for a
@@ -3156,6 +3157,8 @@ function transpileMicroPythonToCLike(src: string): string {
 
     // a class body is dropped (not modelled); the class line says so
     if (classSkip >= 0) { if (indent > classSkip) continue; classSkip = -1; }
+    // a loop the transpiler cannot model is skipped whole: its body belongs to a loop that did not run
+    if (forSkip >= 0) { if (indent > forSkip) continue; forSkip = -1; }
     if (!/^(except|finally|else)\b/.test(trimmed)) tryAt.delete(indent);
     if (/^class\s/.test(trimmed)) { emit('__note("a class definition is not modelled; its methods and attributes do not exist, so using the class gives wrong results");'); classSkip = indent; continue; }
     // try / except / else / finally become __try { } __except (A, B) __as e { } __else { } __finally { }; the engine runs them (see PyException)
@@ -3238,11 +3241,14 @@ function transpileMicroPythonToCLike(src: string): string {
       if (/\sif\s.+\selse\s/.test(maskStr(inSrc))) emit('__note("a conditional expression (A if C else B) in this form is not modelled; its value is wrong");');
     }
     // dict/set literals and tuples are not modelled: say so instead of running them as something else
+    // A dict/set literal cannot be modelled and cannot be emitted as C either: the raw line would stop the C parser there and
+    // the whole rest of the program would silently not run. The note is raised and the statement is skipped, so the rest runs.
+    let dictStmt = false;
     if (!/^(for|while|if|elif|else|def|class|import|from|except|try|finally)\b/.test(trimmed)) {
       const parts: string[] = [];
       mapOutsideStrings(trimmed, (c) => { parts.push(c); return c; });
       const code = parts.join(' ');
-      if (/[{}]/.test(code)) emit('__note("a dict or set literal ({...}) is not modelled; reading it or its keys gives nothing useful");');
+      if (/[{}]/.test(code)) { emit('__note("a dict or set literal ({...}) is not modelled; the statement was skipped");'); dictStmt = true; }
       const topComma = (t: string, base: number): boolean => { let d = base; for (const ch of t) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d--; else if (ch === ',' && d === 0) return true; } return false; };
       const am = /^([^=()[\]{}]*?)=(?!=)(.*)$/.exec(code);
       const rm = /^return\s+(.*)$/.exec(code);
@@ -3473,7 +3479,7 @@ function transpileMicroPythonToCLike(src: string): string {
           continue;
         }
       }
-      if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(')) emit('__note("a for loop over something other than range() or a plain list name is not modelled; the loop body does not run correctly");');
+      if (/^for\s.+\sin\s.+:$/.test(line) && !line.includes(' in range(')) { emit('__note("a for loop over something other than range() or a plain list name is not modelled; the loop was skipped");'); forSkip = indent; continue; }
     }
     // lambda a, b: expr  ->  a hoisted function that returns expr; the line keeps only its name
     const lamAt = (t: string): number => { const m = /(?<!\w)lambda(?=[\s:])/.exec(pyBlankText(t)); return m ? m.index : -1; }; // `lambda x:` and `lambda:` (no parameter)
@@ -3620,6 +3626,7 @@ function transpileMicroPythonToCLike(src: string): string {
       const fm = /^for\s+([A-Za-z_]\w*)\s+in\b/.exec(line);
       if (fm) modAssigned.add(fm[1]);
     }
+    if (dictStmt) continue; // skipped above, with its note
     emit(line + ';');
   }
   while (indentStack.length > 1) {
