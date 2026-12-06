@@ -2793,6 +2793,9 @@ function flattenClasses(lines: string[]): string[] {
         const params = dm[2].split(',').map((x) => x.trim()).filter(Boolean);
         const selfName = params[0]?.replace(/[=:].*$/, '').trim();
         if (!selfName || !/^[A-Za-z_]\w*$/.test(selfName) || excBase || params.some((x) => x.startsWith('*'))) { ok = false; break; }
+        // The stamp here is load-bearing, not redundant: emit() would stamp at the expanded index, which matches the
+        // source line only when the class body has no blank or comment line (measured 2026-12-06: line 2 instead of
+        // line 3). Two tests in mpySkipNotice.test.ts pin that and go red when this stamp is removed.
         if (/^__\w+__$/.test(dm[1]) && !['__init__', '__str__', '__repr__'].includes(dm[1])) emitted.push(stampNotes(`__note("the special method ${dm[1]} of ${name} is only called by its name, not by an operator or a built-in")`, i + k + 2));
         emitted.push(`def ${name}__m_${dm[1]}(${dm[2]}):`);
         for (const bl of body.slice(k + 1, e2)) {

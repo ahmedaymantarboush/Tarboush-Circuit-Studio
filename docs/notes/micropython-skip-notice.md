@@ -10,7 +10,11 @@ Where the rule lives (two places, both in `src/simulation/cPythonRuntime.ts`):
   line whose whole code is one note call is stamped, because the emitted C still carries program text and a program
   string can read like a note: `print('__note("hello")')` must print `__note("hello")`, not `__note("hello", 1)`. The
   hoisted lambda line holds more than its note, so that note is stamped where it is built (`noteAt()`). A note the
-  post-pass adds with no line to name (a def-local read at module level) stays unstamped;
+  post-pass adds with no line to name (a def-local read at module level) stays unstamped.
+  The explicit stamp at the class special-method site is load-bearing, not redundant: measured on 2026-12-06, with a blank
+  line or a comment line between the class head and the method, removing it makes the notice report line 2 where the method
+  is on line 3, because `emit()` then stamps at the expanded index. Two tests in `mpySkipNotice.test.ts` pin line 3 for
+  those shapes and go red when the stamp is removed; do not "simplify" it away;
 - the runtime prints the line: `skipNotice()`, called from the `__note` handler. It dedupes by line and text, so a skip
   inside a loop prints once and cannot flood the log or bury the real serial output, and it names what was skipped and
   where. `SIM_SKIP_PREFIX` (`[SIM-SKIP]`) is the greppable prefix.
