@@ -58,15 +58,22 @@ export const INFLATE_LIMIT = 'share payload expands beyond the limit';
 
 export interface ShareCodec {
   deflate: (bytes: Uint8Array) => Promise<Uint8Array>;
+  /**
+   * Unbounded inflate. The decoder never calls it: it stays on the interface so
+   * a test can hand in a codec that would happily return a whole project here,
+   * which is how the decoder's use of the bounded path is pinned. If this member
+   * ever disappears, that test has to be rewritten around something else, and
+   * that is worth knowing.
+   */
   inflate: (bytes: Uint8Array) => Promise<Uint8Array>;
   /**
    * Inflate, stopping as soon as the output passes `limit`, and throw with
    * INFLATE_LIMIT as the message when it does.
    *
-   * Required, not optional, on purpose. A codec that inflated whole and was
-   * measured afterwards would spend the memory before refusing, which is the
-   * defect this file exists to avoid; leaving the method optional makes that a
-   * convention someone can drop, and a required method makes it a type error.
+   * Required, not optional, on purpose: making it required means omitting the
+   * method is a type error rather than a convention someone can drop. It does
+   * not stop an implementation from ignoring the limit, which is why the decoder
+   * also checks the size of what it gets back.
    */
   inflateStream: (bytes: Uint8Array, limit: number) => Promise<Uint8Array>;
 }
@@ -257,6 +264,13 @@ export async function decodeSharePayload(
         return { ok: false, reason: 'too-big', detail: 'the compressed payload expands past the size a link is allowed to hold' };
       }
       return { ok: false, reason: 'damaged', detail: 'the compressed payload could not be read' };
+    }
+    // The codec is required to bound, but a codec is code: an implementation that
+    // ignores its limit compiles fine. The array already exists by now, so
+    // measuring it costs nothing, and this is the only thing that catches such an
+    // implementation - the memory is spent either way, but the link is refused.
+    if (bytes.length > MAX_SHARE_DECODED_BYTES) {
+      return { ok: false, reason: 'too-big', detail: 'the compressed payload expands past the size a link is allowed to hold' };
     }
   } else if (raw.length > MAX_SHARE_DECODED_BYTES) {
     return { ok: false, reason: 'too-big', detail: 'the payload is larger than a link is allowed to be' };

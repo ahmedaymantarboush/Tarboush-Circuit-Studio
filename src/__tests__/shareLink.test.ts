@@ -32,8 +32,10 @@ const nodeCodec: ShareCodec = {
     try {
       return new Uint8Array(inflateRawSync(Buffer.from(b), { maxOutputLength: limit }));
     } catch (e) {
-      const code = (e as { code?: string }).code;
-      if (code === 'ERR_BUFFER_TOO_LARGE' || code === 'ERR_OUT_OF_RANGE') throw new Error(INFLATE_LIMIT);
+      // Only the limit being hit means the payload is too big. ERR_OUT_OF_RANGE
+      // is a bad limit value, which is our bug and must not read as a property of
+      // the payload.
+      if ((e as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw new Error(INFLATE_LIMIT);
       throw e;
     }
   },
@@ -293,6 +295,72 @@ describe('a link that cannot be trusted is refused, not half-loaded', () => {
     const { project, diagnostics } = normalizeTcsProject({ format: 'tarboush-project', version: 'banana', boards: [] });
     expect(project.version).toBe(PROJECT_FORMAT_VERSION);
     expect(diagnostics.join(' ')).toMatch(/not a version number/);
+  });
+
+  it('refuses a codec whose unbounded inflate would hand back a whole project', async () => {
+    // The decoder has to use the bounded path. This codec is the bait: its
+    // unbounded member returns a valid project and its bounded member refuses.
+    // A decoder reverted to inflate-then-measure would load the project here and
+    // this test would pass a project instead of a refusal.
+    const project = demoProject();
+    const json = JSON.stringify(project);
+    const bait: ShareCodec = {
+      deflate: async (b) => new Uint8Array(deflateRawSync(Buffer.from(b))),
+      inflate: async () => new TextEncoder().encode(json),
+      inflateStream: async () => { throw new Error(INFLATE_LIMIT); },
+    };
+    const enc = await encodeSharePayload(project, bait);
+    expect(enc.ok).toBe(true);
+    if (!enc.ok) return;
+    expect(enc.compressed).toBe(true);
+
+    const res = await decodeSharePayload(enc.payload, bait);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('too-big');
+  });
+
+  it('refuses a codec that ignores its limit and returns an oversized array', async () => {
+    // An implementation can satisfy the required method and still ignore the
+    // limit. The decoder measures what it gets back, so this is refused anyway.
+    const project = demoProject();
+    const overLimit = new TextEncoder().encode(
+      JSON.stringify({ format: 'tarboush-project', version: 1, name: 'over', boards: [], pad: 'a'.repeat(MAX_SHARE_DECODED_BYTES + 16) }),
+    );
+    const lax: ShareCodec = {
+      deflate: async (b) => new Uint8Array(deflateRawSync(Buffer.from(b))),
+      inflate: async () => overLimit,
+      inflateStream: async () => overLimit,
+    };
+    const enc = await encodeSharePayload(project, lax);
+    expect(enc.ok).toBe(true);
+    if (!enc.ok) return;
+
+    const res = await decodeSharePayload(enc.payload, lax);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('too-big');
+  });
+
+  it('treats a bad limit value as a damaged codec, not as a payload that is too big', async () => {
+    // ERR_OUT_OF_RANGE means the limit we passed was wrong, which is our bug. It
+    // must not be reported to the reader as a property of the payload.
+    const broken: ShareCodec = {
+      deflate: async (b) => new Uint8Array(deflateRawSync(Buffer.from(b))),
+      inflate: async () => new Uint8Array(),
+      inflateStream: async () => {
+        const e = new Error('The value of "options.maxOutputLength" is out of range');
+        (e as { code?: string }).code = 'ERR_OUT_OF_RANGE';
+        throw e;
+      },
+    };
+    const enc = await encodeSharePayload(demoProject(), broken);
+    expect(enc.ok).toBe(true);
+    if (!enc.ok) return;
+    const res = await decodeSharePayload(enc.payload, broken);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('damaged');
   });
 
   it('refuses to build a link that no chat app would carry, and says why', async () => {
