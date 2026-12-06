@@ -48,9 +48,9 @@ rule needs a numeric `entryPoint` or `baseAddress` to fire.
 
 `scripts/gate.mjs` sets `ESP32SIM_REQUIRED=1` before any step (line 20 in this tree; `:16` from `5a890013` on, and `:15`
 in the tree the ledger row was written on) so that a missing engine fails a test file instead of skipping it. Twelve
-engine-required test files gated themselves with a plain `describe.skip` and never read the flag - the twelve are the
-ones the row lists, and `5a890013` is the commit that replaced them - so on a host whose engine install was missing or
-stale the gate could report green while they never ran.
+engine-required test files gated themselves behind a skip that never read the flag - the twelve are the ones the row
+lists, and `5a890013` is the commit that replaced them - so on a host whose engine install was missing or stale the gate
+could report green while they never ran.
 
 Observed 2026-12-04: a gate run on `fcb2c6ca` reported all four parts green with 60 unit-1 and 5 unit-2 skips, because
 `desktop/vendor/esp32sim` carried 4 patches where that tree's pin wanted 6 (today's pin carries 10). The strongest claims
