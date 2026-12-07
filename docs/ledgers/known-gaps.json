@@ -2406,7 +2406,7 @@
     {
       "id": "fw-mpy-assert-names-an-uncomputed-value-for-a-skip",
       "area": "firmware",
-      "summary": "The assert path at cPythonRuntime.ts:7234 has the same conflation row 13 removed from pyErr: `if (this.fbGlobal || this.fbClassAttr || this.taintMark() !== this.stmtMark)` renders one sentence, \"the simulator could not compute a value this assert uses, and that value may be what failed here\", so a statement the simulator skipped (__note, the fbGlobal cause) before an assert is reported as an uncomputed value. Found by inspection while fixing row 13; the sentence is false on the skip cause and on the class-attribute cause in the same way, and the assert is suppressed in all three cases, which is the behaviour that must stay.",
+      "summary": "The assert path at cPythonRuntime.ts:7267 has the same conflation row 13 removed from pyErr: `if (this.fbGlobal || this.fbClassAttr || this.taintMark() !== this.stmtMark)` renders one sentence, \"the simulator could not compute a value this assert uses, and that value may be what failed here\", so a statement the simulator skipped (__note, the fbGlobal cause) before an assert is reported as an uncomputed value. Found by inspection while fixing row 13; the sentence is false on the skip cause and on the class-attribute cause in the same way, and the assert is suppressed in all three cases, which is the behaviour that must stay.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",

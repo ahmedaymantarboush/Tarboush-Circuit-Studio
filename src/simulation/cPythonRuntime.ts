@@ -5888,10 +5888,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** The error MicroPython raises here: an exception an except clause can take, or that stops the program with a traceback. */
   private pyErr(name: string, msg: string, fallback: any = 0): any {
-    // Two different reasons can keep an error from being judged real, and each says its own. An earlier statement was
-    // skipped (the simulator does not model it), so what this statement sees is unknown; or a value this statement used
-    // could not be computed, and that value may be what failed. One sentence for both was false on the first: after a
-    // skipped statement, `print(1 // 0)` said a value in that statement could not be computed, and nothing in it was.
     // Three different events keep an error from being judged real, and each names only itself. A statement the simulator
     // skipped (__note) leaves what this statement sees unknown. A value this statement used could not be computed, and may
     // be what failed. A class attribute could not be computed earlier in the run (__classattr), and it is read through the
