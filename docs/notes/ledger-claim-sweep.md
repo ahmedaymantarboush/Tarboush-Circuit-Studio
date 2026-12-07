@@ -27,6 +27,16 @@ Counts, classes kept separate:
 | consistent with the claim | 27 |
 | not firmware, no probe can settle | 27 |
 
+### Standing rule: a fix carries a red proof
+
+Every fix carries a red proof, recorded in the commit message or the pack: the
+source change stashed, the new tests run against the parent, the number of
+failures stated, and the same tests passing with the change in place. A test
+that cannot fail on the parent is a weaker guarantee than it looks - the same
+defect class as a vacuous check. This sweep found rows whose pin was written in
+the same commit as the fix, so their pins could never have been red; where that
+is true the row says so rather than implying a parent commit exists.
+
 ## 1. Ledger disagreements
 
 ### 1a. Claims a notice where the tree is silent
@@ -102,7 +112,11 @@ reason, not because it is less wrong.
    silent where MicroPython raises. `print(isnan(), isinf(), isfinite())` prints
    `1 0 0` with no notice; `print(range())` prints 0 with a notice whose cause is
    wrong (see the inventory).
-5. Wrong-value family: `fw-mpy-bool-identity-and-members` (`1 is 1.0` is True),
+5. Wrong-value family: `fw-mpy-in-operand-not-taken` (the operators B found):
+   `print(1 in (0, 1) * 2)` prints `1` where python3 prints True - loud, but the
+   value is wrong and one of its three notices is "The call returned 0 and did
+   nothing", which is false, since no call returned anything. Then
+   `fw-mpy-bool-identity-and-members` (`1 is 1.0` is True),
    `fw-mpy-min-max-of-two-text-silent` (97, silent), `fw-mpy-adjacent-literal-concat`
    (`'''ab''' 'cd'` prints ab, `b'ab' b'cd'` prints b'ab' - the second literal is
    dropped), `fw-mpy-zip-range-modelled-limits` (residual limits only).
@@ -160,3 +174,69 @@ that produced it.
   (dead) set of case clauses, never the first.
 - `fw-mpy-min-max-of-two-text-silent`: still silent and still wrong, but the
   value is 97, not NaN. Reword to measured behaviour; do not close.
+
+## 6. Scope of the ledger-only commit
+
+Counts move from 210 entries / 136 open / 56 closed / 18 mitigated to
+211 entries / 133 open / 60 closed / 18 mitigated: 136 - 4 + 1 = 133 open,
+56 + 4 = 60 closed, 210 + 1 = 211 entries, mitigated untouched at 18.
+
+### Rows it closes (4)
+
+| row | pin | behaviour moved in |
+|---|---|---|
+| `fw-mpy-in-test-range-operand-wrong-value` | `2ab252b8`, `src/__tests__/mpyInRangeMembership.test.ts` | the same commit - the pin and the fix landed together, so the pin could never be red on its parent; the close text says so |
+| `fw-mpy-while-in-set-literal-halts` | `6ec5b7cf`, `src/__tests__/mpyWhileInOperand.test.ts` | `851653ed` (source only) |
+| `fw-mpy-in-rhs-binary-silent` | `9d40c5fb` (the same commit as its fix) and `60f65647` for the text/bytes repetition forms | `9d40c5fb` |
+| `fw-mpy-inner-def-value-in-print-if-for-silent` | `src/__tests__/mpyInnerDefValue.test.ts`: stored and never called, `if g:` taken, a name the outer body rebinds, a sibling's own local | `ad88a6b7` (the lift, carrying its own test cases in the same commit), extended by `b302a55c` and `9b527497`, each also test-and-source in one commit |
+
+### Rows it rewords to measured behaviour (6)
+
+- `fw-mpy-mixed-chain-in-operand-halts` -> split: the halt half is stale (the
+  chain runs), the tail case `print(1 in range(2) in [True])` prints True where
+  python3 prints False, silently.
+- `fw-mpy-ternary-in-arithmetic-gives-zero` -> both measured forms are right now
+  (`[1 if a else 2]` is `[1]`, `l[0] = 5 if a else 6` is `[5, 0]`), and the
+  notice that fires is false.
+- `fw-mpy-elif-runs-both-branches` -> runs a, y, b, correct; the claim is stale.
+- `fw-mpy-math-module-unresolved-bare-inverted` -> `math.sqrt(4)` prints 2,
+  silent; the inversion is gone for that call.
+- `fw-mpy-dict-literal-truncates-file` -> no truncation, and a notice fires
+  saying the literal is not modelled and the statement was skipped.
+- `fw-mpy-min-max-of-two-text-silent` -> still silent and still wrong, but the
+  value is 97, not NaN.
+
+### id/text rows (2 left after the close) and what they become
+
+- `fw-mpy-in-rhs-call-silent`: the id says silent, the text says the value is
+  still wrong but loud (a notice names the `.format()` call). Keep the id,
+  rewrite the opening to "loud but wrong", leave it open - a value defect, not
+  a silence defect.
+- `fw-mpy-float-whole-number-silent`: the text already carves out `//` and `%`
+  as noted. Keep the id, rewrite the opening to "silent except where a float
+  literal meets `/ // %` in one expression, which is noted".
+
+### Row it adds (1), verbatim from B, measured at 76e5f5ba
+
+`fw-mpy-list-repeat-attribute-count`, placed as `entries[0]`, above
+`fw-mpy-inner-def-alias-parameter-returns-0` (newest-first within the firmware
+block). Loud, wrong value, wrong cause. The silent state it was first filed
+against exists only at `3c1a274a`, where a list-repetition guard made the
+bit_length shape silent; that guard was reverted in `76e5f5ba`, so the row's
+substance is unchanged and the silence is history, not current behaviour.
+
+It names four notice strings. Two are already section 4's instances 4 and 5;
+the two that are new join the inventory as instances 12 and 13:
+
+12. `len([0] * n.bit_length())`: "only lists and strings are supported; 0 was
+    returned" - the count is an int attribute access, and nothing at the site
+    checked what kind of object it was.
+13. `len([0] * s.count('a'))`: "the list would be longer than 10000 items, which
+    the simulator does not hold" - on a list that would hold one item.
+
+### Order of work
+
+The commit runs only after B passes the landed tree, with
+`node scripts/check-ledgers.mjs` green, entries written with
+`json.dump(indent=2, ensure_ascii=False)` and a trailing newline, no duplicate
+ids or urls, and the counts arithmetic quoted in the commit message.
