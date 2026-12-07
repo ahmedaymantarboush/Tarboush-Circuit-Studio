@@ -2424,6 +2424,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Give the assert path the three-cause split pyErr now has (skipped / this statement used an uncomputed value / a class attribute earlier in the run), keep the suppression identical, and pin the notice text for all three, as mpyPyErrCause.test.ts does for pyErr.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-forward-call-prints-a-later-defs-value",
+      "area": "firmware",
+      "summary": "A top-level call to a function defined further down the file runs the later definition and prints its real result, with no notice at all. Measured on develop 2b037c54: print(g()) placed before def g(): return 1 prints 1 and then carries on, where python3 raises NameError because g is not bound yet. The value is plausible and correct-looking, so nothing on the screen says a function that does not exist at that point was called. The neighbouring shape already does the right thing - x = g followed by print(x) gives the no-assignment notice - so this is a defect against the simulator's own standard and not only against python3. The site is the transpiler rather than the runtime: every module-level def is hoisted out of app_main into a C function at transpile time, so the call compiles to a call to the hoisted function and no name table is read.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Refuse, do not note: a note would keep running with a value python3 never produces, and the def is modelled fine, so the resolution order is the only thing wrong. The transpiler already holds the source lines, already builds the set of names that are only ever a def or a lambda, and knows each def's line, so 'a top-level call to a name that is only ever a def, above that def's line' is a fact it can check and the fix belongs there. Scope: top-level statements only. The message names only what was checked - the def's line is after the call's line, and the name is only ever a def. Pin: a call from a def body that runs after the def stays silent. Before landing, check the built-in samples and the test suite for a top-level forward call and fix any that exists rather than exempting it, and put that check in the commit message as evidence. Placement: for a call inside a larger expression the raise must land where python3 raises - print(f(), g()) runs f before raising at g, so a statement-level substitution that skips f's side effects would lose a GPIO write in a hardware simulator. Either position it exactly or record that case here as a known limit.",
+      "added": "2026-12-07"
     }
   ]
 }
