@@ -66,3 +66,57 @@ describe('a top-level forward call is refused, as python3 refuses it', () => {
     expect(r.out).not.toContain('after');
   });
 });
+
+describe('a call inside a lambda body is not a forward call: the body runs when the lambda is called', () => {
+  it('a lambda built above the def it calls, then called after it', () => {
+    // python3 prints 1: the lambda is built on line 1 and g is looked up when f() runs, by which time g exists
+    const r = run("f = lambda: g()\ndef g():\n    return 1\nprint(f())");
+    expect(r.out).toEqual(['1']);
+    expect(r.text).toBe('');
+  });
+  it('a timer callback written as a lambda above its handler', () => {
+    // ordinary firmware, and the whole statement has to run: python3 prints setup and so must the simulator
+    const r = run("t = machine.Timer(0)\nt.init(period=10, callback=lambda x: tick())\ndef tick():\n    return 1\nprint('setup')");
+    expect(r.out).toEqual(['setup']);
+    expect(r.out.join('\n')).not.toContain('Traceback');
+    expect(r.text).not.toContain('NameError');
+  });
+  it('a call beside the lambda, outside its body, is still refused', () => {
+    // python3 raises at g(): the lambda is one argument of print and g() is another, evaluated by print at the call
+    const r = run("print(lambda: 1, g())\ndef g():\n    return 2\nprint('after')");
+    expect(r.out).toContain('Traceback (most recent call last):');
+    expect(r.out).toContain(NAME_ERROR);
+    expect(r.out).not.toContain('after');
+  });
+});
+
+describe('the lambda body ends where python3 ends it', () => {
+  it('a lambda the line calls where it stands is not deferred, so its body is refused', () => {
+    // python3 raises: the lambda is built and called on the same line, so g is looked up before it exists
+    const r = run("print((lambda: g())())\ndef g():\n    return 1\nprint('after')");
+    expect(r.out).toContain('Traceback (most recent call last):');
+    expect(r.out).toContain(NAME_ERROR);
+    expect(r.out).not.toContain('after');
+  });
+  it('a comma inside the body own brackets does not end the body', () => {
+    const dict = run("f = lambda: {'a': g(), 'b': 2}\ndef g():\n    return 1\nprint('after')");
+    expect(dict.out).toEqual(['after']);
+    const tup = run("f = lambda: g((1, 2))\ndef g(p):\n    return 1\nprint('after')");
+    expect(tup.out).toEqual(['after']);
+  });
+  it('a nested dict inside a call inside the body stays deferred', () => {
+    const r = run("t = machine.Timer(0)\nt.init(callback=lambda x: run({'k': tick(), 'j': 2}))\ndef run(d):\n    return 1\ndef tick():\n    return 1\nprint('after')");
+    expect(r.out).toEqual(['after']);
+  });
+  it('a lambda after a semicolon is still a lambda body, and a call after that semicolon is still refused', () => {
+    const built = run("h = 1; f = lambda: g()\ndef g():\n    return 1\nprint('after')");
+    expect(built.out).toEqual(['after']);
+    const called = run("f = lambda: 1; print(g())\ndef g():\n    return 1\nprint('after')");
+    expect(called.out).toContain('Traceback (most recent call last):');
+    expect(called.out).not.toContain('after');
+  });
+  it('parameters carrying brackets and commas do not move the body', () => {
+    const r = run("f = lambda a=(1, 2), b=3: g()\ndef g():\n    return 1\nprint('after')");
+    expect(r.out).toEqual(['after']);
+  });
+});

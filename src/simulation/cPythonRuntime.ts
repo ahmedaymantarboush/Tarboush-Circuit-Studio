@@ -3065,8 +3065,8 @@ function transpileMicroPythonToCLike(src: string): string {
   // A top-level call to a name that is only ever a def, on a line above that def, is a NameError in python3: the def has not
   // run yet. Every module-level def is hoisted to a C function, so the call would otherwise run it and print a value python3
   // never produces, with nothing on the bus. Refuse at that line instead, naming only what this check saw: the def's line is
-  // after the call's line, and the name is only ever a def. Top-level statements only - a call inside a def body resolves at
-  // call time, so source order there is not evidence. The refusal keeps python3's evaluation order: the whole arguments that
+  // after the call's line, and the name is only ever a def. Top-level statements only - a call inside a def body, or inside a
+  // lambda body, resolves at call time, so source order there is not evidence. The refusal keeps python3's evaluation order: the whole arguments that
   // come before the refused call, in every bracketed list that encloses it, are evaluated in order as statements, and the
   // raise follows them, so `print(f(), g())` prints what f prints and then raises. A preceding expression that is not a whole
   // argument (the left operand of `print(f() + g())`) is still not evaluated; that remainder is recorded as
@@ -3133,6 +3133,51 @@ function transpileMicroPythonToCLike(src: string): string {
       return levels.reverse().flat();
     };
     const isBlockHeader = (s: string): boolean => /^\s*(if|elif|else|for|while|with|try|except|finally|def|class)\b/.test(s);
+    // A lambda is built where it stands and its body runs when it is called, so a call inside one is not a forward call:
+    // `t.init(period=10, callback=lambda x: tick())` above `def tick` is ordinary firmware, and python3 runs it. A lambda body
+    // starts after the ':' that closes its parameters and ends at the ',' or ';' at the lambda's own bracket depth, at the
+    // closing bracket of the list it sits in, or at the end of the statement. Positions come from the blanked text.
+    const lambdaBodyRanges = (b: string): Array<[number, number]> => {
+      const ranges: Array<[number, number]> = [];
+      for (let i = 0; i < b.length; i++) {
+        if (!b.startsWith('lambda', i) || /[\w.]/.test(b[i - 1] ?? '')) continue;
+        let depth = 0;
+        for (let k = 0; k < i; k++) { const c = b[k]; if ('([{'.includes(c)) depth++; else if (')]}'.includes(c)) depth--; }
+        let d = depth, colon = -1;
+        for (let k = i + 6; k < b.length; k++) {
+          const c = b[k];
+          if ('([{'.includes(c)) d++;
+          else if (')]}'.includes(c)) { d--; if (d < depth) break; }
+          else if (c === ':' && d === depth) { colon = k; break; }
+        }
+        if (colon < 0) continue;
+        let end = b.length; d = depth;
+        for (let k = colon + 1; k < b.length; k++) {
+          const c = b[k];
+          if ('([{'.includes(c)) d++;
+          else if (')]}'.includes(c)) { d--; if (d < depth) { end = k; break; } }
+          else if ((c === ',' || c === ';') && d === depth) { end = k; break; }
+        }
+        // a lambda the same line calls where it stands - (lambda: g())() - runs its body at that line, so a call inside it is
+        // not deferred and must stay refused: the body ends on the closing bracket and the next thing is its own call.
+        let invoked = false;
+        if (end < b.length && ')]}'.includes(b[end])) {
+          let j = end + 1;
+          while (j < b.length && b[j] === ' ') j++;
+          invoked = b[j] === '(';
+        }
+        if (!invoked) ranges.push([colon + 1, end]);
+      }
+      return ranges;
+    };
+    // What else in the language defers evaluation, and where this check stands on each (measured on fda6b984 with the lambda
+    // rule in): a def body is deferred until the call, excluded by insideDef; a lambda body is deferred, excluded above; a
+    // list, set or dict comprehension runs at the line that writes it, so a forward call inside one is refused, and python3
+    // raises there too; a class body runs at its line and is refused, as python3 raises; a generator expression's body is
+    // deferred like a lambda's and is NOT excluded, so `x = (g() for _ in range(1))` above `def g` is refused where python3
+    // prints on (fw-mpy-forward-call-in-a-generator-expression). The inverse is recorded too: a lambda a callee runs on the
+    // same line, as in `sorted(items, key=lambda v: parse(v))`, does raise in python3 and is now left alone
+    // (fw-mpy-forward-call-in-a-lambda-that-runs-on-the-line).
     // one statement can become several lines, so the line set is rebuilt until nothing changes: an evaluated argument can
     // itself be a forward call, and python3 raises at that one first
     for (let pass = 0; pass < 8; pass++) {
@@ -3154,12 +3199,16 @@ function transpileMicroPythonToCLike(src: string): string {
         const line = lines[i];
         if (!insideDef(i)) {
           const b = pyBlankText(line);
+          const lambdaBodies = b.includes('lambda') ? lambdaBodyRanges(b) : [];
           let hit: { name: string; at: number } | null = null;
           for (const m of b.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\(/g)) {
             if (!fnOnly.has(m[1])) continue;
+            const at = m.index ?? 0;
+            // a call inside a lambda body is deferred: the lambda is built here, its body runs when it is called
+            if (lambdaBodies.some(([a, e]) => at >= a && at < e)) continue;
             const dl = defLineOf.get(m[1]);
             if (dl === undefined || dl < i) continue;
-            hit = { name: m[1], at: m.index ?? 0 };
+            hit = { name: m[1], at };
             break;
           }
           if (hit) {
