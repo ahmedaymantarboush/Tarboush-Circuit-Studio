@@ -73,6 +73,22 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     expect(flash.disabled).toBe(true);
   });
 
+  it('words the chip-id refusal in Arabic from the two ids, with the ids as digits', () => {
+    // the validator hands over a code and its params; the dialog words the sentence, so the Arabic dialog does not carry an
+    // English clause in the middle of an Arabic sentence. The two chip ids stay digits, inside isolates.
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const def = getBoardDefinition('esp32-c3', [], undefined);
+    const firmwareBinary = parseRawBinary(appAt(9, 0x42000020), 'loaded.bin').info;
+    act(() => root.render(<HexUploadModal board={{ id: 'b', firmwareBinary } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} lang="AR" />));
+    const text = host.querySelector('[data-testid="image-refusal"]')?.textContent ?? '';
+    expect(text).toContain('شريحة رقم');
+    expect(text).toContain('9');
+    expect(text).toContain('5');
+    expect(text).not.toContain('built for chip id');
+  });
+
   it('does not accuse the sample the dialog opened with, which the user did not load', () => {
     // the C3 keeps its sample; opening the dialog must not put a refusal in front of the user for it
     const { host, flash } = render('esp32-c3');

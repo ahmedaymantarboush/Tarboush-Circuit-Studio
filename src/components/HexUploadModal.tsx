@@ -11,7 +11,7 @@ import {
 } from '../simulation/firmwareParsers';
 import { isEsp32Family, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import type { SampleHexEntry } from '../simulation/firmwareParsers';
-import { makeHexUpload } from '../services/hexUploadStrings';
+import { makeHexUpload, hexRefusalReason } from '../services/hexUploadStrings';
 
 /** A sample's bytes, whichever container it ships in: .hex text, or a .bin image. */
 const sampleInfo = (s: SampleHexEntry): ParsedHexResult =>
@@ -77,7 +77,7 @@ export const HexUploadModal: React.FC<Props> = ({
     if (!loadedByUser && !board.firmwareBinary) return null; // the sample the dialog opened with is not an image the user loaded
     return isEsp32Family(boardDef) ? validateEsp32Image(parsed.info, boardDef) : null;
   }, [parsed, boardDef, loadedByUser, board.firmwareBinary]);
-  const loadRefused = loadCheck && !loadCheck.ok ? loadCheck.reason : null;
+  const loadRefused = loadCheck && !loadCheck.ok ? hexRefusalReason(lang, loadCheck.code, loadCheck.params, loadCheck.reason) : null;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

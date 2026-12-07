@@ -22,6 +22,9 @@ export const HEX_EN = {
   flashBtn: 'Flash Firmware to {0} & Switch to HEX Mode',
   cannotFlash: 'Cannot flash: {0} will refuse this image',
   cannotFlashTitle: 'the board will refuse this image, so flashing it would put the board on a runner that does not use it',
+  // Refusal reasons, worded from the validator's code and params. The English entry is the validator's own sentence, so an
+  // English dialog reads exactly as it did before the reason became wordable; ids stay digits in every language.
+  reasonChipId: 'the image is built for chip id {got}, this board needs {want}',
 };
 export type HexKey = keyof typeof HEX_EN;
 
@@ -45,6 +48,7 @@ export const HEX_AR: Record<HexKey, string> = {
   flashBtn: 'حمّل الفيرموير على \u2066{0}\u2069 وحوّل لوضع HEX',
   cannotFlash: 'مش هينفع يتحمّل: \u2066{0}\u2069 هيرفض الصورة دي',
   cannotFlashTitle: 'البورد هيرفض الصورة دي، فتحميلها هيحط البورد على مشغّل مش بيستخدمها',
+  reasonChipId: 'الصورة دي اتبنت لشريحة رقم \u2066{got}\u2069، والبورد ده محتاج \u2066{want}\u2069',
 };
 
 export const HEX_MSA: Record<HexKey, string> = {
@@ -67,6 +71,7 @@ export const HEX_MSA: Record<HexKey, string> = {
   flashBtn: 'حمّل البرنامج الثابت على \u2066{0}\u2069 وحوّل إلى وضع HEX',
   cannotFlash: 'لا يمكن التحميل: \u2066{0}\u2069 سيرفض هذه الصورة',
   cannotFlashTitle: 'اللوحة سترفض هذه الصورة، وتحميلها سيضع اللوحة على مشغّل لا يستخدمها',
+  reasonChipId: 'هذه الصورة مبنية للشريحة رقم \u2066{got}\u2069، وهذه اللوحة تحتاج \u2066{want}\u2069',
 };
 
 /** The uploader's words in the current UI language. English for ES / FR / DE until their tables exist. */
@@ -75,3 +80,24 @@ export function makeHexUpload(lang: string | undefined) {
   return (k: HexKey, ...v: (string | number)[]) => table[k].replace(/\{(\d)\}/g, (_m, i) => String(v[Number(i)] ?? ''));
 }
 export type HexT = ReturnType<typeof makeHexUpload>;
+
+/** Validator refusal codes that have words in the table. A code that is absent falls back to the validator's English sentence. */
+const REASON_KEYS: Partial<Record<string, HexKey>> = { 'chip-id': 'reasonChipId' };
+
+/**
+ * The refusal sentence for a person, from the validator's code and params. `fallback` is the validator's own English
+ * sentence and is used whenever the code has no entry, so a missing translation degrades to a true sentence, never an empty one.
+ */
+export function hexRefusalReason(
+  lang: string | undefined,
+  code: string | undefined,
+  params: Record<string, string | number> | undefined,
+  fallback: string,
+): string {
+  const key = code ? REASON_KEYS[code] : undefined;
+  if (!key) return fallback;
+  const table: Record<HexKey, string> = lang === 'MSA' ? HEX_MSA : isAr(lang) ? HEX_AR : (HEX_EN as Record<HexKey, string>);
+  const p = params ?? {};
+  // named placeholders ({got}, {want}) so a clause reads as what it needs rather than as an argument order
+  return table[key].replace(/\{(\w+)\}/g, (m, name) => (p[name] === undefined ? m : String(p[name])));
+}

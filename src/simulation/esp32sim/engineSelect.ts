@@ -144,14 +144,19 @@ export function detectAppOnlyBin(b: Uint8Array, t: { chipId: number; bootloaderO
   return `this file looks like an app-only image (it starts with 0xE9, holds one image followed only by blank padding, and has no partition table at 0x8000), which is normally flashed at 0x10000. It could also be a bootloader on its own or a merged image that was cut short. This board needs a merged flash image, and this file does not supply a bootloader and partition table together with the app. Upload the app .bin together with its bootloader (flash address ${hex(t.bootloaderOffset)}) and partition-table (flash address 0x8000) files merged into one image, for example with esptool's merge_bin command.`;
 }
 
-export type ImageCheck = { ok: true; bytes: Uint8Array } | { ok: false; reason: string };
+/** A refusal the dialog can word in the user's language: `code` and `params` are the machine-readable half, `reason` stays the
+ *  English sentence the engine's own notices carry and the fallback for a code with no table entry. */
+export type ImageRefusalCode = 'chip-id';
+export type ImageCheck =
+  | { ok: true; bytes: Uint8Array }
+  | { ok: false; reason: string; code?: ImageRefusalCode; params?: Record<string, string | number> };
 
 // STRUCTURAL ONLY. This is a shape and bounds check on the bytes, not a proof the image is a good or trusted firmware:
 // it does not enforce a segment-count limit, the image checksum byte or the optional SHA-256 trailer. It does apply the
 // engine's own two rules for flash-mapped segments (mergedImage.ts mappedSegmentError), because an image the engine refuses
 // must not be offered. The engine itself decides whether the image boots.
 export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: BoardDefinition): ImageCheck {
-  const no = (reason: string): ImageCheck => ({ ok: false, reason });
+  const no = (reason: string, code?: ImageRefusalCode, params?: Record<string, string | number>): ImageCheck => ({ ok: false, reason, code, params });
   if (!fb) return no('no firmware image is loaded');
   const row0 = tupleFor(def.kind);
   if (fb.format !== 'bin') return no(wrongFileTypeReason(fb.format, row0));
@@ -183,7 +188,7 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
   const want = tupleFor(def.kind)?.chipId;
   if (want === undefined || !row) return no('this chip is not supported by the engine');
   const chip = b[12] | (b[13] << 8);
-  if (chip !== want) return no(`the image is built for chip id ${chip}, this board needs ${want}`);
+  if (chip !== want) return no(`the image is built for chip id ${chip}, this board needs ${want}`, 'chip-id', { got: chip, want });
   const u32 = (o: number) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
   if (u32(4) === 0) return no('the image has no entry point');
   const segs = b[1];
