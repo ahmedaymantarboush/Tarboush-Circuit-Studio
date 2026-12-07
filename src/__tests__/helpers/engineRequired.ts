@@ -43,7 +43,7 @@ export const ALLOWED_SKIPS: AllowedSkip[] = [
     id: 'arduinoBuildRuns',
     requires: { kind: 'env', name: 'STUDIO_TOOL_ARDUINO_CLI' },
     ledger: 'gate-allowlist-arduino-build-runs-toolchain-absent',
-    reason: 'proves a built Blink runs on the AVR engine end to end, which needs a real arduino-cli with the arduino:avr core installed; the gate has no toolchain and installs nothing by design (the app never downloads one either), so the build half of the chain cannot run there - the erased-image control in the same file runs everywhere and needs nothing',
+    reason: 'proves a built Blink runs on the AVR engine end to end, which needs a real arduino-cli with the arduino:avr core installed; the gate has no toolchain and installs nothing by design (the app never downloads one either), so the build half of the chain cannot run there - the two hand-built controls in the same file (erased image: no transitions; toggling image: 199) run everywhere and need nothing',
   },
   {
     id: 'electronFuses',

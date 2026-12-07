@@ -2406,7 +2406,7 @@
     {
       "id": "gate-allowlist-arduino-build-runs-toolchain-absent",
       "area": "firmware",
-      "summary": "The Arduino build path has no gate coverage for its build half: src/__tests__/arduinoBuildRuns.test.ts builds a real Blink with arduino-cli and runs the hex on Avr8HexRunner, and it is on the gate allowlist because the gate machine has no arduino-cli and installs nothing. The erased-image control in the same file does run under the gate.",
+      "summary": "The Arduino build path has no gate coverage for its build half: src/__tests__/arduinoBuildRuns.test.ts builds a real Blink with arduino-cli and runs the hex on Avr8HexRunner, and it is on the gate allowlist because the gate machine has no arduino-cli and installs nothing. The two hand-built controls in the same file do run under the gate and need no toolchain: the erased image counts no D13 transitions, and a 26-byte toggling image counts 199 over 200 one-ms samples with both levels seen, so the counter is proved able to move there. The erased image alone proves nothing - a zero-byte image also yields levels 1000, transitions 0, because syncPortPins writes a drive for every pin of the port on every step whether or not the CPU executed anything.",
       "severity": "low",
       "status": "open",
       "owner": "tooling",

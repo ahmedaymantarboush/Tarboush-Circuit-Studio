@@ -86,10 +86,13 @@ describeAllowedSkip('arduinoBuildRuns')('a built Blink image runs on the AVR eng
 
 });
 
-// The control: the same measurement over an image that is not Blink must find nothing, or the count above proves only
-// that the pin is noisy. An erased flash (all 0xFF) executes no meaningful write to PORTB. No toolchain needed.
-describe('the AVR run control', () => {
-  it('counts no D13 transitions for an erased image, so the count above is not vacuous', () => {
+// The controls: the same measurement over two hand-built images, neither of which needs a toolchain. The erased image
+// must count nothing; the toggling image must count something. Either one alone is worthless - an erased image, an
+// all-zeros image, a one-byte image and a zero-byte image all give levels 1000, transitions 0, because syncPortPins
+// writes a drive for every pin of the port on every step whether or not the CPU ran anything. A zero count is
+// therefore reachable without the counter ever moving, and only the pair shows that it can move.
+describe('the AVR run controls', () => {
+  it('counts no D13 transitions for an erased image, so a count above is not noise', () => {
     const def = getBoardDefinition('arduino-uno', [], undefined);
     const blocks = [{ address: 0, data: new Uint8Array(2048).fill(0xff) }];
     const info = { format: 'bin', fileName: 'erased.bin', baseAddress: 0, totalBytes: 2048, entryPoint: 0, blocks, bytes: blocks[0].data, checksumValid: true, archHint: 'AVR8' } as never;
@@ -104,9 +107,49 @@ describe('the AVR run control', () => {
     }
     let transitions = 0;
     for (let i = 1; i < levels.length; i++) if (levels[i] !== levels[i - 1]) transitions++;
-    // B's catch: on the gate machine this control is the only half that runs, so "zero transitions" must not be
-    // reachable by the pin never being reported at all. The list has to be full before its emptiness means anything.
+    // The pin has to be reported at all before its emptiness means anything. This is not on its own proof that the
+    // counter works: a zero-byte image passes it too. The toggling control below is what proves that.
     expect(levels.length).toBeGreaterThan(0);
     expect(transitions).toBe(0);
+  });
+
+  // 26 bytes, decoded here rather than trusted, so the image and the instruction list can be checked against each other:
+  //   00 e2        ldi  r16, 0x20      DDRB bit 5 is an output
+  //   04 b9        out  0x04, r16      DDRB = r16
+  //   80 ea        ldi  r24, 0xA0      \
+  //   9f e0        ldi  r25, 0x0F       > r25:r24 = 4000
+  //   01 97        sbiw r24, 1         \
+  //   f1 f7        brne .-2             > 4000 iterations, 4 cycles each: about 1 ms at 16 MHz
+  //   2d 9a        sbi  0x05, 5        PORTB bit 5 high
+  //   80 ea 9f e0 01 97 f1 f7           the same delay
+  //   2d 98        cbi  0x05, 5        PORTB bit 5 low
+  //   f5 cf        rjmp .-11           back to the first delay
+  it('counts D13 toggling for a hand-built image, so the counter is proved able to move without a toolchain', () => {
+    const def = getBoardDefinition('arduino-uno', [], undefined);
+    const code = Uint8Array.from([
+      0x00, 0xe2, 0x04, 0xb9, 0x80, 0xea, 0x9f, 0xe0, 0x01, 0x97, 0xf1, 0xf7,
+      0x2d, 0x9a, 0x80, 0xea, 0x9f, 0xe0, 0x01, 0x97, 0xf1, 0xf7, 0x2d, 0x98, 0xf5, 0xcf,
+    ]);
+    expect(code.length).toBe(26);
+    const blocks = [{ address: 0, data: code }];
+    const info = { format: 'bin', fileName: 'toggle.bin', baseAddress: 0, totalBytes: code.length, entryPoint: 0, blocks, bytes: code, checksumValid: true, archHint: 'AVR8' } as never;
+    const board = { id: 'uno', boardKind: 'arduino-uno', firmwareBinary: info } as never;
+    const callbacks = { onSerialOut: () => {}, onProtocolEvent: () => {}, readPinVoltage: () => 0 } as unknown as PeripheralBusCallbacks;
+    const runner = new Avr8HexRunner(board, def, info, callbacks);
+    const levels: boolean[] = [];
+    for (let ms = 0; ms < 200; ms++) {
+      runner.step(1);
+      const drive = runner.getPinDrives()['uno:D13'];
+      if (drive) levels.push(drive.digitalHigh);
+    }
+    let transitions = 0;
+    for (let i = 1; i < levels.length; i++) if (levels[i] !== levels[i - 1]) transitions++;
+    expect(levels.length).toBe(200);
+    expect(levels).toContain(true);
+    expect(levels).toContain(false);
+    // the pin is high one sample in, and it keeps toggling for the whole window
+    expect(levels.indexOf(true)).toBeLessThanOrEqual(5);
+    expect(transitions).toBeGreaterThanOrEqual(150);
+    console.log(`hand-built 26-byte image, window 200 ms, D13 transitions ${transitions}, levels high ${levels.filter((l) => l).length}, first high at sample ${levels.indexOf(true)}`);
   });
 });
