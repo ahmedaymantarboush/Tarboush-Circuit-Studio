@@ -23,10 +23,11 @@ export const HEX_EN = {
   flashBtn: 'Flash Firmware to {0} & Switch to HEX Mode',
   cannotFlash: 'Cannot flash: {0} will refuse this image',
   cannotFlashTitle: 'the board will refuse this image, so flashing it would put the board on a runner that does not use it',
-  // Refusal reasons, worded from the validator's code and params. The English entries ARE the validator's own sentences,
-  // imported from the engine rather than copied, so the dialog and the engine notice cannot say different words. The
-  // validator names the chips and falls back to the id for a chip the table does not know; the ids stay in `params` beside
-  // the names for anything machine-readable, and no sentence shows an id when the table knows the chip.
+  // Refusal reasons, worded from the validator's code and params. The chip-id rule's English entry IS the validator's own
+  // sentence, imported from the engine rather than copied, so the dialog and the engine notice cannot say different words:
+  // the validator names the chips and falls back to the id for a chip the table does not know, while the ids stay in
+  // `params` beside the names for anything machine-readable. The app-only refusal has no entry here yet - it gains one,
+  // with the same import, in the commit that gives it a code.
   reasonChipId: CHIP_REFUSAL_EN,
   // The wrong-file-type sentences for a board that takes an app image. English is the validator's own wording, unchanged.
   'file-ihex': 'an Intel HEX file (.hex) is for AVR-style and ARM boards, not ESP32 flash images. Upload the ESP-IDF app image (.bin) built for this chip.',
