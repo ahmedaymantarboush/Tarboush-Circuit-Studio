@@ -37,6 +37,16 @@ defect class as a vacuous check. This sweep found rows whose pin was written in
 the same commit as the fix, so their pins could never have been red; where that
 is true the row says so rather than implying a parent commit exists.
 
+The rule has two kinds of test, and they owe different things. A test that comes
+with a fix carries a stashed-source red count: the source change stashed, the
+new tests failing, the number of failures stated. A test that pins behaviour
+which was already correct is a regression pin: it can never be red on its
+parent, and what it owes instead is a statement that it is a pin, the commit
+where the behaviour actually moved, and the sentence "red only if this is later
+broken". A reader then knows which guarantee they are looking at, and the two
+are not confused for each other - the confusion that produced two rows in this
+sweep whose pins could never have failed.
+
 ## 1. Ledger disagreements
 
 ### 1a. Claims a notice where the tree is silent
