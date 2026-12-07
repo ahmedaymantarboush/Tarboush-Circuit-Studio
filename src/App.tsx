@@ -98,6 +98,7 @@ import { ComponentStudioModal } from './components/ComponentStudioModal';
 import { HexUploadModal } from './components/HexUploadModal';
 import { SdkConfigModal } from './components/SdkConfigModal';
 import { IdfBuildModal } from './components/IdfBuildModal';
+import { ArduinoBuildModal } from './components/ArduinoBuildModal';
 import { ExtrasShowcaseModal } from './components/ExtrasShowcaseModal';
 import { SiteHeader, type SiteRoute, type UiLang } from './components/SiteHeader';
 import { EditorMenuBar, type EditorLayoutMode } from './components/EditorMenuBar';
@@ -336,6 +337,7 @@ export function App() {
   const [hexModalBoardId, setHexModalBoardId] = useState<string | null>(null);
   const [sdkModalBoardId, setSdkModalBoardId] = useState<string | null>(null);
   const [idfModalBoardId, setIdfModalBoardId] = useState<string | null>(null);
+  const [arduinoModalBoardId, setArduinoModalBoardId] = useState<string | null>(null);
   const [showExtrasModal, setShowExtrasModal] = useState(false);
 
   // Simulation & Recorder State
@@ -1598,6 +1600,11 @@ export function App() {
                               <Hammer size={11} /> Build (ESP-IDF)
                             </button>
                           )}
+                          {activeBoardDef.family === 'avr8' && (
+                            <button className="btn btn-sm" title="Compile a sketch (.ino) with the arduino-cli you installed, and load the hex it produces." onClick={() => setArduinoModalBoardId(activeBoard.id)}>
+                              <Hammer size={11} /> Build (.ino)
+                            </button>
+                          )}
                           <button className="btn btn-sm btn-primary" onClick={() => setHexModalBoardId(activeBoard.id)}>
                             <Upload size={11} /> .HEX
                           </button>
@@ -2492,6 +2499,21 @@ export function App() {
             boardDef={getBoardDefinition(b.boardKind, customBoards, b.revision)}
             onLoad={(info) => handleFlashFirmware(b.id, info)}
             onClose={() => setIdfModalBoardId(null)}
+          />
+        );
+      })()}
+      {arduinoModalBoardId && (() => {
+        const b = project.boards.find((x) => x.id === arduinoModalBoardId);
+        if (!b) return null;
+        return (
+          <ArduinoBuildModal
+            boardDef={getBoardDefinition(b.boardKind, customBoards, b.revision)}
+            onLoad={(info) => handleFlashFirmware(b.id, info)}
+            onOpenToolchain={() => {
+              setArduinoModalBoardId(null);
+              setShowToolchain(true);
+            }}
+            onClose={() => setArduinoModalBoardId(null)}
           />
         );
       })()}
