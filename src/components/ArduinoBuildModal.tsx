@@ -157,10 +157,16 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
 
           {info?.found && (
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 12 }}>
-              <span style={{ color: 'var(--text-muted)' }}>Toolchain:</span>
-              <span className="mono">{info.version}</span>
-              <span style={{ color: 'var(--text-muted)' }}>Cores:</span>
-              <span className="mono">{info.cores?.map((c) => c.id).join(', ') || 'none'}</span>
+              {/* each pair is its own LTR run: in an RTL panel the bidi algorithm otherwise flips the label and the value
+                  and the line reads "arduino:avr :Cores 1.6.0 :Toolchain" */}
+              <span dir="ltr" style={{ display: 'inline-flex', gap: 4 }}>
+                <span style={{ color: 'var(--text-muted)' }}>Toolchain:</span>
+                <span className="mono">{info.version}</span>
+              </span>
+              <span dir="ltr" style={{ display: 'inline-flex', gap: 4 }}>
+                <span style={{ color: 'var(--text-muted)' }}>Cores:</span>
+                <span className="mono">{info.cores?.map((c) => c.id).join(', ') || 'none'}</span>
+              </span>
             </div>
           )}
           {info?.found && info.message && (
