@@ -2399,8 +2399,10 @@ function rewriteSlices(line: string, floatNames: Set<string> = new Set()): strin
     if (c === '"' || c === "'") { const e = strLitEnd(line, i); if (e < 0) { res += line.slice(i); break; } res += line.slice(i, e); i = e - 1; continue; }
     if (c !== '[') { res += c; continue; }
     // python ignores horizontal whitespace before a subscript: b"ab" [0:1] is the same program as b"ab"[0:1], and the
-    // simulator printed 98 for the spaced form while answering the unspaced one. The space is dropped from the operand so
-    // the scan below sees the word character (or the closing bracket or the quote) it expects.
+    // simulator printed 98 for the spaced form while answering the unspaced one. The space or tab is dropped from the
+    // operand so the scan below sees the word character (or the closing bracket or the quote) it expects. Both characters
+    // are load-bearing: dropping the tab from these two scans makes print(x<TAB>[0:2]) print the whole list and
+    // print(2 in x<TAB>[0:1]) answer True where python3 answers False, which the tab tests in mpyInSliceCallOperand pin.
     let before = i - 1;
     let gap = 0; // horizontal whitespace between the operand and the bracket; python ignores it, and it is dropped only if this really is a slice
     if (before >= 0 && (line[before] === ' ' || line[before] === '\t')) {

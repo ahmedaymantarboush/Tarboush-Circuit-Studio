@@ -77,3 +77,24 @@ describe('a call as the right operand of in', () => {
     expect(notes.join(' | ')).not.toMatch(SKIP_NOTE);
   });
 });
+
+describe('a tab before the subscript', () => {
+  // python ignores a tab there too, exactly as it ignores a space: x<TAB>[0:2] is x[0:2]. These rows exist to decide whether
+  // the tab half of the whitespace branch is load-bearing or dead, so they are written before the mutation that answers it.
+  const T = String.fromCharCode(9);
+
+  it('a slice read with a tab before the bracket answers', () => {
+    expect(run(`x = [1, 2, 3]\nprint(x${T}[0:2])`).out).toEqual(['[1, 2]']); // python3: [1, 2]
+    expect(run(`print(b"ab"${T}[1:2])`).out).toEqual(["b'b'"]); // python3: b'b'
+  });
+
+  it('an in test whose slice has a tab before the bracket answers', () => {
+    expect(run(`x = [1, 2, 3]\nprint(1 in x${T}[0:2])`).out).toEqual(['True']); // python3: True
+    expect(run(`x = [1, 2, 3]\nprint(1 in x${T}[0:1])`).out).toEqual(['True']); // python3: True
+    expect(run(`x = [1, 2, 3]\nprint(2 in x${T}[0:1])`).out).toEqual(['False']); // python3: False
+  });
+
+  it('a tab and a space together are the same program', () => {
+    expect(run(`x = [1, 2, 3]\nprint(1 in x${T} [0:2])`).out).toEqual(['True']); // python3: True
+  });
+});
