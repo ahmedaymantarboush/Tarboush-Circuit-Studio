@@ -115,6 +115,18 @@ describe('the lambda body ends where python3 ends it', () => {
     expect(called.out).toContain('Traceback (most recent call last):');
     expect(called.out).not.toContain('after');
   });
+  it('a comma before the call does not end the body either', () => {
+    // the shapes that catch a scan ending the body at the first comma at ANY depth: the call sits after a comma, so a body
+    // truncated there loses it and a real forward call is let through. All four print after in python3 and here.
+    const dict = run("f = lambda: {'a': 1, 'b': g()}\ndef g():\n    return 1\nprint('after')");
+    expect(dict.out).toEqual(['after']);
+    const args = run("def h(p, q):\n    return p\nf = lambda: h(1, g())\ndef g():\n    return 1\nprint('after')");
+    expect(args.out).toEqual(['after']);
+    const tup = run("f = lambda: (1, g())\ndef g():\n    return 1\nprint('after')");
+    expect(tup.out).toEqual(['after']);
+    const list_ = run("f = lambda: [1, g()]\ndef g():\n    return 1\nprint('after')");
+    expect(list_.out).toEqual(['after']);
+  });
   it('parameters carrying brackets and commas do not move the body', () => {
     const r = run("f = lambda a=(1, 2), b=3: g()\ndef g():\n    return 1\nprint('after')");
     expect(r.out).toEqual(['after']);

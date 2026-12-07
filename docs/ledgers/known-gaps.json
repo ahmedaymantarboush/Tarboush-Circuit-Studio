@@ -2435,7 +2435,7 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Done for the top-level whole-argument case. The remainder is fw-mpy-forward-call-argument-not-evaluated: refuse at the call's own position inside the expression so an operand before it is evaluated too.",
       "added": "2026-12-07",
-      "closedReason": "The transpiler now refuses a top-level call to a name that is only ever a def, on a line above that def, with python3's NameError, and evaluates the whole arguments that come before the refused call. Top-level statements only: a call inside a def body, or inside a lambda body, resolves at call time, so source order there is not evidence. The first version of this refusal also fired inside a lambda body, and that broke ordinary firmware - a timer callback written as `t.init(period=10, callback=lambda x: tick())` above `def tick` printed nothing at all, where python3 prints setup - so the lambda case was fixed in a later commit on fda6b984 with its own pin. mpyForwardCall.test.ts pins it: red on 11240b2f (the first, fourth and fifth cases fail there), red on fda6b984 for the two lambda cases, green on the head (8 of 8). The operand-before-the-call case, print(f() + g()), is still not evaluated and is recorded as fw-mpy-forward-call-argument-not-evaluated."
+      "closedReason": "The transpiler now refuses a top-level call to a name that is only ever a def, on a line above that def, with python3's NameError, and evaluates the whole arguments that come before the refused call. Top-level statements only: a call inside a def body, or inside a lambda body, resolves at call time, so source order there is not evidence. The first version of this refusal also fired inside a lambda body, and that broke ordinary firmware - a timer callback written as `t.init(period=10, callback=lambda x: tick())` above `def tick` printed nothing at all, where python3 prints setup - so the lambda case was fixed in a later commit on fda6b984 with its own pin. mpyForwardCall.test.ts pins it: red on 11240b2f (an earlier head of develop - 'tests: the language control is driven by presses, recorded as a spec change', an ancestor of develop 399a6a3d - where the first, fourth and fifth cases fail), red on fda6b984 for seven of fourteen cases - the two lambda-body cases and five of the six boundary cases, the other seven passing on both trees - and green on the head at 14 of 14. The operand-before-the-call case, print(f() + g()), is still not evaluated and is recorded as fw-mpy-forward-call-argument-not-evaluated."
     },
     {
       "id": "fw-mpy-float-repeat-count-truncated-silently",
@@ -2489,7 +2489,7 @@
       "status": "open",
       "owner": "firmware",
       "evidence": "src/__tests__/mpyForwardCall.test.ts",
-      "nextStep": "Exclude a hit inside a generator expression the way the lambda body is excluded - a parenthesised group whose own depth holds a `for` is a generator expression, and its body runs only when iterated - then pin it in mpyForwardCall.test.ts: `x = (g() for _ in range(1))` above the def prints `after` and raises nothing, while the list-comprehension case above it stays refused.",
+      "nextStep": "Exclude a hit inside a generator expression the way the lambda body is excluded - a parenthesised group whose own depth holds a `for` is a generator expression, and its body runs only when iterated - then pin it in mpyForwardCall.test.ts: `x = (g() for _ in range(1))` above the def prints `after` and raises nothing, while the list-comprehension case above it stays refused. The exclusion has a second half that must be decided with it: consuming the generator raises in python3 - `x = (g() for _ in range(1))` then `print(list(x))` above the def is a NameError - so an exclusion applied to every generator expression makes the consumed shape print where python3 raises, a new divergence. Either limit the exclusion to a generator expression that nothing on the line consumes, or record the consumed shape as a known miss in fw-mpy-forward-call-in-a-generator-that-is-iterated-before-the-def; do not exclude every generator and call the row closed.",
       "added": "2026-12-08"
     },
     {
@@ -2501,6 +2501,28 @@
       "owner": "firmware",
       "evidence": "src/__tests__/mpyForwardCall.test.ts",
       "nextStep": "Decide the lambda body by whether the callee runs it at that line rather than by its mere presence: a lambda handed to a call whose model evaluates its arguments (sorted, min, max, filter, map) is a forward call, and one stored in a name, a keyword argument of an unmodelled method or a container is not. Pin both shapes in mpyForwardCall.test.ts before changing the rule, so the timer-callback case cannot regress again.",
+      "added": "2026-12-08"
+    },
+    {
+      "id": "fw-mpy-lambda-indexed-then-called-names-the-wrong-error",
+      "area": "firmware",
+      "summary": "A lambda indexed out of a list literal and then called - `x = [lambda: g()](0)` - is refused with `NameError: name 'g' is not defined`, where python3 raises `TypeError: 'list' object is not callable`: `[...](0)` indexes the list and then calls the result, so g is never looked up. The program fails on both sides, so the defect is the cause named, not whether it fails - and a reader chasing g will look in the wrong place. Measured on 17614b15: the simulator prints a Traceback with NameError naming g and stops; python3 raises TypeError at the same line. Recorded by the reviewer of 17614b15 as not-a-ground and deliberately not fixed there.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyForwardCall.test.ts",
+      "nextStep": "Name the call rather than the name when the refused call's callee is not the def: if the thing being called is an index or a container element, python3's TypeError is the error to model. Pin it beside the forward-call cases in mpyForwardCall.test.ts, and keep the NameError shape unchanged for a plain `g()`.",
+      "added": "2026-12-08"
+    },
+    {
+      "id": "fw-mpy-lambda-called-through-a-container-not-refused",
+      "area": "firmware",
+      "summary": "A lambda stored in a container and called through it is not refused, where python3 raises: `f = lambda: g()` / `h = [f]` / `print(h[0]())` / `def g(): return 1` / `print('after')` raises NameError in python3 because the call runs the lambda body before g exists, and the simulator prints `0` and then `after` with the notices 'call(): the simulator did not model this fully' and 'f: the simulator has no assignment for this name'. The refusal cannot see it: the hit is the name `h` on the line, not `g`, and the lambda body is not on the line being read. This predates the lambda boundary change - the shape was not refused before it either - and the reviewer of 17614b15 recorded it as not-a-ground for that change.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyForwardCall.test.ts",
+      "nextStep": "Out of reach of a line-local check: it needs to know which names hold a lambda and that indexing one then calling it runs the body. Treat it as part of fw-mpy-forward-call-in-a-lambda-that-runs-on-the-line - the same limitation, a deferred body a callee runs - rather than a separate rule, and do not spend a line scan on it.",
       "added": "2026-12-08"
     }
   ]
