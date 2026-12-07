@@ -3203,9 +3203,43 @@ function transpileMicroPythonToCLike(src: string): string {
       // same statement-boundary guard as the rewrite below, so an `in` that is not a membership test is left alone.
       const rangeRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+range\\s*\\(([^()]*)\\)', 'g');
       const guarded = (text: string, rx: RegExp, make: (a: string, n: string, b: string) => string): string => text.replace(rx, (m0, a, n, b, off: number) => { const pre = text.slice(0, off).trimEnd(); return /^(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|in)$/.test(a) || !(pre === '' || /[(\[{,=<>!:;]$/.test(pre) || /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)$/.test(pre)) ? m0 : make(a, n, b); });
+      // `x in (1, 2)` / `x in {k: 1}` / `x in {1, 2}`: a tuple literal tests its elements, a dict literal its keys and a
+      // set literal its elements. A tuple or dict value cannot be built here, so the literal is split at rewrite time into
+      // plain items and the test becomes one equality comparison per item through __inseq. Anything with a parenthesis or
+      // brace inside an item is left to the old path, which raises the not-modelled notice: that keeps this to scalars.
+      const seqItems = (inner: string): string[] => {
+        const items: string[] = []; let depth = 0; let cur = '';
+        for (const ch of inner) {
+          if (ch === '[') depth++;
+          else if (ch === ']') depth = Math.max(0, depth - 1);
+          if (ch === ',' && depth === 0) { items.push(cur); cur = ''; continue; }
+          cur += ch;
+        }
+        items.push(cur);
+        return items.map((s) => s.trim()).filter((s) => s !== '');
+      };
+      const keyPart = (item: string): string => { // a dict item contributes its key, not its value
+        let depth = 0;
+        for (let i = 0; i < item.length; i++) {
+          const ch = item[i];
+          if (ch === '[') depth++;
+          else if (ch === ']') depth = Math.max(0, depth - 1);
+          else if (ch === ':' && depth === 0) return item.slice(0, i).trim();
+        }
+        return item;
+      };
+      const tupleRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\(([^()]*)\\)', 'g');
+      const braceRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\{([^{}]*)\\}', 'g');
+      const seqMakeFor = (isBrace: boolean) => (a: string, n: string, b: string): string => { // b is the text between the delimiters
+        const raw = seqItems(b);
+        if (!isBrace && raw.length === 1 && !/,\s*$/.test(b)) return `${a}${n ? ' not' : ''} in (${b})`; // (expr) is not a tuple
+        const items = isBrace ? raw.map(keyPart) : raw;
+        return `${n ? '!' : ''}__inseq(${a}${items.length ? ', ' + items.join(', ') : ''})`;
+      };
       if (!unterminatedString(trimmed)) {
         const withRange = guarded(masked, rangeRe, (a, n, b) => `${n ? '!' : ''}__inr(${a}, ${b})`);
-        const afterM = pyRewriteInLeft(guarded(withRange, re, (a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`), new RegExp('^\\s*' + Bx));
+        const withSeq = guarded(guarded(withRange, tupleRe, seqMakeFor(false)), braceRe, seqMakeFor(true));
+        const afterM = pyRewriteInLeft(guarded(withSeq, re, (a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`), new RegExp('^\\s*' + Bx));
         inSrc = afterM.replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
         // an `in` the rewrite could not take (a tuple, dict, slice, nested list or computed right operand, or a second `in` of a chain) would evaluate as something else: say so
         const leftover = afterM.replace(/__in\([^()]*\)(\s+(?:not\s+)?in(?![\w.]))?/g, ' '); // a chain of in links is computed by the chain stage
@@ -3273,7 +3307,13 @@ function transpileMicroPythonToCLike(src: string): string {
       const parts: string[] = [];
       mapOutsideStrings(trimmed, (c) => { parts.push(c); return c; });
       const code = parts.join(' ');
-      if (/[{}]/.test(code)) {
+      // a dict/set literal or a tuple that the in rewrite consumed as the right operand of an in test is not an unmodelled
+      // value any more: the test carries it (__inseq), so neither the statement skip nor the value note applies to it.
+      const inSrcParts: string[] = [];
+      mapOutsideStrings(inSrc, (c) => { inSrcParts.push(c); return c; });
+      const inSrcCode = inSrcParts.join(' ');
+      const seqConsumed = /__inseq\(/.test(inSrc) && !/[{}]/.test(inSrcCode);
+      if (/[{}]/.test(code) && !seqConsumed) {
         // A line that holds more than one statement is skipped whole, whichever side of the literal the other statement is
         // on, so the notice says that instead of naming a direction it cannot see.
         const wholeLine = (() => { let d = 0; for (const ch of code) { if ('([{'.includes(ch)) d++; else if (')]}'.includes(ch)) d--; else if (ch === ';' && d === 0) return true; } return false; })();
@@ -3302,7 +3342,8 @@ function transpileMicroPythonToCLike(src: string): string {
       };
       const parenTuple = tupleGroup(code);
       const pa = splitPlainAssign(code);
-      if ((am && (am[1].includes(',') || topComma(am[2], 0))) || (pa && (topComma(pa.lhs, 0) || topComma(pa.rhs, 0))) || (rm && topComma(rm[1], 0)) || parenTuple) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
+      const tupleNote = (am && (am[1].includes(',') || topComma(am[2], 0))) || (pa && (topComma(pa.lhs, 0) || topComma(pa.rhs, 0))) || (rm && topComma(rm[1], 0)) || parenTuple;
+      if (tupleNote && !(seqConsumed && !tupleGroup(inSrcCode))) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
     }
     // a comprehension or generator is not modelled
     if (!/^for\b/.test(trimmed)) {
@@ -7828,6 +7869,24 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const inside = step > 0 ? x >= start && x < stop : x <= start && x > stop;
         return this.pyb(inside && (x - start) % step === 0);
       }
+      if (name === '__inseq') {
+        // `x in (1, 2)` / `x in {k: 1}` / `x in {1, 2}` with the items already split at rewrite time (a dict contributes its
+        // keys). One python-equality comparison per item, on scalars: numbers and bools compare by value (so 1 matches True,
+        // as python3 does), text by its text, bytes by their bytes, and a value of a different kind is not equal.
+        const norm = (v: any): [string, any] | null => {
+          if (typeof v === 'boolean') return ['n', Number(v)];
+          if (typeof v === 'number') return ['n', v];
+          if (v instanceof PyBytes) return ['b', v.data];
+          if (v instanceof CChar || typeof v === 'string') return ['s', String(v)];
+          return null;
+        };
+        const same = (u: any, w: any): boolean => {
+          const nu = norm(u); const nw = norm(w);
+          if (nu === null || nw === null) return false;
+          return nu[0] === nw[0] && nu[1] === nw[1];
+        };
+        return this.pyb(args.slice(1).some((i) => same(args[0], i)));
+      }
       if (name === 'int' || name === 'float' || name === 'round') {
         const v = args[0];
         const txt = v instanceof CChar ? v.toString() : v;
@@ -10003,7 +10062,7 @@ function serialFormat(v: unknown, fmt?: unknown): string {
 
 /** Text a value contributes to a String concatenation: floats take 2 decimals (String::concat(double) goes through dtostrf with 2 places), everything else its usual text. */
 /** Builtins that keep a bool as a bool (they print it, store it or compare it); every other builtin gets 1 or 0. */
-const BOOL_KEEPING = new Set(['print', '__list', '__listrep', '__in', '__pct', '__printkw', '__note', 'bool', 'max', 'min', 'str']);
+const BOOL_KEEPING = new Set(['print', '__list', '__listrep', '__in', '__inseq', '__pct', '__printkw', '__note', 'bool', 'max', 'min', 'str']);
 
 function strPiece(v: unknown): string {
   const isF = v instanceof CFloat || (typeof v === 'number' && !Number.isInteger(v));
