@@ -3207,40 +3207,81 @@ function transpileMicroPythonToCLike(src: string): string {
       // set literal its elements. A tuple or dict value cannot be built here, so the literal is split at rewrite time into
       // plain items and the test becomes one equality comparison per item through __inseq. Anything with a parenthesis or
       // brace inside an item is left to the old path, which raises the not-modelled notice: that keeps this to scalars.
-      // A brace item is checked by its key (a set has no key, so the whole item is one): a parenthesis in it is a tuple key
-      // (`x in {(1, 2): 3}`), which split into a plain comparison answered True where python3 answers False - a loud skip
-      // turning into a silent wrong answer, measured on fe848750 - and a list literal key or element is unhashable in python3.
-      // Both return the match untouched, so the old loud path takes them. A parenthesis in a dict *value* is not checked,
-      // because a value is never compared: `x in {'k': f()}` answers on its key and does not call f().
-      const seqItems = (inner: string): string[] => {
+      // A brace literal is split at commas outside every bracket pair and parenthesis, and what is compared is the key (a
+      // set has no key, so its element is one). A parenthesised key or element is a tuple only when it holds a comma outside
+      // those pairs; a tuple key (`x in {(1, 2): 3}`) split into a plain comparison answered True where python3 answers
+      // False - a loud skip turning into a silent wrong answer, measured on fe848750 - so it returns the match untouched
+      // and the old loud path takes it. A list literal key or element is unhashable in python3 and does the same.
+      // A value is never compared, so it is not evaluated either: `x in {'k': f()}` answers on its key and does not call f(),
+      // and `x in {1: f(2, 3)}` does not call it, where python3 calls it once. That divergence is deliberate and pinned.
+      const seqItems = (inner: string): string[] => { // split at commas outside a bracket pair or a parenthesis
         const items: string[] = []; let depth = 0; let cur = '';
         for (const ch of inner) {
-          if (ch === '[') depth++;
-          else if (ch === ']') depth = Math.max(0, depth - 1);
+          if (ch === '[' || ch === '(') depth++;
+          else if (ch === ']' || ch === ')') depth = Math.max(0, depth - 1);
           if (ch === ',' && depth === 0) { items.push(cur); cur = ''; continue; }
           cur += ch;
         }
         items.push(cur);
         return items.map((s) => s.trim()).filter((s) => s !== '');
       };
-      const keyPart = (item: string): string => { // a dict item contributes its key, not its value
+      const topColon = (item: string): number => { // the colon that separates a dict key from its value, -1 for a set item
         let depth = 0;
         for (let i = 0; i < item.length; i++) {
           const ch = item[i];
-          if (ch === '[') depth++;
-          else if (ch === ']') depth = Math.max(0, depth - 1);
-          else if (ch === ':' && depth === 0) return item.slice(0, i).trim();
+          if (ch === '[' || ch === '(') depth++;
+          else if (ch === ']' || ch === ')') depth = Math.max(0, depth - 1);
+          else if (ch === ':' && depth === 0) return i;
         }
-        return item;
+        return -1;
+      };
+      const hasTopComma = (t: string): boolean => { // a comma outside every bracket pair and parenthesis
+        let depth = 0;
+        for (const ch of t) {
+          if (ch === '[' || ch === '(') depth++;
+          else if (ch === ']' || ch === ')') depth = Math.max(0, depth - 1);
+          else if (ch === ',' && depth === 0) return true;
+        }
+        return false;
+      };
+      const wholeGroup = (t: string): string | null => { // the inside of `( ... )` when the whole text is one such group
+        if (!t.startsWith('(') || !t.endsWith(')')) return null;
+        let depth = 0;
+        for (let i = 0; i < t.length; i++) {
+          const ch = t[i];
+          if (ch === '(') depth++;
+          else if (ch === ')') { depth--; if (depth === 0 && i < t.length - 1) return null; }
+        }
+        return depth === 0 ? t.slice(1, -1) : null;
+      };
+      // what a brace literal contributes: a dict its keys, a set its elements. A parenthesised group is a tuple only when it
+      // holds a comma outside every bracket pair and parenthesis, and then it cannot be compared here: a tuple key returns
+      // null, so the line takes the old loud path, while a tuple element contributes nothing because a scalar is never equal
+      // to a tuple. A group without a comma is not a tuple in python either, so `(1)` is the scalar 1 and `(f())` is the
+      // call's value. A leading bracket is a list literal, which python3 refuses as a key or an element.
+      const bracePlan = (raw: string[]): string[] | null => {
+        const out: string[] = [];
+        for (const it of raw) {
+          const colon = topColon(it);
+          const isDict = colon >= 0;
+          let k = (isDict ? it.slice(0, colon) : it).trim();
+          const group = wholeGroup(k);
+          if (group !== null) {
+            if (hasTopComma(group)) { if (isDict) return null; continue; }
+            k = group.trim();
+          }
+          if (/^\[/.test(k)) return null;
+          out.push(k);
+        }
+        return out;
       };
       const tupleRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\(([^()]*)\\)', 'g');
       const braceRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\{([^{}]*)\\}', 'g');
       const seqMakeFor = (isBrace: boolean) => (a: string, n: string, b: string, m0: string): string => { // b is the text between the delimiters
         const raw = seqItems(b);
         if (!isBrace && raw.length === 1 && !/,\s*$/.test(b)) return `${a}${n ? ' not' : ''} in (${b})`; // (expr) is not a tuple
-        const items = isBrace ? raw.map(keyPart) : raw;
-        // a tuple key, a call key or a list key stays on the old loud path: it cannot be compared as a scalar
-        if (isBrace && items.some((k) => /[()]/.test(k) || /^\[/.test(k))) return m0;
+        const items = isBrace ? bracePlan(raw) : raw;
+        if (items === null) return m0; // a tuple key or a list literal: the old loud path takes it
         return `${n ? '!' : ''}__inseq(${a}${items.length ? ', ' + items.join(', ') : ''})`;
       };
       if (!unterminatedString(trimmed)) {
