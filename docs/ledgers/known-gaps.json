@@ -2435,6 +2435,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Refuse, do not note: a note would keep running with a value python3 never produces, and the def is modelled fine, so the resolution order is the only thing wrong. The transpiler already holds the source lines, already builds the set of names that are only ever a def or a lambda, and knows each def's line, so 'a top-level call to a name that is only ever a def, above that def's line' is a fact it can check and the fix belongs there. Scope: top-level statements only. The message names only what was checked - the def's line is after the call's line, and the name is only ever a def. Pin: a call from a def body that runs after the def stays silent. Before landing, check the built-in samples and the test suite for a top-level forward call and fix any that exists rather than exempting it, and put that check in the commit message as evidence. Placement: for a call inside a larger expression the raise must land where python3 raises - print(f(), g()) runs f before raising at g, so a statement-level substitution that skips f's side effects would lose a GPIO write in a hardware simulator. Either position it exactly or record that case here as a known limit.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-float-repeat-count-truncated-silently",
+      "area": "firmware",
+      "summary": "A sequence repeat by a float is truncated silently where python3 raises TypeError. Measured on develop 2b037c54: [1] * 2.5 gives [1, 1] with no notice, and [1] * 2.0 takes the same path, so the rule is 'the count is a float' rather than '2.5 is not whole' - a whole float is equally a TypeError in python3.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Mirror the bytes branch, which already says 'a bytes value repeats only by a whole number (TypeError in MicroPython); 0 was used', and use 0 rather than the truncated 2, because [] is visibly wrong on the screen and [1, 1] is not. Cover the float repeat of a list, a tuple and a string in the same place.",
+      "added": "2026-12-07"
     }
   ]
 }
