@@ -104,6 +104,9 @@ describe('the AVR run control', () => {
     }
     let transitions = 0;
     for (let i = 1; i < levels.length; i++) if (levels[i] !== levels[i - 1]) transitions++;
+    // B's catch: on the gate machine this control is the only half that runs, so "zero transitions" must not be
+    // reachable by the pin never being reported at all. The list has to be full before its emptiness means anything.
+    expect(levels.length).toBeGreaterThan(0);
     expect(transitions).toBe(0);
   });
 });
