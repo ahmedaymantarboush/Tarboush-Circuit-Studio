@@ -34,10 +34,12 @@ describe('in with a computed left operand', () => {
   it('a tuple on the right is still named loudly', () => { const r = run("print(len('ab') in (1, 2))"); expect(r.notices.join('|')).toMatch(/not modelled|not implemented/); });
   // forms the rewrite cannot take are named on the Sim bus (the value is wrong, so never silent)
   const LOUD = (src: string) => { const r = run(src); expect(r.notices.join('|')).toMatch(/in test with this operand form/); };
-  it('a slice on the right is named loudly', () => LOUD('l = [1, 2, 3]\nprint(1 in l[0:2])'));
+  // the slice, the nested list and the call are modelled now: python3 gives True and False for the two slice rows, True and
+  // False for the two nested-list rows, and B for the if test below
+  it('a slice on the right is computed', () => IS('l = [1, 2, 3]\nprint(1 in l[0:2])\nprint(3 in l[0:2])', ['True', 'False']));
   // a dict literal is modelled since the tuple/dict operand fix: python3 gives True for the key and False for a miss
   it('a dict literal on the right tests its keys', () => IS('print(1 in {1: 2})\nprint(2 in {1: 2})', ['True', 'False']));
-  it('a nested list on the right is named loudly', () => LOUD('print([1] in [[1]])'));
+  it('a nested list on the right is computed', () => IS('print([1] in [[1]])\nprint(1 in [[1]])', ['True', 'False']));
   it('a chain through a list literal is computed', () => IS('print(1 in [1] in [True])\nprint(1 in [1] in [[1]])', ['False', 'True']));
   it('a chain of plain names is computed', () => IS('x = 1\nl = [1, 2]\nprint(x in l in [True])\nprint(x in l in [l])\nprint(x in l not in [True])', ['False', 'True', 'True']));
   it('an if test with a chain runs one branch', () => IS('l = [1, 2]\nx = 5\nif x in l in [True]:\n    print("A")\nelse:\n    print("B")', ['B']));
@@ -46,16 +48,17 @@ describe('in with a computed left operand', () => {
     // the body prints, so "the loop was entered" and "the loop was skipped whole" cannot both pass this: python3 prints a, y, b
     const chain = run("print('a')\nwhile 1 in [1] in [[1]] in [[[1]]]:\n    print('y')\n    break\nprint('b')");
     expect(chain.out).toEqual(['a', 'y', 'b']);
-    // the same shape with a still-unmodelled operand (a nested list) is skipped whole, and it keeps the skip path pinned: no
-    // y, and the rest of the file still runs, so the body's y is what the two assertions tell apart. A set literal is NOT
-    // used here any more: since the tuple/dict fix it is modelled and would run its body like the chain does.
-    const control = run("print('a')\nwhile 1 in [[1]]:\n    print('y')\n    break\nprint('b')");
+    // the same shape with a still-unmodelled operand (a computed value, `(x + [])`: a name plus a list literal inside a paren
+    // group, which no operand pattern takes) is skipped whole, and it keeps the skip path pinned: no y, and the rest of the
+    // file still runs, so the body's y is what the two assertions tell apart. A set literal is NOT used here any more: since
+    // the tuple/dict fix it is modelled. Neither is a slice, a nested list or a call: those are modelled since this fix.
+    const control = run("x = [1]\nprint('a')\nwhile 1 in (x + []):\n    print('y')\n    break\nprint('b')");
     expect(control.out).toEqual(['a', 'b']);
   });
   it('a list as the tested value', () => IS('a = [1]\nb = [1]\nprint(a in [b])\nl = [[1], 2]\nprint([1] in l)\nprint([2] in l)\nprint([[1], 2] in [l])', ['True', 'True', 'False', 'True']));
   it('an int in text raises TypeError', () => { const r = run('x = 1\nprint(x in "abc")'); expect(r.out.join('|')).not.toMatch(/False/); expect(r.notices.join('|')).toMatch(/TypeError|requires string/); });
   it('text in text still works', () => IS('print("b" in "abc", "z" not in "abc")', ['True True']));
-  it('an if test with a slice on the right is named loudly', () => LOUD('l = [1, 2, 3]\nif 5 in l[0:2]:\n    print("A")\nelse:\n    print("B")'));
+  it('an if test with a slice on the right runs on its value', () => IS('l = [1, 2, 3]\nif 5 in l[0:2]:\n    print("A")\nelse:\n    print("B")', ['B']));
   it('a for loop over a name has no in-test notice', () => IS('l = [1, 2]\nfor x in l:\n    print(x in l)', ['True', 'True']));
   it('a slice with no in has no in-test notice', () => { const r = run('l = [1, 2, 3]\nprint(len(l[0:2]))'); expect(r.notices.join('|')).not.toMatch(/in test with this operand form/); });
   it('a comprehension gets no in-test notice (its for-in is not an in test)', () => { const r = run('l = [1, 2]\nprint([v for v in l])'); expect(r.notices.join('|')).not.toMatch(/in test with this operand form/); });
