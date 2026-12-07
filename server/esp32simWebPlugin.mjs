@@ -3,12 +3,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createEsp32simWebApi, denyEngineStorage } from './esp32simWeb.mjs';
+import { createRomFetcher } from './esp32simRomFetch.mjs';
 
 export function esp32simWebPlugin(root = process.cwd()) {
   const engineDir = path.join(root, 'desktop', 'vendor', 'esp32sim');
   let romPolicy;
   try { romPolicy = JSON.parse(fs.readFileSync(path.join(root, 'engines', 'esp32sim', 'pin.json'), 'utf8')).romElfs; } catch { romPolicy = undefined; }
-  const api = createEsp32simWebApi({ engineDir, romDir: path.join(engineDir, 'roms'), romPolicy });
+  const romDir = path.join(engineDir, 'roms');
+  // The in-app ROM download, when the ROM policy is readable: the page asks, the server downloads and verifies.
+  let romFetch;
+  try { romFetch = romPolicy ? createRomFetcher({ romDir, romPolicy }) : undefined; } catch { romFetch = undefined; }
+  const api = createEsp32simWebApi({ engineDir, romDir, romPolicy, romFetch });
   return {
     name: 'esp32sim-web-bridge',
     enforce: 'pre',

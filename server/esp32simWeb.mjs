@@ -1,6 +1,9 @@
 // Loopback-only web bridge for the optional esp32sim engine, for `npm start` / `vite preview` in a browser.
 // It serves the same verified bytes the Electron IPC serves, through four fixed GET paths with no arguments:
 //   /__esp32sim/status   /__esp32sim/engine   /__esp32sim/rom-esp32s3   /__esp32sim/rom-esp32
+// plus, when a ROM fetcher is configured, the in-app download of the pinned mask ROM:
+//   GET  /__esp32sim/rom-esp32s3-state   /__esp32sim/rom-esp32-state    { phase, bytes, total, message }
+//   POST /__esp32sim/rom-esp32s3-fetch   /__esp32sim/rom-esp32-fetch    starts or resumes it, answers 202 at once
 // The engine and ROM checks are the desktop ones (hash vs install.json / pin.json, size cap, regular file, no link), reused
 // as they are. Nothing is served when a check fails. Requests must arrive over a loopback socket, with a loopback Host,
 // and a same-origin fetch (Origin / Sec-Fetch-Site when sent). The page never supplies a path, name or hash.
@@ -50,7 +53,9 @@ export function isLoopbackRequest(req) {
   return true;
 }
 
-export function createEsp32simWebApi({ engineDir, romDir, romPolicy }) {
+const FETCH_RE = /^rom-(esp32s3|esp32)-(state|fetch)$/;
+
+export function createEsp32simWebApi({ engineDir, romDir, romPolicy, romFetch }) {
   const send = (res, code, type, body) => {
     res.statusCode = code;
     res.setHeader('Content-Type', type);
@@ -64,9 +69,24 @@ export function createEsp32simWebApi({ engineDir, romDir, romPolicy }) {
     const url = req.url || '';
     if (!url.startsWith(WEB_PREFIX)) return next();
     if (!isLoopbackRequest(req)) return fail(res, 403, 'Not allowed.');
-    if (req.method !== 'GET') return fail(res, 405, 'GET only.');
     const name = url.slice(WEB_PREFIX.length);
     if (!/^[a-z0-9-]{1,20}$/.test(name)) return fail(res, 404, 'Not found.'); // also rejects a query string, a path and ..
+    const fm = FETCH_RE.exec(name);
+    if (fm) {
+      // The download endpoints: the page names one of two fixed ROMs and nothing else. A start is a POST so a prefetch, a
+      // link or an <img> cannot begin a download; a state read is a GET. The fetcher itself never takes a URL from the page.
+      if (!romFetch) return fail(res, 404, 'The ROM downloader is not available.');
+      const romName = `rom-${fm[1]}`;
+      try {
+        if (fm[2] === 'state') {
+          if (req.method !== 'GET') return fail(res, 405, 'GET only.');
+          return send(res, 200, 'application/json', JSON.stringify(romFetch.state(romName)));
+        }
+        if (req.method !== 'POST') return fail(res, 405, 'POST only.');
+        return send(res, 202, 'application/json', JSON.stringify(romFetch.start(romName)));
+      } catch { return fail(res, 500, 'Failed.'); }
+    }
+    if (req.method !== 'GET') return fail(res, 405, 'GET only.');
     try {
       if (name === 'status') {
         const e = loadEngine(engineDir);
