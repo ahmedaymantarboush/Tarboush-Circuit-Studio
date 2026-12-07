@@ -110,3 +110,66 @@ describe('a while header with a tuple or dict operand no longer loses the rest o
     expect(out).toEqual(['a', 'x', 'b']);
   });
 });
+
+describe('a tuple key in a dict or set is not answered silently', () => {
+  // python3: False for all three. The dict/set path used to accept any item without a brace in it, so a parenthesised item
+  // (a tuple key) was split into a plain comparison and the branch answered True, where the base skipped the whole line
+  // loudly. A loud skip turning into a silent wrong answer is the one trade this project does not make, so these forms stay
+  // on the old loud path. Found by reviewer B on fe848750, measured there before this block existed.
+  const IN_NOTE = /an in test with this operand form .* is not modelled; its value is wrong/;
+
+  it('a tuple key in a dict is skipped loudly, not answered', () => {
+    const { out, notes } = run('print(1 in {(1, 2): 3})');
+    expect(out).toEqual([]); // python3 prints False; this line is skipped rather than answering True
+    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  });
+
+  it('a text compared against a tuple key', () => {
+    const { out, notes } = run("print('a' in {('a', 1): 2})");
+    expect(out).toEqual([]); // python3: False
+    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  });
+
+  it('a set holding a tuple', () => {
+    const { out, notes } = run('print(1 in {(1, 2)})');
+    expect(out).toEqual([]); // python3: False
+    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  });
+
+  it('a while header with a tuple key skips the loop and says so', () => {
+    const { out, notes } = run("print('a')\nwhile 1 in {(1, 2): 3}:\n    break\nprint('b')");
+    expect(out).toEqual(['a', 'b']); // python3: a, b - the condition is False
+    expect(notes.join(' | ')).toMatch(SKIP_NOTE);
+  });
+
+  it('a list literal in a set takes the loud path too', () => {
+    const { out, notes } = run('print(1 in {[1], 2})');
+    expect(out).toEqual([]); // python3 raises TypeError: unhashable type: 'list'
+    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  });
+});
+
+describe('the forms this rewrite can take are still taken', () => {
+  it('a list item inside a tuple is answered, not skipped', () => {
+    // python3: False, True
+    expect(run('print(1 in ([1], 2))').out).toEqual(['False']);
+    expect(run('print(2 in ([1], 2))').out).toEqual(['True']);
+  });
+
+  it('a subscript inside a set item is answered', () => {
+    // python3: True
+    expect(run('x = [5]\nprint(5 in {x[0], 2})').out).toEqual(['True']);
+  });
+
+  it('a subscript as a dict key is answered', () => {
+    // python3: True
+    expect(run('x = [5]\nprint(5 in {x[0]: 1})').out).toEqual(['True']);
+  });
+
+  it('a call in a dict value is not called, and the key still answers', () => {
+    // python3 prints v then True. This answers on the key and does not run the value: a value is never compared, and that
+    // divergence is the documented one, not a new one.
+    const { out } = run("print(1 in {1: print('v')})");
+    expect(out).toEqual(['True']);
+  });
+});
