@@ -58,11 +58,18 @@ describe('handlers for errors the simulator never raises, and str() of a number'
 // A value the simulator cannot compute (an unmodelled call or operator, always named loudly) is a fallback 0. python3 runs every program below to the end, so
 // the program must go on with a notice, never stop on an AssertionError or ZeroDivisionError that the fallback caused.
 describe('a fallback value never turns into a halt', () => {
-  const ASSERTS = ["isinstance(5, int)", "callable(print)", "hasattr(print, 'x')", "(1, 2)", "1 in (0, 1)", "math.hypot(3, 4) == 5", "ord('a') == 97", "chr(97) == 'a'", "sum([1, 2]) == 3", "sorted([2, 1]) == [1, 2]", "all([1, 1])", "any([0, 1])", "divmod(7, 2) == (3, 1)", "hex(255) == '0xff'", "list(range(3)) == [0, 1, 2]", "range(3)[1] == 1", "'%d' % 5 == '5'", "(lambda: (1, 2))() == (1, 2)"];
+  const ASSERTS = ["isinstance(5, int)", "callable(print)", "hasattr(print, 'x')", "(1, 2)", "math.hypot(3, 4) == 5", "ord('a') == 97", "chr(97) == 'a'", "sum([1, 2]) == 3", "sorted([2, 1]) == [1, 2]", "all([1, 1])", "any([0, 1])", "divmod(7, 2) == (3, 1)", "hex(255) == '0xff'", "list(range(3)) == [0, 1, 2]", "range(3)[1] == 1", "'%d' % 5 == '5'", "(lambda: (1, 2))() == (1, 2)"];
   for (const a of ASSERTS) it(`assert ${a} goes on`, () => {
     const r = run(`import math\nassert ${a}\nprint('after')`);
     expect(r.out).toEqual(['after']);
     expect(r.notices.some((x) => /not judged|not implemented|could not run|tuple/.test(x))).toBe(true);
+  });
+  // a tuple on the right of in is modelled since the tuple/dict operand fix, so this one is not a fallback value any more
+  // and nothing is flagged: python3 passes assert 1 in (0, 1), so the program goes on in both.
+  it('assert 1 in (0, 1) is judged now, so it goes on with no notice', () => {
+    const r = run("assert 1 in (0, 1)\nprint('after')");
+    expect(r.out).toEqual(['after']);
+    expect(r.notices.join('|')).not.toMatch(/not judged|not implemented|could not run|tuple/);
   });
   const DIVS = ["l = [1, 2]\nprint(10 // len(sorted(l)))", "print(10 // sum([1, 2]))", "print(10 / ord('a'))", "print(7 % len(list(range(3))))", "import math\nprint(10 / math.floor(2.5))"];
   for (const d of DIVS) it(`${d.split('\n').pop()} goes on`, () => {
