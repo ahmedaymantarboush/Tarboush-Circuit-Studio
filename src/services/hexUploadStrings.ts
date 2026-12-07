@@ -25,6 +25,11 @@ export const HEX_EN = {
   // Refusal reasons, worded from the validator's code and params. The English entry is the validator's own sentence, so an
   // English dialog reads exactly as it did before the reason became wordable; ids stay digits in every language.
   reasonChipId: 'the image is built for chip id {got}, this board needs {want}',
+  // The wrong-file-type sentences for a board that takes an app image. English is the validator's own wording, unchanged.
+  'file-ihex': 'an Intel HEX file (.hex) is for AVR-style and ARM boards, not ESP32 flash images. Upload the ESP-IDF app image (.bin) built for this chip.',
+  'file-elf': 'an .elf file is the linker output with debug data, not a flash image. Upload the ESP-IDF app image (.bin) built for this chip.',
+  'file-uf2': 'a .uf2 file is for UF2-bootloader boards such as the RP2040, not ESP32 flash images. Upload the ESP-IDF app image (.bin) built for this chip.',
+  'file-other': 'the file is {format}, not a .bin flash image. Upload the ESP-IDF app image (.bin) built for this chip.',
 };
 export type HexKey = keyof typeof HEX_EN;
 
@@ -49,6 +54,10 @@ export const HEX_AR: Record<HexKey, string> = {
   cannotFlash: 'مش هينفع يتحمّل: \u2066{0}\u2069 هيرفض الصورة دي',
   cannotFlashTitle: 'البورد هيرفض الصورة دي، فتحميلها هيحط البورد على مشغّل مش بيستخدمها',
   reasonChipId: 'مبنية لشريحة رقم \u2066{got}\u2069، والبورد ده محتاج \u2066{want}\u2069',
+  'file-ihex': 'ملف \u2066Intel HEX\u2069 (\u2066.hex\u2069) ده للبوردات اللي زي \u2066AVR\u2069 و\u2066ARM\u2069، مش صورة فلاش لـ \u2066ESP32\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية للشريحة دي.',
+  'file-elf': 'ملف \u2066.elf\u2069 ده ناتج الـ \u2066linker\u2069 ومعاه بيانات التنقيح، مش صورة فلاش. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية للشريحة دي.',
+  'file-uf2': 'ملف \u2066.uf2\u2069 ده للبوردات اللي فيها \u2066UF2 bootloader\u2069 زي \u2066RP2040\u2069، مش صورة فلاش لـ \u2066ESP32\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية للشريحة دي.',
+  'file-other': 'الملف ده \u2066{format}\u2069، مش صورة فلاش \u2066.bin\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية للشريحة دي.',
 };
 
 export const HEX_MSA: Record<HexKey, string> = {
@@ -72,6 +81,10 @@ export const HEX_MSA: Record<HexKey, string> = {
   cannotFlash: 'لا يمكن التحميل: \u2066{0}\u2069 سيرفض هذه الصورة',
   cannotFlashTitle: 'اللوحة سترفض هذه الصورة، وتحميلها سيضع اللوحة على مشغّل لا يستخدمها',
   reasonChipId: 'مبنية للشريحة رقم \u2066{got}\u2069، وهذه اللوحة تحتاج \u2066{want}\u2069',
+  'file-ihex': 'ملف \u2066Intel HEX\u2069 (\u2066.hex\u2069) مخصص للوحات مثل \u2066AVR\u2069 و\u2066ARM\u2069، وليس صورة فلاش لـ \u2066ESP32\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية لهذه الشريحة.',
+  'file-elf': 'ملف \u2066.elf\u2069 هو ناتج الربط مع بيانات التنقيح، وليس صورة فلاش. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية لهذه الشريحة.',
+  'file-uf2': 'ملف \u2066.uf2\u2069 مخصص للوحات التي تعمل بـ \u2066UF2 bootloader\u2069 مثل \u2066RP2040\u2069، وليس صورة فلاش لـ \u2066ESP32\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية لهذه الشريحة.',
+  'file-other': 'الملف هو \u2066{format}\u2069، وليس صورة فلاش \u2066.bin\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية لهذه الشريحة.',
 };
 
 /** The uploader's words in the current UI language. English for ES / FR / DE until their tables exist. */
@@ -112,7 +125,10 @@ export function hexSampleDescription(lang: string | undefined, id: string, fallb
 }
 
 /** Validator refusal codes that have words in the table. A code that is absent falls back to the validator's English sentence. */
-const REASON_KEYS: Partial<Record<string, HexKey>> = { 'chip-id': 'reasonChipId' };
+const REASON_KEYS: Partial<Record<string, HexKey>> = {
+  'chip-id': 'reasonChipId',
+  'file-ihex': 'file-ihex', 'file-elf': 'file-elf', 'file-uf2': 'file-uf2', 'file-other': 'file-other',
+};
 
 /**
  * The refusal sentence for a person, from the validator's code and params. `fallback` is the validator's own English

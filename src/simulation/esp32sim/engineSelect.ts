@@ -146,7 +146,7 @@ export function detectAppOnlyBin(b: Uint8Array, t: { chipId: number; bootloaderO
 
 /** A refusal the dialog can word in the user's language: `code` and `params` are the machine-readable half, `reason` stays the
  *  English sentence the engine's own notices carry and the fallback for a code with no table entry. */
-export type ImageRefusalCode = 'chip-id';
+export type ImageRefusalCode = 'chip-id' | 'file-ihex' | 'file-elf' | 'file-uf2' | 'file-other';
 export type ImageCheck =
   | { ok: true; bytes: Uint8Array }
   | { ok: false; reason: string; code?: ImageRefusalCode; params?: Record<string, string | number> };
@@ -162,7 +162,15 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
     (code ? { ok: false, reason, code, params } : { ok: false, reason });
   if (!fb) return no('no firmware image is loaded');
   const row0 = tupleFor(def.kind);
-  if (fb.format !== 'bin') return no(wrongFileTypeReason(fb.format, row0));
+  if (fb.format !== 'bin') {
+    // The wrong-file-type sentence is ours, so it is wordable: a board that takes an app image gets a code, and a merged-image
+    // board keeps the English reason alone until its own group of sentences is worded.
+    const fmt = fb.format === 'ihex' || fb.format === 'elf' || fb.format === 'uf2' ? fb.format : 'other';
+    const merged = row0?.image === 'merged';
+    return merged
+      ? no(wrongFileTypeReason(fb.format, row0))
+      : no(wrongFileTypeReason(fb.format, row0), `file-${fmt}` as ImageRefusalCode, { format: fb.format });
+  }
   const raw = fb.bytes;
   if (!Array.isArray(raw)) return no('the image bytes are missing');
   const row = tupleFor(def.kind);

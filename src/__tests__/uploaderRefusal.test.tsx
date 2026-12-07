@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { HexUploadModal } from '../components/HexUploadModal';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { validateEsp32Image } from '../simulation/esp32sim/engineSelect';
-import { parseRawBinary, encodeIntelHex } from '../simulation/firmwareParsers';
+import { parseRawBinary, encodeIntelHex, autoParseFirmwareBytes } from '../simulation/firmwareParsers';
 import { appImg } from './helpers/espImage';
 import { mergedImage } from './helpers/mergedFixture';
 import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
@@ -104,6 +104,21 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     if (withCode.ok) return;
     expect('code' in withCode).toBe(true);
     expect(withCode.code).toBe('chip-id');
+  });
+
+  it('words the wrong-file-type refusal in Arabic for a board that takes an app image', () => {
+    // a .hex loaded on an ESP32-C3: the sentence is ours, so it is worded, and the .bin the user should upload instead is named
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const def = getBoardDefinition('esp32-c3', [], undefined);
+    const hexText = encodeIntelHex([{ address: 0x42000020, data: [1, 2, 3, 4] }]);
+    const parsed = autoParseFirmwareBytes(new TextEncoder().encode(hexText), 'blink.hex');
+    act(() => root.render(<HexUploadModal board={{ id: 'b', firmwareBinary: parsed.info } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} lang="AR" />));
+    const text = host.querySelector('[data-testid="image-refusal"]')?.textContent ?? '';
+    expect(text).toContain('مش صورة فلاش');
+    expect(text).toContain('.bin');
+    expect(text).not.toContain('is for AVR-style and ARM boards');
   });
 
   it('does not accuse the sample the dialog opened with, which the user did not load', () => {
