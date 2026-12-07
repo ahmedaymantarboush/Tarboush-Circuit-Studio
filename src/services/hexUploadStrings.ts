@@ -81,6 +81,36 @@ export function makeHexUpload(lang: string | undefined) {
 }
 export type HexT = ReturnType<typeof makeHexUpload>;
 
+/**
+ * The one-line description under each built-in sample's name. English lives on the sample itself (firmwareParsers), so the
+ * English dialog needs no entry here and a sample added later still shows a true sentence. Keyed by the sample's id.
+ */
+export const SAMPLE_DESC_AR: Record<string, string> = {
+  'avr-uno-blink': 'كود \u2066AVR8\u2069 أصلي بيقلّب البت 5 في \u2066PORTB\u2069 (\u2066D13\u2069) عن طريق \u2066DDRB\u2069 و\u2066OUT\u2069.',
+  'avr-uno-uart': 'بيبعت \u2066"HEX\\n"\u2069 على \u2066USART0\u2069 في \u2066ATmega328P\u2069 وبيقلّب \u2066D13\u2069 في نفس الوقت.',
+  'avr-attiny85-blink': 'بيقلّب \u2066PB0\u2069 (الطرف 5) على \u2066ATtiny85 DIP-8\u2069 باستخدام \u2066avr8js\u2069.',
+  'arm-stm32-pc13': 'كود \u2066ARM Thumb-2\u2069 على \u20660x08000000\u2069 بيقلّب \u2066GPIOC_ODR PC13\u2069.',
+  'arm-rp2040-blink': 'كود \u2066ARM Cortex-M0+ Thumb\u2069 على \u20660x10000000\u2069 بيقلّب \u2066SIO GPIO25\u2069.',
+  'esp-c3-gpio2-blink': 'صورة تطبيق \u2066RISC-V RV32I\u2069 (معرّف الشريحة \u20660x0005\u2069) بتخلّي \u2066GPIO2\u2069 مخرج وبتقلّبه.',
+  'esp-gpio2-blink': 'كود \u2066RISC-V RV32I\u2069 لـ \u2066GPIO2\u2069. الـ \u2066ESP32\u2069 الكلاسيكي مش هيقدر يشغّله: محتاج صورة فلاش مدمجة.',
+};
+
+export const SAMPLE_DESC_MSA: Record<string, string> = {
+  'avr-uno-blink': 'شفرة آلة \u2066AVR8\u2069 أصلية تقلب البت 5 في \u2066PORTB\u2069 (\u2066D13\u2069) عبر \u2066DDRB\u2069 و\u2066OUT\u2069.',
+  'avr-uno-uart': 'يرسل \u2066"HEX\\n"\u2069 عبر \u2066USART0\u2069 في \u2066ATmega328P\u2069 مع قلبة \u2066D13\u2069.',
+  'avr-attiny85-blink': 'يقلب \u2066PB0\u2069 (الطرف 5) على \u2066ATtiny85 DIP-8\u2069 باستخدام \u2066avr8js\u2069.',
+  'arm-stm32-pc13': 'شفرة \u2066ARM Thumb-2\u2069 عند \u20660x08000000\u2069 تقلب \u2066GPIOC_ODR PC13\u2069.',
+  'arm-rp2040-blink': 'شفرة \u2066ARM Cortex-M0+ Thumb\u2069 عند \u20660x10000000\u2069 تقلب \u2066SIO GPIO25\u2069.',
+  'esp-c3-gpio2-blink': 'صورة تطبيق \u2066RISC-V RV32I\u2069 (معرّف الشريحة \u20660x0005\u2069) تجعل \u2066GPIO2\u2069 مخرجًا وتقلبه.',
+  'esp-gpio2-blink': 'شفرة \u2066RISC-V RV32I\u2069 لـ \u2066GPIO2\u2069. لا يستطيع \u2066ESP32\u2069 الكلاسيكي تشغيلها: يحتاج صورة فلاش مدمجة.',
+};
+
+/** The sample's own English description, or its Arabic one when the table has it. An unknown id keeps the English sentence. */
+export function hexSampleDescription(lang: string | undefined, id: string, fallback: string): string {
+  if (lang === 'MSA') return SAMPLE_DESC_MSA[id] ?? fallback;
+  return isAr(lang) ? (SAMPLE_DESC_AR[id] ?? fallback) : fallback;
+}
+
 /** Validator refusal codes that have words in the table. A code that is absent falls back to the validator's English sentence. */
 const REASON_KEYS: Partial<Record<string, HexKey>> = { 'chip-id': 'reasonChipId' };
 

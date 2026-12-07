@@ -11,7 +11,7 @@ import {
 } from '../simulation/firmwareParsers';
 import { isEsp32Family, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import type { SampleHexEntry } from '../simulation/firmwareParsers';
-import { makeHexUpload, hexRefusalReason } from '../services/hexUploadStrings';
+import { makeHexUpload, hexRefusalReason, hexSampleDescription } from '../services/hexUploadStrings';
 
 /** A sample's bytes, whichever container it ships in: .hex text, or a .bin image. */
 const sampleInfo = (s: SampleHexEntry): ParsedHexResult =>
@@ -195,7 +195,7 @@ export const HexUploadModal: React.FC<Props> = ({
                   >
                     <span>
                       <b>{s.name}</b>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.description}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{hexSampleDescription(lang, s.id, s.description)}</div>
                     </span>
                     <span className="chip">{s.targetArch}</span>
                   </button>

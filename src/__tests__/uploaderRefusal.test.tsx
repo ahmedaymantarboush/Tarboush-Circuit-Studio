@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { HexUploadModal } from '../components/HexUploadModal';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import { parseRawBinary, encodeIntelHex } from '../simulation/firmwareParsers';
 import { appImg } from './helpers/espImage';
 import { mergedImage } from './helpers/mergedFixture';
@@ -87,6 +88,21 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     expect(text).toContain('9');
     expect(text).toContain('5');
     expect(text).not.toContain('built for chip id');
+  });
+
+  it('carries a code only on the refusal that has one, measured on the check object', () => {
+    // the additive claim, as a fact rather than a reading: a refusal with no code must not carry the key at all, so a later
+    // reader can test for the key instead of its value
+    const def = getBoardDefinition('esp32-c3', [], undefined);
+    const noCode = validateEsp32Image(parseRawBinary(appAt(5, 0x42000000), 'loaded.bin').info, def);
+    expect(noCode.ok).toBe(false);
+    if (noCode.ok) return;
+    expect('code' in noCode).toBe(false);
+    const withCode = validateEsp32Image(parseRawBinary(appAt(9, 0x42000020), 'loaded.bin').info, def);
+    expect(withCode.ok).toBe(false);
+    if (withCode.ok) return;
+    expect('code' in withCode).toBe(true);
+    expect(withCode.code).toBe('chip-id');
   });
 
   it('does not accuse the sample the dialog opened with, which the user did not load', () => {
