@@ -5887,12 +5887,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /** The error MicroPython raises here: an exception an except clause can take, or that stops the program with a traceback. */
-  private pyErr(name: string, msg: string, fallback: any = 0): any {
+  private pyErr(name: string, msg: string, fallback: any = 0, diverted?: string): any {
     // Three different events keep an error from being judged real, and each names only itself. A statement the simulator
     // skipped (__note) leaves what this statement sees unknown. A value this statement used could not be computed, and may
     // be what failed. A class attribute could not be computed earlier in the run (__classattr), and it is read through the
     // class, its subclasses, its instances and self, so it may be what failed here too - that is not a skip, and saying so
-    // claimed an event that did not happen.
+    // claimed an event that did not happen. A site that has checked that python3's error would not be this one passes the
+    // sentence to say instead, so the notice names only what that site checked.
     const skipped = this.fbGlobal;
     const uncomputed = this.taintMark() !== this.stmtMark;
     const classAttr = this.fbClassAttr;
@@ -5901,7 +5902,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (skipped) why.push('an earlier statement was skipped because the simulator does not model it, so what this statement sees is not known');
       if (uncomputed) why.push('the simulator could not compute a value this statement uses, and that value may be what failed here');
       if (classAttr) why.push('a value the simulator could not compute earlier in this run may be what failed here');
-      return this.libcFail(name, `${msg} was not raised: ${why.join(', and ')}, so this is not treated as a real error and the program goes on`, fallback);
+      return this.libcFail(name, diverted ?? `${msg} was not raised: ${why.join(', and ')}, so this is not treated as a real error and the program goes on`, fallback);
     }
     throw new PyException(name, msg);
   }
@@ -6130,7 +6131,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (v.kind === 'id' && this.userExc.has(v.name)) throw new PyException(v.name, '');
     const e = this.evalExpr(v, scope);
     if (e instanceof PyException) throw e;
-    this.pyErr('TypeError', 'exceptions must derive from BaseException');
+    // Where the error is diverted (a skipped statement, or a value that could not be computed), python3's error here is the class's own exception (a class statement the simulator did not model) or NameError (an undefined name), never this TypeError, so that branch says only what this site checked: the value is not an exception the simulator has.
+    this.pyErr('TypeError', 'exceptions must derive from BaseException', 0, 'the value passed to raise is not an exception the simulator has, so nothing is raised here and the program goes on; a value the simulator could not compute earlier in this run may be what failed here');
   }
 
   private syncTry(n: Extract<StmtNode, { kind: 'try' }>, scope: Map<string, any>): void {
