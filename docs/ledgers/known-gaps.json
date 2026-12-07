@@ -644,12 +644,12 @@
     {
       "id": "fw-mpy-bool-identity-and-members",
       "area": "firmware",
-      "summary": "MicroPython `is` on two numbers or two texts compares by value (`1 is 1.0` is true here, false in Python). Mixed-type operations that raise TypeError in Python are silent here: `\"abc\" < True` and `\"abc\" < 5` print False, `True in \"abc\"` prints False. (`True is 1`, list identity and max/min of bools now match python3: tests in src/__tests__/mpyBoolIdent.test.ts.)",
+      "summary": "MicroPython `True.real` prints 0 (Python 1); `is` on two numbers or two texts compares by value (`1 is 1.0` is true here, false in Python). Mixed-type operations that raise TypeError in Python are silent here: `\"abc\" < True` and `\"abc\" < 5` print False, `True in \"abc\"` prints False. (`True is 1`, list identity and max/min of bools now match python3: tests in src/__tests__/mpyBoolIdent.test.ts.)",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Model the TypeError for a text-versus-number comparison, or keep as a named limit. (A bool's attribute read is modelled now: `True.real` is 1, `True.imag` 0.)",
+      "nextStep": "Model attribute access on a bool and the TypeError for a text-versus-number comparison, or keep as a named limit.",
       "added": "2026-11-28"
     },
     {
@@ -2371,48 +2371,15 @@
       "added": "2026-12-07"
     },
     {
-      "id": "fw-mpy-note-summary-names-a-channel-as-a-function",
+      "id": "gate-allowlist-arduino-build-runs-toolchain-absent",
       "area": "firmware",
-      "summary": "A runtime notice's Sim summary still reads as a function the program never called: libcFail renders `${name}(): the simulator did not model this fully`, and at most sites the name is a channel label rather than a function (\"number attribute()\", \"list attribute()\", \"attribute()\", \"exception attribute()\", \"Python limit()\" before eb3bf100). Measured on 15edb641, esp32-s3: `n = 7` then `print(n.numerator)` gives the correct detail (\"reading the attribute \\\"numerator\\\" of a number is not modelled; 0 was returned\") and the summary \"number attribute(): the simulator did not model this fully\". eb3bf100 fixed exactly this shape for the __note channel by passing a summary that names the line, and row 10 added a new site with the old shape in the same slice; the 188 other libcFail call sites share it. The detail is true in every case measured; it is the summary that names a call. The new test asserts the detail and not the summary, so nothing pins the wording either way.",
+      "summary": "The Arduino build path has no gate coverage for its build half: src/__tests__/arduinoBuildRuns.test.ts builds a real Blink with arduino-cli and runs the hex on Avr8HexRunner, and it is on the gate allowlist because the gate machine has no arduino-cli and installs nothing. The erased-image control test in the same file does run under the gate, so the measurement is guarded against a vacuous count, but build-then-run as a whole is exercised only where a toolchain exists (measured in UI A's sandbox: 2615-byte Blink, D13 toggling).",
       "severity": "low",
       "status": "open",
-      "owner": "firmware",
-      "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Decide once in libcFail rather than per site: render a label without the parentheses when no summary is passed, or require a summary the way skipNotice now passes one. Then pin the summary for one number-attribute case and one attribute case in mpyNoticeCauses.test.ts.",
-      "added": "2026-12-07"
-    },
-    {
-      "id": "fw-mpy-float-literal-attribute-read-as-a-name",
-      "area": "firmware",
-      "summary": "A float literal immediately followed by an attribute is read as a name, so the attribute is never evaluated and the notice names a cause the site never checked. Measured on 15edb641 and identically on 1a198f84, esp32-s3: `print(3.25.imag)` prints 3.25 (python3 prints 0) and `print(7.5.real)` prints 7.5, each with \"The program read imag, which the simulator's name table has no assignment for; it reads it as 0 and carries on\" - a claim about a bare name read, where the program read an attribute of a float. The same values in any other spelling are right and silent: `(7.5).imag` prints 0, `x = 3.25` then `x.real`/`x.imag` print 3.25 and 0, and `7 .real` prints 7. So row 10's `.real`/`.imag` modelling is correct for every form that reaches the member case; this form never does. It matters because the bool row in docs/notes/firmware-open-gaps.md now says `.real` and `.imag` read as a number's do, which is not true for a bare float literal.",
-      "severity": "medium",
-      "status": "open",
-      "owner": "firmware",
-      "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Take a dot after a numeric literal as member access the way `(7.5).imag` already is, or qualify the doc sentence to the spellings that work. Pin both spellings (bare literal and parenthesised) in mpyUnmodelledRead.test.ts, since the parenthesised one passes today and the bare one is wrong.",
-      "added": "2026-12-07"
-    },
-    {
-      "id": "fw-mpy-decorator-note-claims-a-function-where-python-raises",
-      "area": "firmware",
-      "summary": "A decorator note fires where python3 does not run the program at all. A trailing `@deco` as the last line of the file, and a `@deco` directly above a statement that is neither a def nor a class (`@deco` then `print(1)`), both emit \"a decorator is not modelled; the decorated function runs undecorated, so its result can be wrong\". Both are SyntaxErrors in python3 (a decorator must be followed by a function or class definition), so no function exists to run undecorated and the sentence describes a run python3 never has. Found by inspection while fixing the speed-decorator chain in row 14; not measured against a port.",
-      "severity": "low",
-      "status": "open",
-      "owner": "firmware",
-      "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Decide the sentence for a decorator whose next code line is neither a def nor a class: name it as a syntax error python3 would refuse (with the line), or say the decorator line was skipped and the statement below still ran. Then pin both shapes in mpyDecoratorNotice.test.ts, which today covers a decorator above a def, above a modelled class and above a dropped class only.",
-      "added": "2026-12-07"
-    },
-    {
-      "id": "fw-mpy-assert-names-an-uncomputed-value-for-a-skip",
-      "area": "firmware",
-      "summary": "The assert path at cPythonRuntime.ts:7263 has the same conflation row 13 removed from pyErr: `if (this.fbGlobal || this.fbClassAttr || this.taintMark() !== this.stmtMark)` renders one sentence, \"the simulator could not compute a value this assert uses, and that value may be what failed here\", so a statement the simulator skipped (__note, the fbGlobal cause) before an assert is reported as an uncomputed value. Found by inspection while fixing row 13; the sentence is false on the skip cause and on the class-attribute cause in the same way, and the assert is suppressed in all three cases, which is the behaviour that must stay.",
-      "severity": "low",
-      "status": "open",
-      "owner": "firmware",
-      "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Give the assert path the three-cause split pyErr now has (skipped / this statement used an uncomputed value / a class attribute earlier in the run), keep the suppression identical, and pin the notice text for all three, as mpyPyErrCause.test.ts does for pyErr.",
-      "added": "2026-12-07"
+      "owner": "tooling",
+      "evidence": "src/__tests__/arduinoBuildRuns.test.ts; src/__tests__/helpers/engineRequired.ts ALLOWED_SKIPS",
+      "nextStep": "",
+      "added": ""
     }
   ]
 }
