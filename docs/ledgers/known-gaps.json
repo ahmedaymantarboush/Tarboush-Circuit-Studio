@@ -2391,6 +2391,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Take a dot after a numeric literal as member access the way `(7.5).imag` already is, or qualify the doc sentence to the spellings that work. Pin both spellings (bare literal and parenthesised) in mpyUnmodelledRead.test.ts, since the parenthesised one passes today and the bare one is wrong.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-decorator-note-claims-a-function-where-python-raises",
+      "area": "firmware",
+      "summary": "A decorator note fires where python3 does not run the program at all. A trailing `@deco` as the last line of the file, and a `@deco` directly above a statement that is neither a def nor a class (`@deco` then `print(1)`), both emit \"a decorator is not modelled; the decorated function runs undecorated, so its result can be wrong\". Both are SyntaxErrors in python3 (a decorator must be followed by a function or class definition), so no function exists to run undecorated and the sentence describes a run python3 never has. Found by inspection while fixing the speed-decorator chain in row 14; not measured against a port.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Decide the sentence for a decorator whose next code line is neither a def nor a class: name it as a syntax error python3 would refuse (with the line), or say the decorator line was skipped and the statement below still ran. Then pin both shapes in mpyDecoratorNotice.test.ts, which today covers a decorator above a def, above a modelled class and above a dropped class only.",
+      "added": "2026-12-07"
     }
   ]
 }

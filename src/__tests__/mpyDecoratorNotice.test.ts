@@ -5,8 +5,13 @@
 //
 // The class-statement case is the one that can regress unnoticed, so it is pinned to the class note's exact sentence
 // rather than to the absence of the decorator note alone.
-// Red on 6e0f0363: the two dropped-class cases and the decorator-above-a-class case fail there, one assertion each, and
-// the two cases that pin behaviour that was already right pass on both trees.
+// Red on 6e0f0363: four cases fail there, one assertion each - the decorator inside a dropped class body, the decorator
+// above a modelled class, the chain, and the decorator above a class that is itself dropped. The cases that pin behaviour
+// that was already right pass on both trees.
+//
+// Red on d264068e: the two speed-decorator-then-@deco cases fail there. prevIsDecorator counted a @micropython.native line
+// as the chain's first line while the branch that emits excludes such lines, so the chain had no speaker at all and the
+// real decorator was dropped in silence - loud-but-wrong became silent.
 // Accuracy label: generic-model. Windows, macOS and real hardware: UNVERIFIED.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
@@ -53,6 +58,14 @@ describe('the decorator note fires only where a function actually runs undecorat
   it('a decorator above a def still says so, and names the undecorated run', () => {
     const { text } = run('@deco\ndef f():\n    return 1\nprint(f())');
     expect(text).toEqual([DECO_NOTE]);
+  });
+
+  it('a speed decorator first in the chain does not silence the decorator below it: def', () => {
+    expect(run('@micropython.native\n@deco\ndef f():\n    return 1\nprint(f())').text).toEqual([DECO_NOTE]);
+  });
+
+  it('a speed decorator first in the chain does not silence the decorator below it: modelled class', () => {
+    expect(run('@micropython.viper\n@deco\nclass A:\n    pass\nprint("after")').text).toEqual([CLASS_DECO_NOTE]);
   });
 
   it('the micropython speed decorators stay silent above a def', () => {

@@ -3112,11 +3112,17 @@ function transpileMicroPythonToCLike(src: string): string {
   let lineNo = -1;
   // The next line that is code: blank lines, comments and further decorators belong to the same definition, so they are
   // looked past. Used to decide whether a decorator note is about a function at all.
+  const isSpeedDecorator = (t: string): boolean => /^@micropython\.(?:native|viper|asm_thumb|bytecode)\s*$/.test(t);
+  // True when an earlier line of this same decorator chain can speak for it. A speed decorator never speaks, so it is not a
+  // speaker: a chain whose first line is @micropython.native still has exactly one speaker, the real decorator below it.
+  // Counting the speed line as the chain's first line silenced the whole chain, which is how a decorator got dropped with
+  // no note at all.
   const prevIsDecorator = (from: number): boolean => {
     for (let i = from - 1; i >= 0; i--) {
       const t = lines[i].trim();
       if (t === '' || t.startsWith('#')) continue;
-      return /^@/.test(t);
+      if (!/^@/.test(t)) return false;
+      if (!isSpeedDecorator(t)) return true;
     }
     return false;
   };
@@ -3200,7 +3206,7 @@ function transpileMicroPythonToCLike(src: string): string {
     // the next code line says which: a def runs undecorated (the guards above have already dropped this line when it sits in
     // a dropped class body, where nothing runs at all); a class that is modelled runs without the decorator applied; a class
     // that is dropped says so itself, so a decorator note there would claim a function that never exists.
-    if (/^@/.test(rawLine.trim()) && !/^@micropython\.(?:native|viper|asm_thumb|bytecode)\s*$/.test(rawLine.trim())) {
+    if (/^@/.test(rawLine.trim()) && !isSpeedDecorator(rawLine.trim())) {
       const next = nextCodeLine(lineNo);
       if (prevIsDecorator(lineNo)) continue; // a chain speaks once, from its first line
       if (/^__class\(/.test(next)) emit('__note("a decorator on a class is not modelled; the class is defined without the decorator applied, so it can behave differently from python3");');
