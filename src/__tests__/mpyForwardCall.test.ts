@@ -132,3 +132,26 @@ describe('the lambda body ends where python3 ends it', () => {
     expect(r.out).toEqual(['after']);
   });
 });
+
+describe('a call inside a generator expression is deferred, like a lambda body', () => {
+  it('a generator expression above the def it calls prints on', () => {
+    // python3 prints after: the generator is built on line 1 and its body runs when it is iterated, which never happens
+    const r = run("x = (g() for _ in range(1))\ndef g():\n    return 1\nprint('after')");
+    expect(r.out).toEqual(['after']);
+    expect(r.text).not.toContain('NameError');
+  });
+  it('a generator expression as a call own argument is deferred too', () => {
+    const r = run("print(g() for _ in range(1))\ndef g():\n    return 1\nprint('after')");
+    expect(r.out).toContain('after');
+    expect(r.out.join('\n')).not.toContain('Traceback');
+  });
+  it('a set or dict comprehension runs at its line and is still refused', () => {
+    // python3 raises for both: a comprehension evaluates its body where it is written
+    const set_ = run("print({g() for _ in range(1)})\ndef g():\n    return 1\nprint('after')");
+    expect(set_.out).toContain('Traceback (most recent call last):');
+    expect(set_.out).toContain(NAME_ERROR);
+    const dict_ = run("print({k: g() for k in range(1)})\ndef g():\n    return 1\nprint('after')");
+    expect(dict_.out).toContain('Traceback (most recent call last):');
+    expect(dict_.out).toContain(NAME_ERROR);
+  });
+});

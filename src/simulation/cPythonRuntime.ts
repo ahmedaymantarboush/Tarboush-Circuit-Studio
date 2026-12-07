@@ -3170,6 +3170,35 @@ function transpileMicroPythonToCLike(src: string): string {
       }
       return ranges;
     };
+    // A generator expression's body runs when it is iterated, not where it is written, so a call inside one is not a forward
+    // call either: `x = (g() for _ in range(1))` above `def g` prints on in python3. A paren group whose own depth holds a
+    // `for` is a generator expression - written as `(...)` or as a call's only argument - and its content is deferred. A set,
+    // list or dict comprehension uses braces or brackets and evaluates at its line, so it is not included here, and python3
+    // raises there. What this cannot see is a generator that IS iterated before the def, as in `x = (g() for ...)` followed by
+    // `print(list(x))` above the def: python3 raises there and this leaves it alone, recorded as
+    // fw-mpy-forward-call-in-a-generator-that-is-iterated-before-the-def.
+    const generatorBodyRanges = (b: string): Array<[number, number]> => {
+      const ranges: Array<[number, number]> = [];
+      for (let open = 0; open < b.length; open++) {
+        if (b[open] !== '(') continue;
+        let depth = 0, close = -1;
+        for (let k = open; k < b.length; k++) {
+          const c = b[k];
+          if ('([{'.includes(c)) depth++;
+          else if (')]}'.includes(c)) { depth--; if (depth === 0) { close = k; break; } }
+        }
+        if (close < 0) continue;
+        let d = 0, hasFor = false;
+        for (let k = open + 1; k < close && !hasFor; k++) {
+          const c = b[k];
+          if ('([{'.includes(c)) d++;
+          else if (')]}'.includes(c)) d--;
+          else if (d === 0 && b.startsWith('for', k) && !/[\w.]/.test(b[k - 1] ?? '') && !/\w/.test(b[k + 3] ?? '')) hasFor = true;
+        }
+        if (hasFor) ranges.push([open + 1, close]);
+      }
+      return ranges;
+    };
     // What else in the language defers evaluation, and where this check stands on each (measured on fda6b984 with the lambda
     // rule in): a def body is deferred until the call, excluded by insideDef; a lambda body is deferred, excluded above; a
     // list, set or dict comprehension runs at the line that writes it, so a forward call inside one is refused, and python3
@@ -3199,13 +3228,15 @@ function transpileMicroPythonToCLike(src: string): string {
         const line = lines[i];
         if (!insideDef(i)) {
           const b = pyBlankText(line);
-          const lambdaBodies = b.includes('lambda') ? lambdaBodyRanges(b) : [];
+          const deferred: Array<[number, number]> = [];
+          if (b.includes('lambda')) deferred.push(...lambdaBodyRanges(b));
+          if (b.includes('for')) deferred.push(...generatorBodyRanges(b));
           let hit: { name: string; at: number } | null = null;
           for (const m of b.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\(/g)) {
             if (!fnOnly.has(m[1])) continue;
             const at = m.index ?? 0;
-            // a call inside a lambda body is deferred: the lambda is built here, its body runs when it is called
-            if (lambdaBodies.some(([a, e]) => at >= a && at < e)) continue;
+            // a call inside a lambda body or a generator expression is deferred: that body runs when it is called or iterated
+            if (deferred.some(([a, e]) => at >= a && at < e)) continue;
             const dl = defLineOf.get(m[1]);
             if (dl === undefined || dl < i) continue;
             hit = { name: m[1], at };
