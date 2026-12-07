@@ -5,7 +5,8 @@
 // in that statement could not be computed, and nothing in it was.
 //
 // The suppression itself is unchanged and is asserted here too: the error is not raised, and the program goes on.
-// Red on 15edb641: both cases below fail there, because one message covers both causes.
+// Red on 15edb641: the first case below fails there (one sentence covered both causes); the second and third pass on both
+// trees and are pins, not part of the red proof.
 // Accuracy label: generic-model. Windows, macOS and real hardware: UNVERIFIED.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
@@ -22,6 +23,7 @@ function run(body: string) {
 
 const TAINT = /could not compute a value this statement uses/;
 const SKIP = /an earlier statement was skipped/;
+const CLASS_ATTR = /a value the simulator could not compute earlier in this run may be what failed here/;
 
 describe('a suppressed error names the cause that is actually there', () => {
   it('after a skipped statement: names the skip, and does not claim this statement used an uncomputable value', () => {
@@ -40,6 +42,28 @@ describe('a suppressed error names the cause that is actually there', () => {
     expect(err[0]).toMatch(TAINT);
     expect(err[0]).not.toMatch(SKIP);
     expect(out).toEqual(['0', 'after']);
+  });
+
+  // fbGlobal has two setters - __note (a skipped statement) and __classattr (a class attribute that could not be computed) -
+  // and before this the class-attribute one selected the skip sentence, claiming a skip that never happened. These two cases
+  // assert the notice text, not the output, which is the hole that let it through: mpyTaint.test.ts drives the same
+  // suppression through five shapes and asserts only what the program printed.
+  it('a class attribute that could not be computed: names that, and never claims a skip', () => {
+    const { out, notes } = run("class C:\n    a = sys.version\nprint(1 // 0)\nprint('after')");
+    const err = notes.filter((n) => /was not raised/.test(n));
+    expect(err).toHaveLength(1);
+    expect(err[0]).toMatch(CLASS_ATTR);
+    expect(err[0]).not.toMatch(SKIP);
+    expect(err[0]).not.toMatch(TAINT);
+    expect(out).toEqual(['0', 'after']);
+  });
+
+  it('a class attribute built from an unmodelled call: names the class attribute cause, never a skip', () => {
+    const { notes } = run("class A:\n    n = ord('a')\nprint(100 // A.n)\nprint('after')");
+    const err = notes.filter((n) => /was not raised/.test(n));
+    expect(err).toHaveLength(1);
+    expect(err[0]).toMatch(CLASS_ATTR);
+    expect(err[0]).not.toMatch(SKIP);
   });
 
   it('a real error in a clean program is still raised, not turned into a notice', () => {

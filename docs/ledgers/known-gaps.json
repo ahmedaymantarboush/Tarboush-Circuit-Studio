@@ -2402,6 +2402,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Decide the sentence for a decorator whose next code line is neither a def nor a class: name it as a syntax error python3 would refuse (with the line), or say the decorator line was skipped and the statement below still ran. Then pin both shapes in mpyDecoratorNotice.test.ts, which today covers a decorator above a def, above a modelled class and above a dropped class only.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-assert-names-an-uncomputed-value-for-a-skip",
+      "area": "firmware",
+      "summary": "The assert path at cPythonRuntime.ts:7234 has the same conflation row 13 removed from pyErr: `if (this.fbGlobal || this.fbClassAttr || this.taintMark() !== this.stmtMark)` renders one sentence, \"the simulator could not compute a value this assert uses, and that value may be what failed here\", so a statement the simulator skipped (__note, the fbGlobal cause) before an assert is reported as an uncomputed value. Found by inspection while fixing row 13; the sentence is false on the skip cause and on the class-attribute cause in the same way, and the assert is suppressed in all three cases, which is the behaviour that must stay.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Give the assert path the three-cause split pyErr now has (skipped / this statement used an uncomputed value / a class attribute earlier in the run), keep the suppression identical, and pin the notice text for all three, as mpyPyErrCause.test.ts does for pyErr.",
+      "added": "2026-12-07"
     }
   ]
 }

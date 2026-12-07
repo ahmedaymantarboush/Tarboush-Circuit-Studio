@@ -5892,15 +5892,20 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // skipped (the simulator does not model it), so what this statement sees is unknown; or a value this statement used
     // could not be computed, and that value may be what failed. One sentence for both was false on the first: after a
     // skipped statement, `print(1 // 0)` said a value in that statement could not be computed, and nothing in it was.
+    // Three different events keep an error from being judged real, and each names only itself. A statement the simulator
+    // skipped (__note) leaves what this statement sees unknown. A value this statement used could not be computed, and may
+    // be what failed. A class attribute could not be computed earlier in the run (__classattr), and it is read through the
+    // class, its subclasses, its instances and self, so it may be what failed here too - that is not a skip, and saying so
+    // claimed an event that did not happen.
     const skipped = this.fbGlobal;
     const uncomputed = this.taintMark() !== this.stmtMark;
-    if (skipped || uncomputed) {
-      const why = skipped && uncomputed
-        ? 'an earlier statement was skipped because the simulator does not model it, and a value this statement uses could not be computed, so what this statement sees is not known'
-        : skipped
-          ? 'an earlier statement was skipped because the simulator does not model it, so what this statement sees is not known'
-          : 'the simulator could not compute a value this statement uses, and that value may be what failed here';
-      return this.libcFail(name, `${msg} was not raised: ${why}, so this is not treated as a real error and the program goes on`, fallback);
+    const classAttr = this.fbClassAttr;
+    if (skipped || uncomputed || classAttr) {
+      const why: string[] = [];
+      if (skipped) why.push('an earlier statement was skipped because the simulator does not model it, so what this statement sees is not known');
+      if (uncomputed) why.push('the simulator could not compute a value this statement uses, and that value may be what failed here');
+      if (classAttr) why.push('a value the simulator could not compute earlier in this run may be what failed here');
+      return this.libcFail(name, `${msg} was not raised: ${why.join(', and ')}, so this is not treated as a real error and the program goes on`, fallback);
     }
     throw new PyException(name, msg);
   }
@@ -5915,6 +5920,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private stmtMark = 0;
   /** Set by a skipped statement (a __note): which names it would have set is unknown, so nothing is judged real afterwards. */
   private fbGlobal = false;
+  /** Set by a class attribute whose value could not be computed (__classattr): the attribute is read through the class,
+      its subclasses, its instances and self, so any later error may be about that value. A program-wide guard, but a
+      different event from a skipped statement, and it says so. */
+  private fbClassAttr = false;
   private taintMark(): number { return this.fbCount + this.taintReads; }
   private assignedCache = new WeakMap<object, string[]>();
   private assignedNames(node: unknown): string[] {
@@ -6064,7 +6073,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       this.globalScope.set(name, co);
       return 0;
     }
-    if (fn === '__classattr') { const co = this.pyClassObj(String(args[0])); if (co) co[String(args[1])] = args[2]; if (this.taintMark() !== this.stmtMark) this.fbGlobal = true; /* the attribute is read through the class, subclasses, instances and self, so a value that could not be computed keeps the program-wide guard */ return 0; }
+    if (fn === '__classattr') { const co = this.pyClassObj(String(args[0])); if (co) co[String(args[1])] = args[2]; if (this.taintMark() !== this.stmtMark) this.fbClassAttr = true; /* the attribute is read through the class, subclasses, instances and self, so a value that could not be computed keeps the program-wide guard */ return 0; }
     if (fn === '__supercall') {
       const co = this.pyClassObj(String(args[0]));
       const base = co?.__pyBase as string | undefined;
@@ -7255,7 +7264,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // assert: a failure is real only when every value in the condition was computed; one the simulator could not compute (named loudly) is not judged
       const ok = this.truthy(this.evalExpr(argNodes[0], scope));
       if (ok) return 0;
-      if (this.fbGlobal || this.taintMark() !== this.stmtMark) return this.libcFail('assert', 'the simulator could not compute a value this assert uses, and that value may be what failed here, so the assert was not judged and the program goes on', 0);
+      if (this.fbGlobal || this.fbClassAttr || this.taintMark() !== this.stmtMark) return this.libcFail('assert', 'the simulator could not compute a value this assert uses, and that value may be what failed here, so the assert was not judged and the program goes on', 0);
       const m = argNodes[1] ? this.evalExpr(argNodes[1], scope) : undefined;
       throw new PyException('AssertionError', argNodes[1] ? (typeof m === 'string' ? m : m instanceof CChar ? String.fromCharCode(m.num()) : m === undefined ? 'None' : String(m)) : '');
     }
