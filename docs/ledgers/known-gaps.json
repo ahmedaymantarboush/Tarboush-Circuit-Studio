@@ -835,12 +835,12 @@
     {
       "id": "fw-mpy-in-right-operand-forms",
       "area": "firmware",
-      "summary": "In the MicroPython simulation the right operand of `in` / `not in` accepts a name, an index, a flat list literal, text, a range call, a tuple literal (`x in (1, 2)`), a dict literal (by its keys), a set literal (by its elements), a parenthesised group with no comma inside it (`x in {(1): 3}`) and a call or subscript as a key. A call, arithmetic, a slice (`x in l[0:2]`), a nested list (`x in [[1]]`), a nested tuple item (`x in (1, (2, 3))`), a tuple key in a dict (`x in {(1, 2): 3}`) or a chain through a list literal (`1 in [1] in [True]`) is not computed: the line gets a Sim notice (loud) and the value is wrong, and in an if test both branches can run. A dict literal in a plain `d = {..}` is a separate gap.",
+      "summary": "In the MicroPython simulation the right operand of `in` / `not in` accepts a name, an index, a flat list literal, a nested list literal (`x in [[1]]`), a slice (`x in l[0:2]`), text, a range call, a call that is not range() (`x in f()`), a tuple literal (`x in (1, 2)`), a dict literal (by its keys), a set literal (by its elements), a parenthesised group with no comma inside it (`x in {(1): 3}`) and a call or subscript as a key. Arithmetic, a nested tuple item (`x in (1, (2, 3))`), a tuple key in a dict (`x in {(1, 2): 3}`) or a chain through a list literal (`1 in [1] in [True]`) is not computed: the line gets a Sim notice (loud) and the value is wrong, and in an if test both branches can run. A dict literal in a plain `d = {..}` is a separate gap.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Accept a slice, a nested list and a call as the right operand of in, with python3-checked tests.",
+      "nextStep": "Accept arithmetic and a nested tuple item as the right operand of in, with python3-checked tests. A slice, a nested list and a call are modelled since this cycle: the rewrite hands them to __in, with python3-checked tests in mpyInSliceCallOperand.test.ts and the while-header cases in mpyWhileInOperand.test.ts.",
       "added": "2026-11-30"
     },
     {

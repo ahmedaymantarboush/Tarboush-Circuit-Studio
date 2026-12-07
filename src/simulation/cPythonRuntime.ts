@@ -3288,6 +3288,11 @@ function transpileMicroPythonToCLike(src: string): string {
       };
       const tupleRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\(([^()]*)\\)', 'g');
       const braceRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\{([^{}]*)\\}', 'g');
+      // a call and a nested list literal have a value here: a call returns whatever it returns (a list, a text), and a list
+      // of lists builds a list whose elements are lists. Both used to fall to the raw path, where the left operand was
+      // printed as the answer with a notice; both are handed to __in now and computed. range(...) stays with __inr, which
+      // owns its own errors, and the lookahead keeps a call that is only part of a longer operand (`f().append`) out.
+      const callOrList = '(?:(?!range\\b)[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*\\([^()]*\\)|\\[(?:[^\\[\\]]*\\[[^\\[\\]]*\\][^\\[\\]]*)+\\])(?![\\w.])';
       const seqMakeFor = (isBrace: boolean) => (a: string, n: string, b: string, m0: string): string => { // b is the text between the delimiters
         const raw = seqItems(b);
         if (!isBrace && raw.length === 1 && !/,\s*$/.test(b)) return `${a}${n ? ' not' : ''} in (${b})`; // (expr) is not a tuple
@@ -3298,7 +3303,7 @@ function transpileMicroPythonToCLike(src: string): string {
       if (!unterminatedString(trimmed)) {
         const withRange = guarded(masked, rangeRe, (a, n, b) => `${n ? '!' : ''}__inr(${a}, ${b})`);
         const withSeq = guarded(guarded(withRange, tupleRe, seqMakeFor(false)), braceRe, seqMakeFor(true));
-        const afterM = pyRewriteInLeft(guarded(withSeq, re, (a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`), new RegExp('^\\s*' + Bx));
+        const afterM = pyRewriteInLeft(guarded(withSeq, re, (a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`), new RegExp('^\\s*(?:' + Bx + '|' + callOrList + ')'));
         inSrc = afterM.replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
         // an `in` the rewrite could not take (a tuple, dict, slice, nested list or computed right operand, or a second `in` of a chain) would evaluate as something else: say so
         const leftover = afterM.replace(/__in\([^()]*\)(\s+(?:not\s+)?in(?![\w.]))?/g, ' '); // a chain of in links is computed by the chain stage
