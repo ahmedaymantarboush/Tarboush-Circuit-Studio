@@ -3110,6 +3110,24 @@ function transpileMicroPythonToCLike(src: string): string {
     return new RegExp(`(?:^|[;,(\\s])${name}\\s*(?::[^=]*)?(?:[-+*/%&|^@]|//|\\*\\*|<<|>>)?=(?!=)`).test(b) || new RegExp(`\\bfor\\s[^:]*${w}[^:]*\\sin\\b`).test(b) || lambdaParam(b, name) || new RegExp(`\\bas\\s+${name}\\b`).test(b) || new RegExp(`^\\s*def\\s+(?:${name}\\b|\\w+\\s*\\([^)]*${w})`).test(b) || new RegExp(`${w}\\s*:=`).test(b);
   });
   let lineNo = -1;
+  // The next line that is code: blank lines, comments and further decorators belong to the same definition, so they are
+  // looked past. Used to decide whether a decorator note is about a function at all.
+  const prevIsDecorator = (from: number): boolean => {
+    for (let i = from - 1; i >= 0; i--) {
+      const t = lines[i].trim();
+      if (t === '' || t.startsWith('#')) continue;
+      return /^@/.test(t);
+    }
+    return false;
+  };
+  const nextCodeLine = (from: number): string => {
+    for (let i = from + 1; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (t === '' || t.startsWith('#') || /^@/.test(t)) continue;
+      return t;
+    }
+    return '';
+  };
   for (let rawLine of lines) {
     lineNo++;
     // Remove # comments
@@ -3173,13 +3191,22 @@ function transpileMicroPythonToCLike(src: string): string {
       emit('}');
       if (frames.pop()) { defDepth--; defVars.pop(); }
     }
-    // a decorator (`@deco`) changes the function it wraps and is not modelled: named loudly, the line is skipped. The micropython speed decorators do not change values.
-    if (/^@/.test(rawLine.trim()) && !/^@micropython\.(?:native|viper|asm_thumb|bytecode)\s*$/.test(rawLine.trim())) { emit('__note("a decorator is not modelled; the decorated function runs undecorated, so its result can be wrong");'); continue; }
-
     // a class body is dropped (not modelled); the class line says so
     if (classSkip >= 0) { if (indent > classSkip) continue; classSkip = -1; }
     // a loop the transpiler cannot model is skipped whole: its body belongs to a loop that did not run
     if (forSkip >= 0) { if (indent > forSkip) continue; forSkip = -1; }
+    // A decorator (`@deco`) changes the definition it wraps and is not modelled: named loudly, the line is skipped. The
+    // micropython speed decorators do not change values. Which sentence is true depends on what the decorator sits on, and
+    // the next code line says which: a def runs undecorated (the guards above have already dropped this line when it sits in
+    // a dropped class body, where nothing runs at all); a class that is modelled runs without the decorator applied; a class
+    // that is dropped says so itself, so a decorator note there would claim a function that never exists.
+    if (/^@/.test(rawLine.trim()) && !/^@micropython\.(?:native|viper|asm_thumb|bytecode)\s*$/.test(rawLine.trim())) {
+      const next = nextCodeLine(lineNo);
+      if (prevIsDecorator(lineNo)) continue; // a chain speaks once, from its first line
+      if (/^__class\(/.test(next)) emit('__note("a decorator on a class is not modelled; the class is defined without the decorator applied, so it can behave differently from python3");');
+      else if (!/^class\s/.test(next)) emit('__note("a decorator is not modelled; the decorated function runs undecorated, so its result can be wrong");');
+      continue;
+    }
     if (!/^(except|finally|else)\b/.test(trimmed)) tryAt.delete(indent);
     if (/^class\s/.test(trimmed)) { emit('__note("a class definition is not modelled; its methods and attributes do not exist, so using the class gives wrong results");'); classSkip = indent; continue; }
     // try / except / else / finally become __try { } __except (A, B) __as e { } __else { } __finally { }; the engine runs them (see PyException)
