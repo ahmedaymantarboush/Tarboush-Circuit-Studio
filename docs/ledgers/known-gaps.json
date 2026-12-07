@@ -835,12 +835,12 @@
     {
       "id": "fw-mpy-in-right-operand-forms",
       "area": "firmware",
-      "summary": "In the MicroPython simulation the right operand of `in` / `not in` must be a name, an index or a flat list literal, or text. A tuple (`x in (1, 2)`), a call, arithmetic, a dict literal, a slice (`x in l[0:2]`), a nested list (`x in [[1]]`) or a chain through a list literal (`1 in [1] in [True]`) is not computed: the line gets a Sim notice (loud) and the value is wrong, and in an if test both branches can run. A dict literal in a plain `d = {..}` is a separate gap.",
+      "summary": "In the MicroPython simulation the right operand of `in` / `not in` accepts a name, an index, a flat list literal, text, a range call, a tuple literal (`x in (1, 2)`), a dict literal (by its keys) and a set literal (by its elements). A call, arithmetic, a slice (`x in l[0:2]`), a nested list (`x in [[1]]`), a nested tuple item (`x in (1, (2, 3))`), a tuple key or element in a dict or set (`x in {(1, 2): 3}`) or a chain through a list literal (`1 in [1] in [True]`) is not computed: the line gets a Sim notice (loud) and the value is wrong, and in an if test both branches can run. A dict literal in a plain `d = {..}` is a separate gap.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "docs/notes/firmware-open-gaps.md",
-      "nextStep": "Accept a tuple, a dict, a slice, a nested list and a call as the right operand of in, with python3-checked tests.",
+      "nextStep": "Accept a slice, a nested list and a call as the right operand of in, with python3-checked tests.",
       "added": "2026-11-30"
     },
     {
