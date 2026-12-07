@@ -2417,7 +2417,7 @@
     {
       "id": "fw-mpy-assert-names-an-uncomputed-value-for-a-skip",
       "area": "firmware",
-      "summary": "The assert path at cPythonRuntime.ts:7263 has the same conflation row 13 removed from pyErr: `if (this.fbGlobal || this.fbClassAttr || this.taintMark() !== this.stmtMark)` renders one sentence, \"the simulator could not compute a value this assert uses, and that value may be what failed here\", so a statement the simulator skipped (__note, the fbGlobal cause) before an assert is reported as an uncomputed value. Found by inspection while fixing row 13; the sentence is false on the skip cause and on the class-attribute cause in the same way, and the assert is suppressed in all three cases, which is the behaviour that must stay.",
+      "summary": "The assert path in cPythonRuntime.ts - the line `if (this.fbGlobal || this.fbClassAttr || this.taintMark() !== this.stmtMark)`, which is 7263 on 265f461c where this row was written and 7265 on the trunk because row 15 added two lines above it - has the same conflation row 13 removed from pyErr: `if (this.fbGlobal || this.fbClassAttr || this.taintMark() !== this.stmtMark)` renders one sentence, \"the simulator could not compute a value this assert uses, and that value may be what failed here\", so a statement the simulator skipped (__note, the fbGlobal cause) before an assert is reported as an uncomputed value. Found by inspection while fixing row 13; the sentence is false on the skip cause and on the class-attribute cause in the same way, and the assert is suppressed in all three cases, which is the behaviour that must stay.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
@@ -2428,13 +2428,14 @@
     {
       "id": "fw-mpy-forward-call-prints-a-later-defs-value",
       "area": "firmware",
-      "summary": "A top-level call to a function defined further down the file runs the later definition and prints its real result, with no notice at all. Measured on develop 2b037c54: print(g()) placed before def g(): return 1 prints 1 and then carries on, where python3 raises NameError because g is not bound yet. The value is plausible and correct-looking, so nothing on the screen says a function that does not exist at that point was called. The neighbouring shape already does the right thing - x = g followed by print(x) gives the no-assignment notice - so this is a defect against the simulator's own standard and not only against python3. The site is the transpiler rather than the runtime: every module-level def is hoisted out of app_main into a C function at transpile time, so the call compiles to a call to the hoisted function and no name table is read.",
+      "summary": "A top-level call to a function defined further down the file runs the later definition and prints its real result, with no notice at all. Measured on develop 2b037c54: print(g()) placed before def g(): return 1 prints 1 and then carries on, where python3 raises NameError because g is not bound yet. The value is plausible and correct-looking, so nothing on the screen says a function that does not exist at that point was called. The neighbouring shape already does the right thing - x = g followed by print(x) gives the no-assignment notice - so this is a defect against the simulator's own standard and not only against python3. The site is the transpiler rather than the runtime: every module-level def is hoisted out of app_main into a C function at transpile time, so the call compiles to a call to the hoisted function and no name table is read. Closed with the refusal in this change: the transpiler refuses the call at its own line with python3's NameError and evaluates the whole arguments before it, pinned by mpyForwardCall.test.ts (red on 11240b2f: the first, fourth and fifth cases fail there; green on the rebased head: 5 of 5). The part that is still open - an operand before the refused call, as in print(f() + g()), is not evaluated - is recorded as fw-mpy-forward-call-argument-not-evaluated rather than left here.",
       "severity": "high",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Refuse, do not note: a note would keep running with a value python3 never produces, and the def is modelled fine, so the resolution order is the only thing wrong. The transpiler already holds the source lines, already builds the set of names that are only ever a def or a lambda, and knows each def's line, so 'a top-level call to a name that is only ever a def, above that def's line' is a fact it can check and the fix belongs there. Scope: top-level statements only. The message names only what was checked - the def's line is after the call's line, and the name is only ever a def. Pin: a call from a def body that runs after the def stays silent. Before landing, check the built-in samples and the test suite for a top-level forward call and fix any that exists rather than exempting it, and put that check in the commit message as evidence. Placement: for a call inside a larger expression the raise must land where python3 raises - print(f(), g()) runs f before raising at g, so a statement-level substitution that skips f's side effects would lose a GPIO write in a hardware simulator. Either position it exactly or record that case here as a known limit.",
-      "added": "2026-12-07"
+      "nextStep": "Done for the top-level whole-argument case. The remainder is fw-mpy-forward-call-argument-not-evaluated: refuse at the call's own position inside the expression so an operand before it is evaluated too.",
+      "added": "2026-12-07",
+      "closedReason": "The transpiler now refuses a top-level call to a name that is only ever a def, on a line above that def, with python3's NameError, and evaluates the whole arguments that come before the refused call. mpyForwardCall.test.ts pins it: red on 11240b2f (the first, fourth and fifth cases fail there), green on the rebased head (5 of 5). The operand-before-the-call case, print(f() + g()), is still not evaluated and is recorded as fw-mpy-forward-call-argument-not-evaluated."
     },
     {
       "id": "fw-mpy-float-repeat-count-truncated-silently",
@@ -2444,7 +2445,7 @@
       "status": "open",
       "owner": "firmware",
       "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Mirror the bytes branch that the row quotes - the one whose message says 'a bytes value repeats only by a whole number (TypeError in MicroPython); 0 was used', at cPythonRuntime.ts:7705 on 0ebc80a3 (it was 7703 on 265f461c, where this row was written; the line moves as the file changes, so the message text is the identifier, not the number) - and not the other bytes message, the one that says the value was left unchanged, at :7783 on 0ebc80a3 (7781 on 265f461c). Use 0 rather than the truncated 2, because [] is visibly wrong on the screen and [1, 1] is not. Cover the float repeat of a list and of a string, which behave the same way ('ab' * 2.5 prints 'abab' with no notice). Do not cover a tuple here: tuples do not repeat at all, float or not, so a test written for this row would measure a different defect - see fw-mpy-tuple-repeat-not-modelled.",
+      "nextStep": "Mirror the bytes branch that the row quotes - the one whose message says 'a bytes value repeats only by a whole number (TypeError in MicroPython); 0 was used', at cPythonRuntime.ts:7705 on 0ebc80a3 (it was 7703 on 265f461c, where this row was written; the line moves as the file changes, so the message text is the identifier, not the number) - and not the other bytes message, the one that says the value was left unchanged, at :7783 on 0ebc80a3 (7781 on 265f461c). Use 0 rather than the truncated 2, because [] is visibly wrong on the screen and [1, 1] is not - and store the integer 0, not a float. Measured on this base, the bytes branch that this row copies shows the trap: x = b\"ab\" * 2.5 prints 0.0, not 0, and len(x) prints 0, because the substituted value keeps the float type of the count. A fix that mirrors that branch literally puts 0.0 on the screen for a list float repeat, which is a second defect in the shape of the first. Pin the printed value as well as the notice. Cover the float repeat of a list and of a string, which behave the same way ('ab' * 2.5 prints 'abab' with no notice). Do not cover a tuple here: tuples do not repeat at all, float or not, so a test written for this row would measure a different defect - see fw-mpy-tuple-repeat-not-modelled.",
       "added": "2026-12-07"
     },
     {
@@ -2468,6 +2469,17 @@
       "evidence": "src/__tests__/mpyForwardCall.test.ts",
       "nextStep": "Refuse at the call's own position inside the expression, so an operand before it (`print(f() + g())`) is evaluated too, and pin it by adding that case to mpyForwardCall.test.ts.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-tuple-float-repeat-two-contradicting-notices",
+      "area": "firmware",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "summary": "A tuple repeated by a float emits two notices that contradict each other. Measured on the trunk: print((1, 2) * 2.5) prints '1 2' and fires the tuple-not-modelled notice, which says the values are wrong and is true, and the float-print notice, which says 'the value is right, the way it is shown differs' and is false here because the values are the ones the tuple notice already called wrong. A reader of the log is told both that the value is wrong and that it is right, and the second sentence is the one that reads like a reassurance. It is a consequence of fw-mpy-tuple-repeat-not-modelled rather than a separate behaviour: a tuple never repeats, float or not, so the whole result is the tuple notice's business.",
+      "nextStep": "Do not fire the float-print notice for a value that already carries a not-modelled notice saying its values are wrong: the float-print sentence is only true when the value itself is right. Pin the pair - print((1, 2) * 2.5) emits exactly one Sim notice, the tuple one - and pin that a plain float print with no tuple in it still emits the float-print notice, so the fix does not silence it.",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "added": "2026-12-08"
     }
   ]
 }
