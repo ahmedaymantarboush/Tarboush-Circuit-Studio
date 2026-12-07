@@ -203,3 +203,40 @@ describe('a parenthesised group is a tuple only when it holds a comma', () => {
     expect(run('print(1 in {(1, 2)})').out).toEqual(['False']); // python3: False
   });
 });
+
+describe('a tuple element is dropped only where dropping is sound', () => {
+  // A tuple element contributes nothing to a membership test only when the left operand cannot itself be a tuple. With a
+  // literal on the left that is true; with a name it is not, because the name may hold a tuple. python3's answers are beside
+  // each row. These are the two places where the comma rule traded a loud skip for a wrong answer, found by reviewer B.
+  const IN_NOTE = /an in test with this operand form .* is not modelled; its value is wrong/;
+
+  it('a name on the left is not answered when the set holds a tuple', () => {
+    const { out, notes } = run('k = (1, 2)\nprint(k in {(1, 2)})');
+    expect(out).toEqual([]); // python3: True - k is that tuple, so the line is skipped loudly instead of answering False
+    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  });
+
+  it('a tuple element holding a list is skipped, because python3 refuses it', () => {
+    const { out, notes } = run('print(1 in {([1], 2)})');
+    expect(out).toEqual([]); // python3 raises TypeError: unhashable type: 'list'
+    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  });
+
+  it('a literal on the left still gets the answer, so the five recovered rows stay recovered', () => {
+    expect(run('print(1 in {(1, 2)})').out).toEqual(['False']); // python3: False
+    expect(run("print('a' in {(1, 2)})").out).toEqual(['False']); // python3: False
+    expect(run('print(2 in {2, (3, 4)})').out).toEqual(['True']); // python3: True
+  });
+
+  it('a doubly parenthesised tuple is a tuple, not a scalar', () => {
+    // python3: False. The group was stripped once, so (1, 2) was left as an item and read as a C comma expression, which
+    // made 2 equal 2. The groups are stripped until none is left before the comma test.
+    expect(run('print(2 in {((1, 2))})').out).toEqual(['False']);
+  });
+
+  it('a doubly parenthesised tuple key is skipped loudly', () => {
+    const { out, notes } = run('print(2 in {((1, 2)): 3})');
+    expect(out).toEqual([]); // python3: False - the key is the tuple (1, 2), and a tuple key stays on the loud path
+    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  });
+});
