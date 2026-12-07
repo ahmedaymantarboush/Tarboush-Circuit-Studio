@@ -211,7 +211,7 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
               {result.ok && result.hex && (
                 <div style={{ color: 'var(--syn-ok)' }}>
                   <FileCode2 size={13} /> {result.hex.fileName}, {result.hex.size} bytes, sha256 {result.hex.sha256.slice(0, 12)}…
-                  {result.sizeLine && <div style={{ color: 'var(--text-muted)' }}>{result.sizeLine}</div>}
+                  {/* the log below already carries the "Sketch uses" line; printing it twice was noise */}
                 </div>
               )}
               {!result.ok && (
