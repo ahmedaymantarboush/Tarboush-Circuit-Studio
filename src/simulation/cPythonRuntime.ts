@@ -3211,6 +3211,18 @@ function transpileMicroPythonToCLike(src: string): string {
             hit = { name: m[1], at };
             break;
           }
+          if (!hit) {
+            // a bare read of the name is a read too: python3 raises NameError for it as well, and the printing note that would
+            // otherwise say "python3 prints <function ...>" is false exactly here. It is refused with the same sentence the call
+            // gets, because python3 raises the same NameError for both.
+            for (const m of b.matchAll(/(?<![\w.])([A-Za-z_]\w*)(?!\s*\()/g)) {
+              if (!fnOnly.has(m[1])) continue;
+              const dl = defLineOf.get(m[1]);
+              if (dl === undefined || dl < i) continue;
+              hit = { name: m[1], at: m.index ?? 0 };
+              break;
+            }
+          }
           if (hit) {
             const indent = /^\s*/.exec(line)?.[0] ?? '';
             if (!isBlockHeader(line)) for (const ex of precedingExprs(b, line, hit.at)) next.push(indent + ex);
