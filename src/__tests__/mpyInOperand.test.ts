@@ -35,7 +35,8 @@ describe('in with a computed left operand', () => {
   // forms the rewrite cannot take are named on the Sim bus (the value is wrong, so never silent)
   const LOUD = (src: string) => { const r = run(src); expect(r.notices.join('|')).toMatch(/in test with this operand form/); };
   it('a slice on the right is named loudly', () => LOUD('l = [1, 2, 3]\nprint(1 in l[0:2])'));
-  it('a dict literal on the right is named loudly', () => LOUD('print(1 in {1: 2})'));
+  // a dict literal is modelled since the tuple/dict operand fix: python3 gives True for the key and False for a miss
+  it('a dict literal on the right tests its keys', () => IS('print(1 in {1: 2})\nprint(2 in {1: 2})', ['True', 'False']));
   it('a nested list on the right is named loudly', () => LOUD('print([1] in [[1]])'));
   it('a chain through a list literal is computed', () => IS('print(1 in [1] in [True])\nprint(1 in [1] in [[1]])', ['False', 'True']));
   it('a chain of plain names is computed', () => IS('x = 1\nl = [1, 2]\nprint(x in l in [True])\nprint(x in l in [l])\nprint(x in l not in [True])', ['False', 'True', 'True']));
@@ -45,9 +46,10 @@ describe('in with a computed left operand', () => {
     // the body prints, so "the loop was entered" and "the loop was skipped whole" cannot both pass this: python3 prints a, y, b
     const chain = run("print('a')\nwhile 1 in [1] in [[1]] in [[[1]]]:\n    print('y')\n    break\nprint('b')");
     expect(chain.out).toEqual(['a', 'y', 'b']);
-    // the same shape with a set literal is skipped whole by design (fw-mpy-while-in-set-literal-halts): no y, and the rest of
-    // the file still runs, so the body's y is what the two assertions tell apart - the chain runs its body, that loop does not
-    const control = run("print('a')\nwhile 1 in {1}:\n    print('y')\n    break\nprint('b')");
+    // the same shape with a still-unmodelled operand (a nested list) is skipped whole, and it keeps the skip path pinned: no
+    // y, and the rest of the file still runs, so the body's y is what the two assertions tell apart. A set literal is NOT
+    // used here any more: since the tuple/dict fix it is modelled and would run its body like the chain does.
+    const control = run("print('a')\nwhile 1 in [[1]]:\n    print('y')\n    break\nprint('b')");
     expect(control.out).toEqual(['a', 'b']);
   });
   it('a list as the tested value', () => IS('a = [1]\nb = [1]\nprint(a in [b])\nl = [[1], 2]\nprint([1] in l)\nprint([2] in l)\nprint([[1], 2] in [l])', ['True', 'True', 'False', 'True']));

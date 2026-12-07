@@ -21,10 +21,9 @@ function run(body: string) {
 const SKIP_NOTE = /an in test with this operand form \(a call, a tuple, a dict, a slice, a nested list, a chain or a computed value\) is not modelled; the while loop was skipped, so its body did not run/;
 
 /** Every form the notice names, except the chain: each one used to lose the rest of the program. */
+// A set, dict or tuple literal is NOT in this list any more: since the tuple/dict operand fix the in rewrite takes them,
+// so the loop runs on its condition instead of being skipped with a sentence (pinned in the block at the end of this file).
 const FORMS: Array<[string, string]> = [
-  ['a set literal', "x = 1\nwhile 1 in {1}:\n    break"],
-  ['a dict literal', "while 1 in {1: 2}:\n    break"],
-  ['a tuple', "while 1 in (1,):\n    break"],
   ['a slice', "x = [1, 2]\nwhile 1 in x[0:2]:\n    break"],
   ['a nested list', "while 1 in [[1]]:\n    break"],
   ['a computed value', "x = [1]\nwhile 1 in (x + []):\n    break"],
@@ -41,13 +40,15 @@ describe('a while header with an in-test the transpiler cannot model no longer s
   }
 
   it('the notice names the loop, so the missing output is not left to be noticed', () => {
-    const { notes } = run("print('a')\nwhile 1 in {1: 2}:\n    break\nprint('b')");
+    // a nested list is still an unmodelled operand, so this is the form that keeps the skip path pinned: python3 prints a, b
+    const { notes } = run("print('a')\nwhile 1 in [[1]]:\n    break\nprint('b')");
     const skips = notes.filter((n) => SKIP_NOTE.test(n));
     expect(skips).toHaveLength(1); // one sentence, once
   });
 
   it('a skipped while loop does not run its body', () => {
-    const { out } = run("print('a')\nwhile 1 in {1: 2}:\n    print('body')\nprint('b')");
+    // python3: a, b - 1 in [[1]] is False, so the body never runs
+    const { out } = run("print('a')\nwhile 1 in [[1]]:\n    print('body')\nprint('b')");
     expect(out).toEqual(['a', 'b']); // no 'body': the loop was skipped, not run with a wrong condition
   });
 
@@ -86,5 +87,29 @@ describe('a while header with an in-test the transpiler cannot model no longer s
   it('inside a def, the rest of the function and the program still run', () => {
     const { out } = run("def g():\n    print('in')\n    while 1 in {1: 2}:\n        break\n    print('after')\ng()\nprint('b')");
     expect(out).toEqual(['in', 'after', 'b']);
+  });
+});
+
+describe('a while header with a tuple, dict or set operand is evaluated, not skipped', () => {
+  // These three were in the halting list until the tuple/dict operand fix. A literal the in rewrite can take is not an
+  // unmodelled form any more, so the loop runs on its condition and the skip sentence is not raised. Expected values are
+  // python3's answer for the exact program.
+  const MODELLED: Array<[string, string]> = [
+    ['a set literal', "print('a')\nwhile 1 in {1}:\n    break\nprint('b')"],
+    ['a dict literal', "print('a')\nwhile 1 in {1: 2}:\n    break\nprint('b')"],
+    ['a tuple', "print('a')\nwhile 1 in (1,):\n    break\nprint('b')"],
+  ];
+  for (const [name, code] of MODELLED) {
+    it(`${name} in the while header runs on its condition and raises no skip sentence`, () => {
+      const { out, notes } = run(code);
+      expect(out).toEqual(['a', 'b']); // python3: a, b - 1 is in each of the three, the body is a break
+      expect(notes.join(' | ')).not.toMatch(SKIP_NOTE);
+    });
+  }
+
+  it('the true direction runs the body, as python3 does', () => {
+    // python3: a, x, b for both (0 in (0,) is True; 0 in {0: 'z'} is True because a dict tests its keys)
+    expect(run("print('a')\nwhile 0 in (0,):\n    print('x')\n    break\nprint('b')").out).toEqual(['a', 'x', 'b']);
+    expect(run("print('a')\nwhile 0 in {0: 'z'}:\n    print('x')\n    break\nprint('b')").out).toEqual(['a', 'x', 'b']);
   });
 });
