@@ -29,7 +29,12 @@ describe('unmodelled reads give a notice, so the guard sees them', () => {
   it('sys.implementation', () => NOTICE("import sys\nassert sys.implementation\nprint('z')", /attribute/));
   it('os.uname()', () => NOTICE("import os\nassert os.uname()\nprint('z')", /os\.uname/));
   it('os.listdir()', () => NOTICE("import os\nassert os.listdir()\nprint('z')", /os\.listdir/));
-  it('attribute of an int', () => NOTICE("x = 5\nassert x.real == 5\nprint('z')", /attribute/));
+  // .real and .imag are values python3 defines for int and float, so they are modelled now and this read is not a notice
+  it('attribute of an int: .real is the value, so the assert holds with no notice', () => {
+    const r = run("x = 5\nassert x.real == 5\nprint('z')");
+    expect(r.out).toEqual(['z']);
+    expect(r.notices.filter((n) => /attribute/.test(n)), 'a modelled value, so no attribute notice').toEqual([]);
+  });
   it('attribute of a str', () => NOTICE("s = 'abc'\nassert s.upper\nprint('z')", /attribute/));
   it('a bare attribute read statement', () => NOTICE("import sys\nsys.exit\nprint('z')", /attribute/));
   it('modelled reads stay silent and still halt', () => HALTS("assert abs(-1) == 1\nassert len('ab') == 2\nassert 1 == 2", /AssertionError/));
@@ -55,9 +60,13 @@ describe('modelled module constants stay silent', () => {
   it('machine.ADC.ATTN_11DB', () => SILENT('import machine\na = machine.ADC(machine.Pin(34))\na.atten(machine.ADC.ATTN_11DB)\nprint(a.read())'));
   it('network.STA_IF', () => SILENT('import network\nw = network.WLAN(network.STA_IF)\nw.active(True)'));
   it('time.sleep_ms through the module', () => SILENT('import time\ntime.sleep_ms(1)'));
-  it('an attribute of a call result still gives the notice', () => NOTICE("assert len('ab').real == 2\nprint('z')", /attribute/));
-  it('a variable attribute still gives the notice', () => NOTICE("x = 5\nassert x.real == 5\nprint('z')", /attribute/));
-  it('a module attribute off a local variable named like a module still gives the notice', () => NOTICE("machine = 5\nassert machine.real == 5\nprint('z')", /attribute/));
+  it('an attribute of a call result: .real is the value, so it is not a notice', () => {
+    const r = run("assert len('ab').real == 2\nprint('z')");
+    expect(r.out).toEqual(['z']);
+    expect(r.notices.filter((n) => /attribute/.test(n)), 'a modelled value, so no attribute notice').toEqual([]);
+  });
+  it('a variable attribute that is not modelled still gives the notice', () => NOTICE("x = 5\nassert x.numerator == 5\nprint('z')", /attribute/));
+  it('a module attribute off a local variable named like a module still gives the notice', () => NOTICE("machine = 5\nassert machine.numerator == 5\nprint('z')", /attribute/));
 });
 
 describe('the bundled MicroPython sample projects raise no unmodelled-attribute notice', () => {

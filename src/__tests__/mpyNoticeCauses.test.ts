@@ -184,3 +184,29 @@ describe('a note summary names no function the program never called', () => {
     expect(summaries.filter((x) => /the simulator did not model this/.test(x)).length).toBe(3);
   });
 });
+
+// Row 10: the runtime could not give an int's .real or .imag, so n.real read as 0 where python3 gives 7, and the notice blamed
+// the value ("a value or module the simulator does not model") for an int the simulator models perfectly well. Both attributes
+// are defined by python3 for int and float (the value itself, and 0), so they are modelled now; the attributes python3 does not
+// define the same way for both kinds (numerator, denominator) stay notices, and the notice names the attribute and the kind.
+// Measured on 56d5e075 before the change: n = 7; print(n.real) printed 0 and named the value as unmodelled.
+describe('a number attribute is modelled where python3 defines it, and named where it is not', () => {
+  it('n.real is the number', () => {
+    const { out, notes } = run('n = 7\nprint(n.real)'); // python3: 7
+    expect(out.join('\n')).toContain('7');
+    expect(notes, 'a value python3 defines, so no notice at all').toEqual([]);
+  });
+
+  it('n.imag is 0', () => {
+    const { out, notes } = run('n = 7\nprint(n.imag)'); // python3: 0
+    expect(out.join('\n')).toContain('0');
+    expect(notes, 'a value python3 defines, so no notice at all').toEqual([]);
+  });
+
+  it('a number attribute that is not modelled names the attribute and the kind', () => {
+    const { out, notes } = run('n = 7\nprint(n.numerator)'); // python3: 7
+    expect(out.join('\n')).toContain('0');
+    expect(notes.join(' | ')).toContain('reading the attribute "numerator" of a number is not modelled');
+    expect(notes.join(' | ')).not.toContain('a value or module the simulator does not model');
+  });
+});

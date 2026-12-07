@@ -7159,9 +7159,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const obj = this.evalExpr(expr.obj, scope);
         if (obj && typeof obj === 'object' && ((obj as any).__pyCls !== undefined || (obj as any).__pyClassName !== undefined)) return this.pyAttrGet(obj, expr.prop, true);
         if (obj instanceof PyException) return this.libcFail('exception attribute', `reading e.${expr.prop} of an exception is not modelled (use str(e)); 0 was returned`, 0);
+        // int.real, float.real, int.imag and float.imag are defined by python3 (the value itself, and 0), so they are values this
+        // model can give rather than a notice. A whole-number float still prints without the ".0" python3 prints, which is the
+        // int/float representation gap this runtime documents elsewhere.
+        if ((typeof obj === 'number' || typeof obj === 'boolean') && (expr.prop === 'real' || expr.prop === 'imag')) return expr.prop === 'real' ? Number(obj) : 0;
         if (isPyList(obj)) return this.libcFail('list attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a list is not modelled (use len(l) or a list method); 0 was returned`, 0);
         if (obj && typeof obj === 'object' && hostDenied(obj, expr.prop)) return this.libcFail('object attribute', `reading the attribute ${JSON.stringify(expr.prop)} is not allowed (it is not a field the simulator models); 0 was returned`, 0);
-        if (this.languageMode === 'micropython' && !(obj && typeof obj === 'object' && obj[expr.prop] !== undefined) && this.pyUnmodelledAttr(expr.obj, scope)) return this.libcFail('attribute', `reading the attribute ${JSON.stringify(expr.prop.replace(/[^\w]/g, ''))} of a value or module the simulator does not model; 0 was returned`, 0);
+        // The gate below is the one that decides whether this read is a notice at all (it is what keeps the modelled module
+        // constants such as machine.Pin.OUT silent). Inside it, a number says which attribute of a number it could not give,
+        // rather than claiming a value the simulator models perfectly well is a value it does not.
+        if (this.languageMode === 'micropython' && !(obj && typeof obj === 'object' && obj[expr.prop] !== undefined) && this.pyUnmodelledAttr(expr.obj, scope)) {
+          if ((typeof obj === 'number' || typeof obj === 'boolean') && typeof expr.prop === 'string') return this.libcFail('number attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a number is not modelled; 0 was returned`, 0);
+          return this.libcFail('attribute', `reading the attribute ${JSON.stringify(expr.prop.replace(/[^\w]/g, ''))} of a value or module the simulator does not model; 0 was returned`, 0);
+        }
         if (obj && typeof obj === 'object') return obj[expr.prop] ?? 0;
         return 0;
       }

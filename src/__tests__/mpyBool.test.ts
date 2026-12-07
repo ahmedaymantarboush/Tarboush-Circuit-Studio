@@ -37,6 +37,7 @@ describe('a bool still works as 1 and 0', () => {
   it('a bool passed to a function and returned', () => pr('def f(b):\n    return not b\nprint(f(True))\nprint(f(0))\nprint(f(1 == 1) + 1)', ['False', 'True', '1']));
   it('sum of a comparison in a counter', () => pr('n = 0\na = [1, 5, 9]\nfor v in a:\n    n += v > 4\nprint(n)', ['2']));
   it('a bool stored in a list and compared', () => pr('a = [True, 0]\nprint(a[0] == 1)\nprint(a[0])\nprint(a.count(1))', ['True', 'True', '1']));
+  it('an attribute of a bool reads as an int\'s: .real is 1, .imag and False.real are 0', () => pr('print(True.real)\nprint(True.imag)\nprint(False.real)', ['1', '0', '0']));
 });
 
 describe('Arduino and C boards are unchanged', () => {
@@ -61,9 +62,6 @@ describe('a list display after a keyword is a list, not an index', () => {
   it('an index after a name still indexes', () => pr('a = [4, 5]\nreturn_value = a[1]\nprint(return_value)\nprint(a[0])', ['5', '4']));
 });
 
-describe('documented limits stay true', () => {
-  it('True.real still reads 0 (Python 1)', () => expect(run('print(True.real)').out).toEqual(['0']));
-});
 
 describe('a bool is 1 or 0 in every operator, with differential cases from python3', () => {
   it('** and * with text', () => pr('print(True ** 3)\nprint(2 ** True)\nprint("x" * True)\nprint(len("x" * False))\nprint(True * "ab")\nprint([1] * True)', ['1', '2', 'x', '0', 'ab', '[1]']));
