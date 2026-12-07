@@ -3,6 +3,14 @@
 // builds the Worker-backed runner. Until both exist, every board keeps the runner it had before. A board whose kind needs
 // the pinned chip ROM and has none is STOPPED (design section 4): it never runs on the built-in executor.
 import { tupleFor, chipNameForId } from './engineKinds';
+
+/** The one sentence for a chip mismatch, in the validator's own voice: the table names the chips and an id outside the table
+ *  falls back to the id, so a chip nobody has taught it yet still reads correctly. Ids stay in params beside the names. */
+export const CHIP_REFUSAL_EN = 'the image is built for {gotName}, this board needs {wantName}';
+export const APP_ONLY_CHIP_EN = 'this file is an app image built for {gotName}, but this board needs {wantName}; rebuild the project for this chip.';
+
+const fillChip = (tpl: string, got: number, want: number): string =>
+  tpl.replace('{gotName}', chipNameForId(got) ?? String(got)).replace('{wantName}', chipNameForId(want) ?? String(want));
 import { validateMergedImage, walkImage, mappedSegmentError } from './mergedImage';
 import type { BoardDefinition, CpuDebugSnapshot, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
 import type { BoardRunner } from '../mcuEmulators';
@@ -140,7 +148,7 @@ export function detectAppOnlyBin(b: Uint8Array, t: { chipId: number; bootloaderO
   const w = walkImage(b, 0, chip, b.length);
   if ('error' in w) return null;
   for (let i = w.end; i < b.length; i++) if (b[i] !== 0xff) return null;
-  if (chip !== t.chipId) return `this file is an app image built for chip id ${chip}, but this board needs chip id ${t.chipId}; rebuild the project for this chip.`;
+  if (chip !== t.chipId) return fillChip(APP_ONLY_CHIP_EN, chip, t.chipId);
   return `this file looks like an app-only image (it starts with 0xE9, holds one image followed only by blank padding, and has no partition table at 0x8000), which is normally flashed at 0x10000. It could also be a bootloader on its own or a merged image that was cut short. This board needs a merged flash image, and this file does not supply a bootloader and partition table together with the app. Upload the app .bin together with its bootloader (flash address ${hex(t.bootloaderOffset)}) and partition-table (flash address 0x8000) files merged into one image, for example with esptool's merge_bin command.`;
 }
 
@@ -199,7 +207,7 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
   const want = tupleFor(def.kind)?.chipId;
   if (want === undefined || !row) return no('this chip is not supported by the engine');
   const chip = b[12] | (b[13] << 8);
-  if (chip !== want) return no(`the image is built for chip id ${chip}, this board needs ${want}`, 'chip-id', { got: chip, want, gotName: chipNameForId(chip) ?? String(chip), wantName: chipNameForId(want) ?? String(want) });
+  if (chip !== want) return no(fillChip(CHIP_REFUSAL_EN, chip, want), 'chip-id', { got: chip, want, gotName: chipNameForId(chip) ?? String(chip), wantName: chipNameForId(want) ?? String(want) });
   const u32 = (o: number) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
   if (u32(4) === 0) return no('the image has no entry point');
   const segs = b[1];

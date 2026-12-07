@@ -45,12 +45,21 @@ describe('app-only .bin', () => {
 });
 describe('wrong chip id', () => {
   it('app-only for the wrong chip says both ids', () => {
-    const r = reason(run(appOnly(5), 'esp32-s3')); expect(r).toMatch(/chip id 5/); expect(r).toMatch(/needs chip id 9/);
+    const r = reason(run(appOnly(5), 'esp32-s3')); expect(r).toMatch(/built for ESP32-C3/); expect(r).toMatch(/needs ESP32-S3/);
   });
   it('merged image for the wrong chip is refused', () => {
     const r = reason(run(mergedImage({ ...S3, chipId: 5 }), 'esp32-s3')); expect(r).toMatch(/chip id 5/);
   });
-  it('C3 app image for another chip is refused', () => { expect(reason(run(appOnly(9), 'esp32-c3'))).toMatch(/chip id 9/); });
+  it('C3 app image for another chip is refused', () => { expect(reason(run(appOnly(9), 'esp32-c3'))).toMatch(/built for ESP32-S3/); });
+  it('names a chip the table does not know by its id, so the sentence still reads', () => {
+    // chip id 0x00ff is in no row of the table: the sentence falls back to the number, not to an empty word
+    const r = reason(run(appOnly(0xff), 'esp32-s3'));
+    expect(r).toMatch(/built for 255, but this board needs ESP32-S3/);
+  });
+  it('does the same in the chip-id rule itself, not only in the app-only sentence', () => {
+    const r = reason(run(appOnly(0xff), 'esp32-c3'));
+    expect(r).toMatch(/the image is built for 255, this board needs ESP32-C3/);
+  });
 });
 describe('truncated', () => {
   it('a merged image cut inside the app is refused and says what to upload', () => {

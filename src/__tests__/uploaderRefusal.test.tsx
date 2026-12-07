@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { HexUploadModal } from '../components/HexUploadModal';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
-import { validateEsp32Image } from '../simulation/esp32sim/engineSelect';
+import { CHIP_REFUSAL_EN, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import { parseRawBinary, encodeIntelHex, autoParseFirmwareBytes } from '../simulation/firmwareParsers';
 import { appImg } from './helpers/espImage';
 import { mergedImage } from './helpers/mergedFixture';
@@ -39,7 +39,8 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     const { host, flash } = render('esp32-c3', appAt(9, 0x42000020));
     const text = refusal(host);
     expect(text).toContain('This image will not run on');
-    expect(text).toContain('the image is built for ESP32-S3, this board needs ESP32-C3');
+    // measured against the validator's own template, not against a copy of the sentence
+    expect(text).toContain(CHIP_REFUSAL_EN.replace('{gotName}', 'ESP32-S3').replace('{wantName}', 'ESP32-C3'));
     // one sentence out of two pieces joins with a colon, so it reads correctly whatever the reason starts with
     expect(text).toMatch(/will not run on ESP32-C3: \S/);
     expect(flash.disabled).toBe(true);
