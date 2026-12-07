@@ -12,6 +12,7 @@ const opts = {
   readLine: (f: string, n: number) => files[f]?.[n - 1] ?? null,
   lineCount: (f: string) => files[f]?.length ?? null,
   readLineAtSha: (sha: string, f: string, n: number) => (sha === 'abc1234' ? files[f]?.[n - 1] ?? null : null),
+  hasCommit: (sha: string) => sha === 'abc1234',
 };
 
 describe('a cited line is checked against the text quoted beside it', () => {
@@ -44,7 +45,9 @@ describe('a cited line is checked against the text quoted beside it', () => {
     expect(errors.notCompared).toHaveLength(1);
   });
   it('checks a citation qualified by a commit against that commit', () => {
-    expect(validateCitedLines(entry("at src/a.ts:2 on abc1234 the line `if (this.fbGlobal || this.fbClassAttr)`"), opts)).toEqual([]);
+    const ok = validateCitedLines(entry("at src/a.ts:2 on abc1234 the line `if (this.fbGlobal || this.fbClassAttr)`"), opts);
+    expect(ok).toHaveLength(0);
+    expect(ok.notCounted).toHaveLength(1);
     const stale = validateCitedLines(entry("at src/a.ts:3 on abc1234 the line `if (this.fbGlobal || this.fbClassAttr)`"), opts);
     expect(stale).toHaveLength(1);
   });
@@ -73,8 +76,36 @@ describe('a cited line is checked against the text quoted beside it', () => {
     expect(errors.notCompared).toHaveLength(1);
     expect(errors.notCompared?.[0]).toContain('src/a.ts:2');
   });
-  it('reports a commit it cannot read rather than passing it', () => {
+  it('reports a commit this clone does not hold as unchecked, not as a failure', () => {
+    // the esp32p4 shape with a sha on it: the object is not here, so the citation cannot be checked, and that is not a
+    // stale number. Reversing this (failing instead of counting) fails this test.
     const errors = validateCitedLines(entry("at src/a.ts:2 on fffffff the line `if (this.fbGlobal || this.fbClassAttr)`"), opts);
-    expect(errors[0]).toContain('cannot be read');
+    expect(errors).toHaveLength(0);
+    expect(errors.unchecked).toHaveLength(1);
+    expect(errors.unchecked?.[0]).toContain('commit not in this clone');
+  });
+  it('fails a commit it does hold whose line cannot be read', () => {
+    const errors = validateCitedLines(entry("at src/a.ts:99 on abc1234 the line `if (this.fbGlobal || this.fbClassAttr)`"), opts);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('is in this clone but that line cannot be read');
+  });
+  it('reports a citation with no quote beside it as bare, and counts it', () => {
+    // the third skip: nothing to compare against, so the line count is all that can be checked. Dropping it fails this test.
+    const errors = validateCitedLines(entry('the row cites src/a.ts:2 with nothing quoted beside it'), opts);
+    expect(errors).toHaveLength(0);
+    expect(errors.bare).toHaveLength(1);
+    expect(errors.bare?.[0]).toContain('src/a.ts:2');
+  });
+  it('counts a bare number after a prose colon instead of skipping it', () => {
+    // "the run said: 3 on abc1234" is a citation, and the earlier guard dropped it because a colon was nearby. If it is
+    // skipped again, this stale number passes and this test fails.
+    const errors = validateCitedLines(entry('in src/a.ts the run said: 3 on abc1234, and the line `if (this.fbGlobal || this.fbClassAttr)` is the one'), opts);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('src/a.ts:3 on abc1234');
+  });
+  it('counts a number already cited as path:NNN once, and says it did', () => {
+    const errors = validateCitedLines(entry('at src/a.ts:2 on abc1234 the line `if (this.fbGlobal || this.fbClassAttr)`'), opts);
+    expect(errors).toHaveLength(0);
+    expect(errors.notCounted).toHaveLength(1);
   });
 });

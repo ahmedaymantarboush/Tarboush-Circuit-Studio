@@ -155,17 +155,30 @@ const readLineAtSha = (sha, p, n) => {
   }
   return null;
 };
-const citedErrors = validateCitedLines(gaps, { readLine, readLineAtSha, lineCount });
+// Whether a cited commit exists here at all: a commit this clone does not hold is a hole in the check (unchecked), while a
+// commit it does hold whose line cannot be read is a wrong citation (a failure). Without this the two collapse into one.
+const hasCommit = (sha) => [root, scriptRepo].some((base) => {
+  try { execFileSync('git', ['-C', base, 'cat-file', '-e', `${sha}^{commit}`], { stdio: 'ignore' }); return true; } catch { return false; }
+});
+const citedErrors = validateCitedLines(gaps, { readLine, readLineAtSha, lineCount, hasCommit });
 for (const m of citedErrors) err(m);
 // An unchecked citation is a hole in the check, and a silent hole grows: print how many there are, and name them when there
 // are few enough to read, so a reader can tell one engine-internal row from forty.
 const unchecked = citedErrors.unchecked ?? [];
 const notCompared = citedErrors.notCompared ?? [];
-// Two ways a citation can be skipped, both counted: a path this tree does not hold, and a quote that is a program's output
-// rather than source. A silent skip grows, so both numbers print, with the rows named while the total is small.
-if (unchecked.length + notCompared.length > 0) {
-  const named = unchecked.length + notCompared.length <= 5 ? ': ' + [...unchecked, ...notCompared].join('; ') : '';
-  console.log(`note: ${unchecked.length} cited line(s) unchecked (path not in tree), ${notCompared.length} not compared (quote beside them is not source-like)${named}`);
+const bare = citedErrors.bare ?? [];
+const notCounted = citedErrors.notCounted ?? [];
+// Every way a citation can go unchecked is counted: a path or commit this tree does not hold, a quote that is a program's
+// output rather than source, a citation with no quote beside it, and a number already counted as part of a path:NNN. A silent
+// skip grows, so all four numbers print, with the rows named while the total is small.
+const skips = [...unchecked, ...notCompared, ...bare, ...notCounted];
+if (skips.length > 0) {
+  const named = skips.length <= 8 ? ': ' + skips.join('; ') : '';
+  console.log(
+    `note: ${unchecked.length} cited line(s) unchecked (path or commit not in this clone), ${notCompared.length} not compared ` +
+      `(quote beside them is not source-like), ${bare.length} bare (no quote beside them, line count only), ` +
+      `${notCounted.length} not counted separately (a number already cited as path:NNN, or a number with no file named before it)${named}`,
+  );
 }
 
 // ---- validation cards ----
