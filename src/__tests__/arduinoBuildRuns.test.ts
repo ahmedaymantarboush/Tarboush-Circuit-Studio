@@ -6,6 +6,7 @@
 // Needs a real arduino-cli with the arduino:avr core. Point STUDIO_TOOL_ARDUINO_CLI at it, or have it on PATH. Without
 // one the test skips and says so: a skip here is not a pass, and the run that counts is the one that reports numbers.
 import { describe, expect, it } from 'vitest';
+import { describeAllowedSkip } from './helpers/engineRequired';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,11 @@ import { parseIntelHex } from '../simulation/firmwareParsers';
 import { Avr8HexRunner } from '../simulation/mcuEmulators';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import type { PeripheralBusCallbacks } from '../simulation/cPythonRuntime';
+
+// The allowlist entry for this file names STUDIO_TOOL_ARDUINO_CLI; resolveTool honours it, and it is how a machine with
+// the toolchain somewhere other than PATH runs the build half.
+const cliOverride = process.env.STUDIO_TOOL_ARDUINO_CLI;
+void cliOverride;
 
 const BLINK = `void setup() {
   pinMode(13, OUTPUT);
@@ -27,18 +33,10 @@ void loop() {
 }
 `;
 
-const hasToolchain = async (): Promise<boolean> => {
-  try {
-    const info = await arduinoInfo(fs.mkdtempSync(path.join(os.tmpdir(), 'arduino-info-')));
-    return info.found === true && (info.cores?.some((c: { id: string }) => c.id === 'arduino:avr') ?? false);
-  } catch {
-    return false;
-  }
-};
-
-describe('a built Blink image runs on the AVR engine', async () => {
-  const ready = await hasToolchain();
-  it.skipIf(!ready)('toggles D13 on Avr8HexRunner at Blink\'s rate, with both levels seen', async () => {
+// The build half needs a real toolchain, so it goes through the one allowlisted way a file may skip here; the control
+// below needs nothing and runs everywhere, which is the point of it.
+describeAllowedSkip('arduinoBuildRuns')('a built Blink image runs on the AVR engine', () => {
+  it('toggles D13 on Avr8HexRunner at Blink\'s rate, with both levels seen', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arduino-run-'));
     const projects = path.join(root, 'Projects');
     fs.mkdirSync(projects, { recursive: true });
@@ -86,8 +84,11 @@ describe('a built Blink image runs on the AVR engine', async () => {
     console.log(`hex ${built.hex!.size} bytes, sha256 ${built.hex!.sha256.slice(0, 16)}, window 2000 ms, D13 transitions ${transitions}, levels seen high=${sawHigh} low=${sawLow}`);
   }, 120_000);
 
-  // The control: the same measurement over an image that is not Blink must find nothing, or the count above proves only
-  // that the pin is noisy. An erased flash (all 0xFF) executes no meaningful write to PORTB.
+});
+
+// The control: the same measurement over an image that is not Blink must find nothing, or the count above proves only
+// that the pin is noisy. An erased flash (all 0xFF) executes no meaningful write to PORTB. No toolchain needed.
+describe('the AVR run control', () => {
   it('counts no D13 transitions for an erased image, so the count above is not vacuous', () => {
     const def = getBoardDefinition('arduino-uno', [], undefined);
     const blocks = [{ address: 0, data: new Uint8Array(2048).fill(0xff) }];

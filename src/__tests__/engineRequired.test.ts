@@ -61,8 +61,8 @@ describe('an engine-required file that cannot run fails under the gate and skips
 });
 
 describe('the skip allowlist: the only files that may skip under the gate', () => {
-  it('is exactly these two files: adding one is a deliberate edit of this line, not only of the list', () => {
-    expect(ALLOWED_SKIPS.map((e) => e.id).sort()).toEqual(['electronFuses', 'esp32simDebugOldWasm']);
+  it('is exactly these three files: adding one is a deliberate edit of this line, not only of the list', () => {
+    expect(ALLOWED_SKIPS.map((e) => e.id).sort()).toEqual(['arduinoBuildRuns', 'electronFuses', 'esp32simDebugOldWasm']);
   });
   const ledger = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/ledgers/known-gaps.json'), 'utf8')).entries as { id: string; status: string }[];
   it('each entry names its file, a dependency of a real shape that its own file reads, a reason, and an open ledger row', () => {

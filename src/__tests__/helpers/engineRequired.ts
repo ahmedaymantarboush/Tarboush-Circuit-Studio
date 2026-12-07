@@ -40,6 +40,12 @@ export const ALLOWED_SKIPS: AllowedSkip[] = [
     reason: 'needs a kept copy of the older engine build (ESP32SIM_OLD_WASM) to prove the six debug exports are absent from it; the gate has exactly one engine build, the pin, and keeps no older module',
   },
   {
+    id: 'arduinoBuildRuns',
+    requires: { kind: 'env', name: 'STUDIO_TOOL_ARDUINO_CLI' },
+    ledger: 'gate-allowlist-arduino-build-runs-toolchain-absent',
+    reason: 'proves a built Blink runs on the AVR engine end to end, which needs a real arduino-cli with the arduino:avr core installed; the gate has no toolchain and installs nothing by design (the app never downloads one either), so the build half of the chain cannot run there - the erased-image control in the same file runs everywhere and needs nothing',
+  },
+  {
     id: 'electronFuses',
     requires: { kind: 'path', name: 'desktop/node_modules/@electron/fuses' },
     needs: { platform: 'linux', paths: ['desktop/node_modules/electron/dist/electron'] },
