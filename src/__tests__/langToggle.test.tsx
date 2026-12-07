@@ -85,11 +85,14 @@ describe('LangToggle', () => {
     expect(btn('lang-toggle')!.textContent).toContain('ع');
   });
 
-  it('says out loud what a press will do', async () => {
+  it('says out loud what a press will do, in the language on screen', async () => {
     mount('EN');
     expect(btn('lang-toggle')!.getAttribute('aria-label')).toContain('Switch to Arabic');
     mount('AR');
-    expect(btn('lang-toggle')!.getAttribute('aria-label')).toContain('Switch to English');
+    const arLabel = btn('lang-toggle')!.getAttribute('aria-label')!;
+    expect(arLabel).toContain('إنجليزي');
+    expect(arLabel).not.toMatch(/Switch|English/);
+    expect(btn('lang-menu')!.getAttribute('aria-label')).not.toMatch(/All languages/);
     expect(btn('lang-menu')!.getAttribute('aria-haspopup')).toBe('menu');
   });
 });

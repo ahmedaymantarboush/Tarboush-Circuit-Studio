@@ -75,6 +75,7 @@ interface Props {
  */
 export const LangToggle: React.FC<{ uiLang: UiLang; onChange: (l: UiLang) => void; title?: string }> = ({ uiLang, onChange, title }) => {
   const [open, setOpen] = useState(false);
+  const t = makeEB(uiLang);
   const arabic = isAr(uiLang);
   const label = uiLang === 'EN' ? 'EN' : arabic ? 'ع' : uiLang;
   const options: Array<{ id: UiLang; text: string }> = [
@@ -91,7 +92,7 @@ export const LangToggle: React.FC<{ uiLang: UiLang; onChange: (l: UiLang) => voi
         className="btn btn-sm"
         data-testid="lang-toggle"
         dir="ltr"
-        aria-label={arabic ? 'Language: Arabic. Switch to English' : 'Language: English. Switch to Arabic'}
+        aria-label={arabic ? t('langSwitchToEnglish') : t('langSwitchToArabic')}
         title={title}
         onClick={() => onChange(arabic ? 'EN' : 'AR')}
         style={{ gap: 4 }}
@@ -103,7 +104,7 @@ export const LangToggle: React.FC<{ uiLang: UiLang; onChange: (l: UiLang) => voi
         data-testid="lang-menu"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="All languages"
+        aria-label={t('langMenuAll')}
         style={{ padding: '3px 5px', marginInlineStart: -1 }}
         onClick={() => setOpen((v) => !v)}
       >
