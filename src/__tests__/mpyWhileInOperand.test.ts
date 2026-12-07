@@ -1,0 +1,80 @@
+// MicroPython: a `while` header whose `in` right operand the transpiler cannot model used to be emitted as raw C, so
+// the C parser stopped there and every later statement in the program silently did not run: the notice was loud about
+// the value and silent about the rest of the program being gone. Now the whole loop is skipped, its body with it, and
+// the notice says so. The `if` header is unchanged (it does not stop the file), and the chain form is unchanged (it is
+// evaluated correctly today, so it must keep running).
+// Accuracy label: generic-model (the interpreter is a source-level model). Windows, macOS and real hardware: UNVERIFIED.
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+function run(body: string) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.py', content: `${body}\n` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < 8; i++) e.step(20);
+  const out = ((e.getSerialLogs().b ?? '') as string).split(/\r?\n/).filter((l) => l !== '');
+  const notes = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.detail ?? ''));
+  return { out, notes };
+}
+
+/** The exact sentence the user sees when a while header's in-test cannot be modelled. */
+const SKIP_NOTE = /an in test with this operand form \(a call, a tuple, a dict, a slice, a nested list, a chain or a computed value\) is not modelled; the while loop was skipped, so its body did not run/;
+
+/** Every form the notice names, except the chain: each one used to lose the rest of the program. */
+const FORMS: Array<[string, string]> = [
+  ['a set literal', "x = 1\nwhile 1 in {1}:\n    break"],
+  ['a dict literal', "while 1 in {1: 2}:\n    break"],
+  ['a tuple', "while 1 in (1,):\n    break"],
+  ['a range call', "while 1 in range(1):\n    break"],
+  ['a slice', "x = [1, 2]\nwhile 1 in x[0:2]:\n    break"],
+  ['a nested list', "while 1 in [[1]]:\n    break"],
+  ['a computed value', "x = [1]\nwhile 1 in (x + []):\n    break"],
+  ['a call', "def f():\n    return [1]\nwhile 1 in f():\n    break"],
+];
+
+describe('a while header with an in-test the transpiler cannot model no longer stops the program', () => {
+  for (const [name, code] of FORMS) {
+    it(`continues after ${name} in the while header`, () => {
+      const { out, notes } = run(`print('a')\n${code}\nprint('b')`);
+      expect(out).toEqual(['a', 'b']); // b runs: the rest of the program is not lost
+      expect(notes.join(' | ')).toMatch(SKIP_NOTE); // and the user is told the loop did not run, not only that the value was wrong
+    });
+  }
+
+  it('the notice names the loop, so the missing output is not left to be noticed', () => {
+    const { notes } = run("print('a')\nwhile 1 in {1: 2}:\n    break\nprint('b')");
+    const skips = notes.filter((n) => SKIP_NOTE.test(n));
+    expect(skips).toHaveLength(1); // one sentence, once
+  });
+
+  it('a skipped while loop does not run its body', () => {
+    const { out } = run("print('a')\nwhile 1 in {1: 2}:\n    print('body')\nprint('b')");
+    expect(out).toEqual(['a', 'b']); // no 'body': the loop was skipped, not run with a wrong condition
+  });
+
+  it('the other direction: a false membership with a body that prints', () => {
+    const { out } = run("print('a')\nwhile 2 in {1}:\n    print('x')\nprint('b')");
+    expect(out).toEqual(['a', 'b']); // python3 prints a and b too, so this one is a skip that agrees with python
+  });
+
+  it('a list literal in the while header keeps working, with no notice', () => {
+    const { out, notes } = run("print('a')\nwhile 1 in [1]:\n    break\nprint('b')");
+    expect(out).toEqual(['a', 'b']);
+    expect(notes.join(' | ')).not.toMatch(/in test with this operand form/);
+  });
+
+  it('the chain form still runs the loop: it is right today and must stay right', () => {
+    const { out } = run("print('a')\nwhile 1 in [1] in [[1]] in [[[1]]]:\n    print('y')\n    break\nprint('b')");
+    expect(out).toEqual(['a', 'y', 'b']); // python3 prints a, y, b: this fix must not skip the chain
+  });
+
+  it('an if header is unchanged: it never stopped the file and still does not', () => {
+    const { out } = run("print('a')\nif 1 in {1: 2}:\n    print('y')\nprint('b')");
+    expect(out).toEqual(['a', 'y', 'b']);
+  });
+
+  it('inside a def, the rest of the function and the program still run', () => {
+    const { out } = run("def g():\n    print('in')\n    while 1 in {1: 2}:\n        break\n    print('after')\ng()\nprint('b')");
+    expect(out).toEqual(['in', 'after', 'b']);
+  });
+});

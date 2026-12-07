@@ -45,9 +45,10 @@ describe('in with a computed left operand', () => {
     // the body prints, so "the loop was entered" and "the loop was skipped whole" cannot both pass this: python3 prints a, y, b
     const chain = run("print('a')\nwhile 1 in [1] in [[1]] in [[[1]]]:\n    print('y')\n    break\nprint('b')");
     expect(chain.out).toEqual(['a', 'y', 'b']);
-    // the same shape with a set literal still loses the rest of the file (fw-mpy-while-in-set-literal-halts), so the two are told apart here
-    const control = run("print('a')\nwhile 1 in {1}: break\nprint('b')");
-    expect(control.out).toEqual(['a']);
+    // the same shape with a set literal is skipped whole by design (fw-mpy-while-in-set-literal-halts): no y, and the rest of
+    // the file still runs, so the body's y is what the two assertions tell apart - the chain runs its body, that loop does not
+    const control = run("print('a')\nwhile 1 in {1}:\n    print('y')\n    break\nprint('b')");
+    expect(control.out).toEqual(['a', 'b']);
   });
   it('a list as the tested value', () => IS('a = [1]\nb = [1]\nprint(a in [b])\nl = [[1], 2]\nprint([1] in l)\nprint([2] in l)\nprint([[1], 2] in [l])', ['True', 'True', 'False', 'True']));
   it('an int in text raises TypeError', () => { const r = run('x = 1\nprint(x in "abc")'); expect(r.out.join('|')).not.toMatch(/False/); expect(r.notices.join('|')).toMatch(/TypeError|requires string/); });

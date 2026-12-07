@@ -3060,7 +3060,7 @@ function transpileMicroPythonToCLike(src: string): string {
   let lambdaN = 0;
   let forN = 0;
   let classSkip = -1; // indent of a class line whose body is being dropped
-  let forSkip = -1; // indent of a for line whose whole loop was skipped (its body is dropped, not run with a wrong iterable)
+  let forSkip = -1; // indent of a for line or a while header whose whole loop was skipped (its body is dropped, not run with a wrong iterable or a wrong condition)
   const tryAt = new Set<number>(); // indents where a try/except chain just closed (an else: there runs when nothing was raised)
   const indentStack = [0];
   // THE SKIP NOTICE RULE lives here and in skipNotice() below: every `__note("...")` the transpiler emits for a
@@ -3207,6 +3207,17 @@ function transpileMicroPythonToCLike(src: string): string {
           // name the shape when the right operand is a call on a literal: an f-string is expanded to "...".format() before this stage,
           // and the generic wording below would leave the reader looking for a tuple or a chain
           const fmtRhs = /(?<![\w.])in\s+(?:[bBrRuU]{1,2})?\u0001\d+\u0001\s*\.\s*format\s*\(/.test(leftover);
+          // A while header with one unmodelled in test cannot be modelled and cannot be emitted as C either: the raw line
+          // stops the C parser there and every later statement in the program silently does not run. So the whole loop is
+          // skipped, body included, the same way a for over a dict/set literal is, and the notice says the loop did not run
+          // rather than only that the value was wrong. A chain (two or more in links) is evaluated correctly today, so it is
+          // left alone: the count below is what tells the two apart, and a test pins that it keeps running.
+          const inLinks = (afterM.match(/(?<![\w.])in(?![\w.])/g) ?? []).length;
+          if (inLinks === 1 && /^while\b/.test(trimmed)) {
+            emit('__note("an in test with this operand form (a call, a tuple, a dict, a slice, a nested list, a chain or a computed value) is not modelled; the while loop was skipped, so its body did not run");');
+            forSkip = indent;
+            continue;
+          }
           emit(fmtRhs
             ? '__note("a .format() call as the right operand of in is not modelled (an f-string is expanded to one before this stage); its value is wrong");'
             : '__note("an in test with this operand form (a call, a tuple, a dict, a slice, a nested list, a chain or a computed value) is not modelled; its value is wrong");');
