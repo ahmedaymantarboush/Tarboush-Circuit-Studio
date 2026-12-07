@@ -55,9 +55,11 @@ export const HexUploadModal: React.FC<Props> = ({
    * where the user is, instead of in a tooltip or nowhere.
    */
   const sampleFit = useMemo(() => samples.filter((s) => intendedFor(s, boardDef)).map((s) => {
-    if (!isEsp32Family(boardDef)) return { s, why: null as string | null };
+    const none = { why: null as string | null, code: undefined as string | undefined, params: undefined as Record<string, string | number> | undefined };
+    if (!isEsp32Family(boardDef)) return { s, ...none };
     const v = validateEsp32Image(sampleInfo(s).info, boardDef);
-    return { s, why: v.ok ? null : v.reason };
+    // the validator's code and params travel with its sentence, so this line can word the clause like the refusal box does
+    return v.ok ? { s, ...none } : { s, why: v.reason, code: v.code, params: v.params };
   }), [samples, boardDef]);
   const offered = sampleFit.filter((f) => f.why === null).map((f) => f.s);
   const refused = sampleFit.filter((f) => f.why !== null);
@@ -202,9 +204,9 @@ export const HexUploadModal: React.FC<Props> = ({
                     <span className="chip">{s.targetArch}</span>
                   </button>
                 ))}
-                {refused.map(({ s, why }) => (
+                {refused.map(({ s, why, code, params }) => (
                   <div key={s.id} data-testid="sample-refusal" style={{ fontSize: 11.5, color: 'var(--text-muted)', borderLeft: '2px solid var(--warning-fg, var(--border-bright))', paddingLeft: 8 }}>
-                    {hx('sampleRefused', s.name, boardDef.shortName, why ?? '')}
+                    {hx('sampleRefused', s.name, boardDef.shortName, hexRefusalReason(lang, code, params, why ?? ''))}
                   </div>
                 ))}
               </div>

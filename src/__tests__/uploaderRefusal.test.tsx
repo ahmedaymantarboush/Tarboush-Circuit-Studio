@@ -121,6 +121,19 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     expect(text).not.toContain('is for AVR-style and ARM boards');
   });
 
+  it('words the sample-refusal line through the same resolver, and keeps the validator sentence when there is no code', () => {
+    // a classic ESP32 takes a merged image, so the .hex sample meant for it is refused with a sentence that has no code yet;
+    // the line must still read as a sentence, in the Arabic template, with the validator's own words where the clause goes
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const def = getBoardDefinition('esp32-devkit-v1', [], undefined);
+    act(() => root.render(<HexUploadModal board={{ id: 'b' } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} lang="AR" />));
+    const line = host.querySelector('[data-testid="sample-refusal"]')?.textContent ?? '';
+    expect(line).toContain('مش معروض');
+    expect(line).toMatch(/Intel HEX|not a \.bin/);
+  });
+
   it('does not accuse the sample the dialog opened with, which the user did not load', () => {
     // the C3 keeps its sample; opening the dialog must not put a refusal in front of the user for it
     const { host, flash } = render('esp32-c3');
