@@ -38,3 +38,30 @@ describe('a runtime notice claims only what the site checked', () => {
     expect(notes.join(' | ')).not.toContain('not wrong for real hardware');
   });
 });
+
+// Row 2 of the audit: the undefined-name notice at 6345 said "which nothing assigned, so MicroPython raises NameError".
+// That is a claim about the user's program made from a place that cannot see the program: a def or a class statement does
+// assign the name, and the notice still said nothing had. It now reports only what the site knows - that this run never
+// assigned the name - so it is true on every input, including the ones where the name really is unassigned.
+describe('the undefined-name notice claims only what the run saw', () => {
+  it('print(g) with a def above it does not claim nothing assigned the name', () => {
+    const { notes } = run('def g():\n    return 1\nprint(g)'); // python3 prints <function g at ...>
+    expect(notes.length).toBeGreaterThan(0);
+    expect(notes.join(' | ')).not.toContain('nothing assigned');
+    expect(notes.join(' | ')).toContain('this run never assigned');
+  });
+
+  // Measured, not fixed here: print(E) after a class statement says NOTHING at all and prints [object Object] where python3
+  // prints <class ...>. That is a silent wrong value, a different gap from this row, and it is pinned here so the file does
+  // not imply this fix covers it.
+  it('print(E) after a class statement says nothing today - a separate silent-wrong gap, pinned not fixed', () => {
+    const { out, notes } = run('class E(Exception):\n    pass\nprint(E)'); // python3 prints <class ...>
+    expect(out).toEqual(['[object Object]']);
+    expect(notes).toEqual([]);
+  });
+
+  it('a name nothing really assigned still says this run never assigned it', () => {
+    const { notes } = run('print(zz)'); // python3: NameError
+    expect(notes.join(' | ')).toContain('this run never assigned');
+  });
+});

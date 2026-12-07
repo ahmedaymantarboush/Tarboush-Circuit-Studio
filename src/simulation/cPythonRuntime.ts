@@ -6342,7 +6342,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.undefinedNames.add(name);
     this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id,
       summary: `${name} is not defined`,
-      detail: `The program read ${name}, which nothing assigned, so MicroPython raises NameError at that read (the simulator reads it as 0 and carries on). Said once per name per run.` });
+      detail: `The program read ${name}, which this run never assigned, so MicroPython would raise NameError at that read; the simulator reads it as 0 and carries on. Said once per name per run.` });
   }
 
   /** Initial value of a declaration: coerced to the declared kind (a char stored in an int is its number). */
