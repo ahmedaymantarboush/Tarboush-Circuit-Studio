@@ -85,8 +85,9 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     act(() => root.render(<HexUploadModal board={{ id: 'b', firmwareBinary } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} lang="AR" />));
     const text = host.querySelector('[data-testid="image-refusal"]')?.textContent ?? '';
     expect(text).toContain('شريحة رقم');
-    expect(text).toContain('9');
-    expect(text).toContain('5');
+    // pinned with their isolate marks: the point is where the ids sit, not that a digit exists somewhere in the panel
+    expect(text).toContain('\u20669\u2069');
+    expect(text).toContain('\u20665\u2069');
     expect(text).not.toContain('built for chip id');
   });
 
