@@ -74,6 +74,13 @@ yet; that attribution is the one open item in this file.
 These are defects the sweep confirmed by measurement. The row text matches the
 tree, so the fix is code, not text.
 
+Why this order and not the product-specific one first: rows 1 and 2 are what a
+beginner hits in their first ten minutes - a docstring in a function, and any
+earlier notice in the same program - so they cost the most trust per minute of
+use. The `machine.Pin` family (row 3) is the more product-specific defect and
+the reason a hardware simulator exists, and it sits just below them for that
+reason, not because it is less wrong.
+
 1. **`fw-mpy-fbglobal-note-scope`**. `x = 1e3` then `print(1 // 0)` then
    `print('after')` prints 0 and after and never raises; control with no note
    raises ZeroDivisionError and stops. One note anywhere in the program
