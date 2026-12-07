@@ -1,0 +1,155 @@
+# Ledger claim sweep: what the firmware rows claim against what the tree does
+
+Measured on `76e5f5bae4999559b139d714172dd6dec7b9eb5c` (develop), branch
+`p0/ledger-claim-sweep`. Nothing was fixed in this pass; this file is the
+disagreement list.
+
+## Method
+
+Each row was read, then its claim was turned into the smallest program that
+exercises it. Programs were run in a throwaway test that builds a
+`SimulationEngine` for esp32-s3 with one `main.py`, steps it eight times at
+20 ms, and reads `getSerialLogs().b` plus the `Sim` protocol events. Every
+program below is printed with two `print` markers around the construct under
+test, so a halt is visible as a missing tail. The reference is `python3`
+(CPython 3.x) except where the row's claim is about MicroPython itself
+(`machine`, `Pin`, `import`), and those are marked.
+
+Counts, classes kept separate:
+
+| class | rows |
+|---|---|
+| claims a notice, tree is silent | 1 |
+| claims silence, tree is loud | 2 |
+| claim stale (behaviour moved) | 9 |
+| id or text disagrees with itself | 3 |
+| not measurable as written | 4 |
+| consistent with the claim | 27 |
+| not firmware, no probe can settle | 27 |
+
+## 1. Ledger disagreements
+
+### 1a. Claims a notice where the tree is silent
+
+- `fw-mpy-nested-def-value-use-loud`. `def f(): def g(): return 5; h = g; return h()`
+  then `print(f())`: prints 5, no notice. The row promises a notice.
+
+### 1b. Claims silence where the tree is loud
+
+- `fw-mpy-print-function-zero-loud`. `x = g; print(x)`, `print(g, 1)`,
+  `print((g))`, `print (g)` each print 0 with one notice, "The program read g,
+  which nothing assigned" - although a `def` assigned it. Loud, and the notice
+  names a cause that is false.
+- `fw-mpy-undefined-name-attribute-silent`. `print(undefinedname.y)`: 0 with
+  one notice, "The program read undefinedname, which nothing assigned". The row
+  says silent; it is loud, and the notice never mentions the attribute that
+  actually failed.
+
+### 1c. Stale claims (the behaviour moved; the row did not)
+
+For each: what the row says, what the tree does now, and whether a test pins
+the new behaviour. The sha that made each one stale has not been identified
+yet; that attribution is the one open item in this file.
+
+| row | row says | measured at 76e5f5ba | pinned |
+|---|---|---|---|
+| `fw-mpy-in-rhs-binary-silent` | list/text repetition in `in` is wrong | `1 in [0] * 3` is False, `0 in [0] * 3` True, `"b" in "ab" + "c"` True, silent and correct | list add and text add pinned in `mpyInArithmeticOperand.test.ts`; `'a' in 'abc' * 2` and `97 in b'ab' * 2` unpinned |
+| `fw-mpy-in-test-range-operand-wrong-value` | right operand of `in` that is a range gives the wrong value | correct and silent | `mpyInRangeMembership.test.ts` |
+| `fw-mpy-mixed-chain-in-operand-halts` | the chain halts | `print(1 in range(2) in [True])` runs and prints True (python3: False), silent | not pinned; reword to the split |
+| `fw-mpy-while-in-set-literal-halts` | `while 1 in {1}:` halts | runs, prints a and b, no notice | `mpyWhileInOperand.test.ts` MODELLED table |
+| `fw-mpy-ternary-in-arithmetic-gives-zero` | ternary inside brackets gives 0 | `[1 if a else 2]` is `[1]`, `l[0] = 5 if a else 6` is `[5, 0]`, both right, one false notice | not pinned |
+| `fw-mpy-elif-runs-both-branches` | both branches run | runs a, y, b - correct | not pinned |
+| `fw-mpy-math-module-unresolved-bare-inverted` | every `math.<name>` returns 0 behind the cannot-run notice | `import math` then `print(math.sqrt(4))` prints 2, no notice | not pinned |
+| `fw-mpy-dict-literal-truncates-file` | statements after a dict literal never run, and nothing says so | `print('hi') / d = {1: 2} / print('bye')` prints hi and bye with a notice that the literal is not modelled and the statement was skipped | not pinned |
+| `fw-mpy-min-max-of-two-text-silent` | `min("b", "a")` prints NaN, no notice | prints 97, no notice - still silent and still wrong (python3: a), but the value is the char-code path, not NaN | not pinned |
+
+### 1d. id or text disagrees with itself
+
+- `fw-mpy-in-rhs-call-silent`
+- `fw-mpy-inner-def-value-in-print-if-for-silent`
+- `fw-mpy-float-whole-number-silent`
+
+## 2. Confirmed broken, row accurate, ordered by blast radius
+
+These are defects the sweep confirmed by measurement. The row text matches the
+tree, so the fix is code, not text.
+
+1. **`fw-mpy-fbglobal-note-scope`**. `x = 1e3` then `print(1 // 0)` then
+   `print('after')` prints 0 and after and never raises; control with no note
+   raises ZeroDivisionError and stops. One note anywhere in the program
+   silences every later real error, and blames a cause that is not there. It
+   does not just produce a wrong answer; it removes the user's ability to find
+   out they have one.
+2. **`fw-mpy-newline-inside-string-literal`**. `def f(): return """a<newline>b"""`
+   then `print('MARK')` then `print(len(f()))` prints nothing at all, MARK never
+   appears. At top level the same literal prints "a;" then "b". Docstrings are
+   the first thing anyone writes.
+3. **`fw-mpy-machine-pin-constants-read-zero`**, **`fw-mpy-misspelled-module-attribute-silent`**,
+   **`fw-mpy-module-attribute-silent-fallback`**, **`fw-mpy-import-always-succeeds-silent`**
+   (the last two measured against MicroPython, not CPython). `machine.Pin.OUT`
+   reads 0 where MicroPython has 1, silently; `Pin.OUTT` reads 0 silently;
+   `machine.freq()` reads 0 silently; `import nosuchmod` succeeds silently.
+   This is a hardware simulator: these do not produce a wrong number, they
+   produce a wrong circuit, in the core use case.
+4. **`fw-mpy-undefined-name-attribute-silent`**, **`fw-mpy-bare-math-missing-arg-silent`**:
+   silent where MicroPython raises. `print(isnan(), isinf(), isfinite())` prints
+   `1 0 0` with no notice; `print(range())` prints 0 with a notice whose cause is
+   wrong (see the inventory).
+5. Wrong-value family: `fw-mpy-bool-identity-and-members` (`1 is 1.0` is True),
+   `fw-mpy-min-max-of-two-text-silent` (97, silent), `fw-mpy-adjacent-literal-concat`
+   (`'''ab''' 'cd'` prints ab, `b'ab' b'cd'` prints b'ab' - the second literal is
+   dropped), `fw-mpy-zip-range-modelled-limits` (residual limits only).
+6. Reachable only through a nested def, a lambda or a decorator:
+   `fw-mpy-unmodelled-expr-placeholder-value` (comprehension prints `[0]`, tuple
+   prints `1`, function object prints `0`, each with a notice),
+   `fw-mpy-classes-partial`, `fw-mpy-user-exception-classes-never-match`.
+
+## 3. Not measurable as written
+
+- `fw-mpy-inner-def-alias-parameter-returns-0` as written (the def is never
+  called; with a call added it is consistent).
+- `fw-mpy-iife-lambda`
+- `fw-mpy-map-lambda-inner-def-value`
+- `fw-mpy-range-float-return`
+
+And one finding covering all 27 non-firmware rows (simulation 11, mcu-emulation
+8, tooling 2, ui 2, desktop-security, ir-receiver, packaging, canvas): no
+MicroPython probe can settle them. They need their own probes in their own
+areas.
+
+## 4. False-cause notices measured in this sweep
+
+The rule: a notice may report what the simulator did, and may say the result
+may differ from python3, but it may only name a cause the emitting site has
+actually checked. Each of these names a cause that is false for the program
+that produced it.
+
+1. `print(g)` where a def assigned g: "The program read g, which nothing
+   assigned".
+2. `print(range())`: "The call returned 0 and did nothing" - no call returned
+   anything; the arguments were wrong.
+3. `print(undefinedname.y)`: names the name, never the attribute.
+4. `n.bit_length()`: reported as a list method; it is an int method.
+5. `n.real`: reported as reading an attribute of a list.
+6. `1 // 0` after any earlier note: "the simulator could not compute a value
+   this statement uses" - the statement uses nothing of the kind
+   (`fw-mpy-fbglobal-note-scope`).
+7. A `@property` class: "the decorated function runs undecorated", when the
+   same run drops the class.
+8. `class E(Exception): def __init__...`: "exceptions must derive from
+   BaseException was not raised" - E does derive from Exception.
+9. The same program: "The program read E, which nothing assigned" - the class
+   statement assigned it.
+10. `for c in b'ab'`: "The program read c, which nothing assigned, so
+    MicroPython raises NameError" - MicroPython runs that loop and raises
+    nothing.
+11. `[x for x in [1, 2]]`: a second notice says x was read without being
+    assigned, on top of the comprehension notice that already explains the skip.
+
+## 5. Rows that need care, not deletion
+
+- `fw-mpy-c-math-duplicate-case-silent-shadow`: right in spirit, wrong in the
+  value it predicts for a no-argument call, and the fix must delete the second
+  (dead) set of case clauses, never the first.
+- `fw-mpy-min-max-of-two-text-silent`: still silent and still wrong, but the
+  value is 97, not NaN. Reword to measured behaviour; do not close.
