@@ -137,7 +137,8 @@ export async function arduinoInfo(root, options = {}) {
     found: true,
     path: bin.path,
     source: bin.source,
-    version: version.replace(/^arduino-cli\s*/i, ''),
+    // Just the number: the raw line is "Version: 1.6.0 Commit: ... Date: ...", which is noise in a header.
+    version: (/Version:\s*(\S+)/.exec(version)?.[1] ?? version.replace(/^arduino-cli\s*/i, '')),
     cores,
     // A toolchain with no core installed cannot build anything: the dialog says so before the user picks a board.
     message: cores.length ? null : 'arduino-cli is installed, but no core is. Install one, for example: arduino-cli core install arduino:avr',
