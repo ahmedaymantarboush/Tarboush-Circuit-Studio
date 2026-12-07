@@ -7,6 +7,7 @@ import { GitService, safeFolder } from './git.mjs';
 import { listTools, setOverride } from './tools.mjs';
 import { setIdfPath, idfInfo, runIdf, readBuiltImage, startIdfBuild, buildProgress, buildLog, cancelBuild, runningBuildSession } from './idfBuild.mjs';
 import { GeminiWebSession } from './geminiWeb.mjs';
+import { arduinoInfo, arduinoBoards, runArduinoBuild } from './arduinoBuild.mjs';
 
 const MAX_BODY = 20 * 1024 * 1024;
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -18,6 +19,7 @@ export function createStudioApi(opts) {
   const web = new GeminiWebSession({ dataDir, fetchImpl: opts.webFetchImpl, retries: opts.webRetries });
 
   let idfBuild = null; // one ESP-IDF build at a time
+  let arduinoBuild = null; // one Arduino build at a time
 
   const routes = {
     'GET /capabilities': async () => ({ backend: true, version: 1 }),
@@ -62,6 +64,26 @@ export function createStudioApi(opts) {
       if (session) return cancelBuild(session);
       idfBuild?.abort();
       return { canceled: Boolean(idfBuild) };
+    },
+
+    // Build a .ino with the user's own, already installed arduino-cli. No downloads. See server/arduinoBuild.mjs.
+    // GET for the two reads (they only ask the toolchain what it is and what it can build); POST for a build, which
+    // compiles the sketch's own code.
+    'GET /arduino/info': () => arduinoInfo(root),
+    'GET /arduino/boards': () => arduinoBoards(root),
+    'POST /arduino/build': async ({ fqbn, sketchName, sketchText, sketchPath }) => {
+      if (arduinoBuild) throw new Error('An Arduino build is already running.');
+      arduinoBuild = new AbortController();
+      try {
+        return await runArduinoBuild(
+          root,
+          projectsDir,
+          { fqbn, sketchName, sketchText, sketchPath },
+          { dataDir, signal: arduinoBuild.signal },
+        );
+      } finally {
+        arduinoBuild = null;
+      }
     },
 
     'GET /git/auth': () => git.authStatus(),
