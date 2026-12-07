@@ -8629,7 +8629,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         bus: 'Sim',
         boardId: this.board.id,
         summary: `${name}() could not run in the simulator`,
-        detail: `${reason}. The code is not wrong for real hardware.`,
+        detail: `${reason}. The simulator could not run this part of the program, so the result may differ from python3.`,
       });
     }
     return fallback;
@@ -8935,7 +8935,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       bus: 'Sim',
       boardId: this.board.id,
       summary: `${name}() is not implemented in the simulator`,
-      detail: 'The call returned 0 and did nothing. The code is not wrong for real hardware; the simulator cannot run this function yet.',
+      detail: 'The call returned 0 and did nothing. The simulator cannot run this function, so the result may differ from python3.',
     });
   }
 

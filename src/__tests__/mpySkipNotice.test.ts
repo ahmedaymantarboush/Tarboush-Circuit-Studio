@@ -110,7 +110,7 @@ describe('the line stamp goes into the transpiler\'s own notes and nowhere else'
     const { skips, e } = run('z = [x for x in range(3)]');
     const panel = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim' && /comprehension/.test(String(x.detail)));
     expect(panel).toHaveLength(1);
-    const reason = String(panel[0].detail).replace(/\. The code is not wrong for real hardware\.$/, '');
+    const reason = String(panel[0].detail).replace(/\. The simulator could not run this part of the program, so the result may differ from python3\.$/, '');
     expect(skips[0]).toBe(`${SIM_SKIP_PREFIX} line 1: ${reason}`);
   });
 });
