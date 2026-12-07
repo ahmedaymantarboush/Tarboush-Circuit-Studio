@@ -3210,7 +3210,10 @@ function transpileMicroPythonToCLike(src: string): string {
       // a text literal that a method is called on is not the operand either: f"abc" becomes "abc".format() before this stage, and
       // taking the literal as the operand left the .format() call applied to the true/false value, which printed 0 with no notice
       const Bx = '(?:(?:[bBrRuU]{1,2})?\\u0001\\d+\\u0001(?![\\w.]|\\s*[.(\\[])|[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*(?![\\w.]|\\s*\\(|\\u0001)|\\[[^\\[\\]]*\\])';
-      const re = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+(' + Bx + ')', 'g');
+      // an operand followed by an arithmetic operator is not the whole right operand: taking it here left the operator outside
+      // and multiplied the membership ANSWER (`1 in [0] * 3` became __in(1, [0]) * 3 and printed 0 where python3 answers False,
+      // silently). The lookahead hands the chain to pyRewriteInLeft below, which takes it whole.
+      const re = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+(' + Bx + ')(?!\\s*[+\\-*/%])', 'g');
       // `x in range(...)`: range() has no value in this transpiler (a range call in expression position is not modelled at
       // all), so the test is rewritten to __inr(x, args) and the membership is computed from start/stop/step at run time. The
       // same statement-boundary guard as the rewrite below, so an `in` that is not a membership test is left alone.
@@ -3299,13 +3302,23 @@ function transpileMicroPythonToCLike(src: string): string {
         }
         return out;
       };
-      const tupleRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\(([^()]*)\\)', 'g');
-      const braceRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\{([^{}]*)\\}', 'g');
+      // a tuple or set literal followed by an operator (`x in (0, 1) * 2`) must not be split into __inseq(...) with the `* 2`
+      // left outside: that multiplied the membership answer and printed 2 where python3 answers True, silently. The lookahead
+      // sends the whole form to the loud path instead, which is wrong out loud rather than wrong in silence.
+      const tupleRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\(([^()]*)\\)(?!\\s*[+\\-*/%])', 'g');
+      const braceRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\{([^{}]*)\\}(?!\\s*[+\\-*/%])', 'g');
       // a call and a nested list literal have a value here: a call returns whatever it returns (a list, a text), and a list
       // of lists builds a list whose elements are lists. Both used to fall to the raw path, where the left operand was
       // printed as the answer with a notice; both are handed to __in now and computed. range(...) stays with __inr, which
       // owns its own errors, and the lookahead keeps a call that is only part of a longer operand (`f().append`) out.
       const callOrList = '(?:(?!range\\b)[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*\\([^()]*\\)|\\[(?:[^\\[\\]]*\\[[^\\[\\]]*\\][^\\[\\]]*)+\\])(?![\\w.])';
+      // an arithmetic chain as the right operand (`x in [0] * 3`, `x in "ab" + "c"`, `x in f() + [1]`): python binds `in`
+      // looser than + - * / %, and every operand here is a form this rewrite already takes, so the chain is handed to __in
+      // whole and the ordinary expression rewrite builds it. Numbers are added as operands because a repetition count is one.
+      // Nothing else widens: a call that is only part of a longer operand (`f().append`) and a name followed by a subscript
+      // are still excluded by the atoms themselves, and a parenthesised group is not an atom here (a tuple is not modelled).
+      const arithAtom = '(?:' + Bx + '|' + callOrList + '|-?\\d+(?:\\.\\d+)?)';
+      const arithRhs = arithAtom + '(?:\\s*[+\\-*/%]\\s*' + arithAtom + ')+';
       const seqMakeFor = (isBrace: boolean) => (a: string, n: string, b: string, m0: string): string => { // b is the text between the delimiters
         const raw = seqItems(b);
         if (!isBrace && raw.length === 1 && !/,\s*$/.test(b)) return `${a}${n ? ' not' : ''} in (${b})`; // (expr) is not a tuple
@@ -3316,7 +3329,7 @@ function transpileMicroPythonToCLike(src: string): string {
       if (!unterminatedString(trimmed)) {
         const withRange = guarded(masked, rangeRe, (a, n, b) => `${n ? '!' : ''}__inr(${a}, ${b})`);
         const withSeq = guarded(guarded(withRange, tupleRe, seqMakeFor(false)), braceRe, seqMakeFor(true));
-        const afterM = pyRewriteInLeft(guarded(withSeq, re, (a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`), new RegExp('^\\s*(?:' + Bx + '|' + callOrList + ')'));
+        const afterM = pyRewriteInLeft(guarded(withSeq, re, (a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`), new RegExp('^\\s*(?:' + arithRhs + '|' + Bx + '|' + callOrList + ')'));
         inSrc = afterM.replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
         // an `in` the rewrite could not take (a tuple, dict, slice, nested list or computed right operand, or a second `in` of a chain) would evaluate as something else: say so
         const leftover = afterM.replace(/__in\([^()]*\)(\s+(?:not\s+)?in(?![\w.]))?/g, ' '); // a chain of in links is computed by the chain stage
