@@ -2377,9 +2377,9 @@
       "severity": "low",
       "status": "open",
       "owner": "tooling",
-      "evidence": "src/__tests__/arduinoBuildRuns.test.ts; src/__tests__/helpers/engineRequired.ts ALLOWED_SKIPS",
-      "nextStep": "",
-      "added": ""
+      "evidence": "src/__tests__/arduinoBuildRuns.test.ts",
+      "nextStep": "Run the build-then-run proof on any machine with arduino-cli (STUDIO_TOOL_ARDUINO_CLI or PATH) and record its printed line; close this row when a gate machine can run it, or when the toolchain is provided by the gate image.",
+      "added": "2026-12-07"
     }
   ]
 }
