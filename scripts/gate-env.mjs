@@ -14,15 +14,30 @@ export function scrubGateEnv(env) { delete env.TARBOUSH_REPO_ROOT; delete env.ES
 // (resolved id: <other checkout>/desktop/vendor/esp32sim/jit.mjs). Does the file exist?". The pin check passes on such a tree,
 // which is what makes it worth refusing here: the failure it causes looks like a code failure.
 // Returns a sentence naming the path when the install is a symlink, or null when it is a real directory or absent.
-export function fixtureSymlinkProblem(dest) {
-  try {
-    if (lstatSync(dest).isSymbolicLink()) return `${dest} is a symlink`;
-    for (const name of readdirSync(dest)) {
-      const entry = join(dest, name);
-      if (lstatSync(entry).isSymbolicLink()) return `${entry} is a symlink`;
-    }
-  } catch {
-    return null;
+function symlinksUnder(dir, found) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const entryPath = join(dir, entry.name);
+    if (lstatSync(entryPath).isSymbolicLink()) found.push(entryPath);
+    else if (entry.isDirectory()) symlinksUnder(entryPath, found);
   }
+  return found;
+}
+
+export function fixtureSymlinkProblem(dest) {
+  let stat;
+  try {
+    stat = lstatSync(dest);
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return null; // no install at all: the pin check already says so
+    return `${dest} cannot be read (${e?.code ?? e?.message ?? 'unknown error'}), so the gate cannot tell whether its files are real`;
+  }
+  if (stat.isSymbolicLink()) return `${dest} is a symlink`;
+  let found;
+  try {
+    found = symlinksUnder(dest, []);
+  } catch (e) {
+    return `${dest} cannot be read (${e?.code ?? e?.message ?? 'unknown error'}), so the gate cannot tell whether its files are real`;
+  }
+  if (found.length) return `${found[0]} is a symlink`;
   return null;
 }
