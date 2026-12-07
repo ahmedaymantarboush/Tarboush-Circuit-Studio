@@ -2424,6 +2424,28 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Give the assert path the three-cause split pyErr now has (skipped / this statement used an uncomputed value / a class attribute earlier in the run), keep the suppression identical, and pin the notice text for all three, as mpyPyErrCause.test.ts does for pyErr.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-list-augmented-repeat-float-literal",
+      "area": "firmware",
+      "summary": "A list repeated in place by a float literal (`x = [1]` then `x *= 2.0`) still repeats silently: python3 raises TypeError and leaves x as [1], and the simulator prints [1, 1] with no notice. The literal's float-ness is gone before the runtime check (a JS number 2.0 is 2), and refusing it at transpile time would need the transpiler to know the augmented target is a list. A computed float (`x *= (3/2)`) is refused and leaves the list unchanged, and `[1] * 2.0` in a value position is refused with 0.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
+      "nextStep": "Track the names the transpiler has seen bound to a list literal and refuse a float literal count on an augmented repeat of one, then change the pinned case in mpyListRepeatCount.test.ts to expect the refusal.",
+      "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-string-repeat-float-not-checked",
+      "area": "firmware",
+      "summary": "A string repeated by a float still truncates the count: python3 raises TypeError for `\"ab\" * 1.5` and prints nothing, and the simulator prints \"ab\" with no notice, because the string repeat path takes Math.max(0, Math.trunc(val)) with no whole-number check. The bytes repeat and the list repeat refuse the same count.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
+      "nextStep": "Add the whole-number refusal to the string repeat in pyAug and to the string repeat path in listOp, mirroring the list sentences, and change the pinned case in mpyListRepeatCount.test.ts to expect the refusal.",
+      "added": "2026-12-07"
     }
   ]
 }
