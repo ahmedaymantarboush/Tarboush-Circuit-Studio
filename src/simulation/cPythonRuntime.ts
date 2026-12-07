@@ -2397,7 +2397,18 @@ function rewriteSlices(line: string, floatNames: Set<string> = new Set()): strin
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (c === '"' || c === "'") { const e = strLitEnd(line, i); if (e < 0) { res += line.slice(i); break; } res += line.slice(i, e); i = e - 1; continue; }
-    if (c !== '[' || i === 0 || !/[\w)\]'"]/.test(line[i - 1])) { res += c; continue; }
+    if (c !== '[') { res += c; continue; }
+    // python ignores horizontal whitespace before a subscript: b"ab" [0:1] is the same program as b"ab"[0:1], and the
+    // simulator printed 98 for the spaced form while answering the unspaced one. The space is dropped from the operand so
+    // the scan below sees the word character (or the closing bracket or the quote) it expects.
+    let before = i - 1;
+    let gap = 0; // horizontal whitespace between the operand and the bracket; python ignores it, and it is dropped only if this really is a slice
+    if (before >= 0 && (line[before] === ' ' || line[before] === '\t')) {
+      const end = before;
+      while (before >= 0 && (line[before] === ' ' || line[before] === '\t')) before--;
+      if (before >= 0 && /[\w)\]'"]/.test(line[before])) gap = end - before;
+      else { res += c; continue; }
+    } else if (before < 0 || !/[\w)\]'"]/.test(line[before])) { res += c; continue; }
     const close = matchClose(line, i);
     if (close < 0) { res += c; continue; }
     const inner = line.slice(i + 1, close);
@@ -2413,7 +2424,7 @@ function rewriteSlices(line: string, floatNames: Set<string> = new Set()): strin
     let k2 = close + 1; while (line[k2] === ' ') k2++;
     if (/^(?:[-+*\/%&|^@]|<<|>>|\/\/|\*\*)?=(?!=)/.test(line.slice(k2))) { res += c; continue; }
     // operand: identifier/dots, call and subscript groups, going left
-    let j = res.length; let bail = false;
+    let j = res.length - gap; let bail = false;
     for (;;) {
       while (j > 0 && /[\w.]/.test(res[j - 1])) j--;
       if (j > 0 && (res[j - 1] === '"' || res[j - 1] === "'")) { // a text literal operand: find its opening quote
@@ -2443,8 +2454,8 @@ function rewriteSlices(line: string, floatNames: Set<string> = new Set()): strin
       }
       break;
     }
-    if (bail || j >= res.length) { res += c; continue; }
-    const operand = res.slice(j);
+    if (bail || j >= res.length - gap) { res += c; continue; }
+    const operand = res.slice(j); // the gap, if any, is between j and res.length and is dropped with the operand
     const bounds: number[] = [-1, ...cols, inner.length];
     const sub: string[] = [];
     for (let b = 0; b + 1 < bounds.length; b++) { const piece = rewriteSlices(inner.slice(bounds[b] + 1, bounds[b + 1]), floatNames).trim(); sub.push(piece === '' ? 'None' : piece); }

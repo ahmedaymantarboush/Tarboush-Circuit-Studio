@@ -54,6 +54,16 @@ describe('the operand the rewrite still takes', () => {
   }
 });
 
+// the fallback stays pinned: a computed value as the right operand of in is not rewritten by any pattern here, so it is
+// still loud and still prints its left operand
+describe('the loud fallback for a right operand nothing rewrites', () => {
+  for (const b of BOARDS) it(`print(1 in (x + [])) prints 1 with the in notice (${b})`, () => {
+    const r = run('x = [1]\nprint(1 in (x + []))', b);
+    expect(r.out).toEqual(['1']); // python3: True - the value is wrong, which is why the notice is required
+    expect(r.notices).toContain('an in test with this operand form');
+  });
+});
+
 describe('a call on a bytes literal on the right of in is loud', () => {
   for (const b of BOARDS) it(`print("a" in b"abc".decode()) (${b})`, () => {
     const r = run('print("a" in b"abc".decode())', b);
@@ -67,15 +77,21 @@ describe('a call on a bytes literal on the right of in is loud', () => {
 // and the in rewrite hands that call to __in, so python3's False is what the test asserts and no in notice is raised.
 describe('a bytes slice as the right operand of in, with and without the space before the bracket', () => {
   for (const b of BOARDS) {
-    it(`a space before the bracket: print(b"ab" [1:2]) prints 98 (${b})`, () => {
+    // python ignores horizontal whitespace before a subscript, so the spaced forms are the same programs as the unspaced
+    // ones and answer the same way: b"ab" [1:2] is b'b', and 1, 97 and b"a" in b"ab" [0:1] are False, True and True
+    it(`a space before the bracket: print(b"ab" [1:2]) is b'b' (${b})`, () => {
       const r = run('print(b"ab" [1:2])', b);
-      expect(r.out).toEqual(['98']);
-      expect(r.notices).toContain('slicing a list or string (x[a:b]) is not modelled');
+      expect(r.out).toEqual(["b'b'"]);
+      expect(r.notices).not.toContain('slicing a list or string (x[a:b]) is not modelled');
     });
-    it(`a space before the bracket in an in test: print(1 in b"ab" [0:1]) prints 1 (${b})`, () => {
+    it(`a space before the bracket in an in test: print(1 in b"ab" [0:1]) is False (${b})`, () => {
       const r = run('print(1 in b"ab" [0:1])', b);
-      expect(r.out).toEqual(['1']);
-      expect(r.notices).toContain('an in test with this operand form');
+      expect(r.out).toEqual(['False']);
+      expect(r.notices).not.toContain('an in test with this operand form');
+    });
+    it(`97 and b"a" in the spaced slice (${b})`, () => {
+      expect(run('print(97 in b"ab" [0:1])', b).out).toEqual(['True']);
+      expect(run('print(b"a" in b"ab" [0:1])', b).out).toEqual(['True']);
     });
     it(`a slice as the right operand of in, no space: print(1 in b"ab"[0:1]) is False (${b})`, () => {
       const r = run('print(1 in b"ab"[0:1])', b);
