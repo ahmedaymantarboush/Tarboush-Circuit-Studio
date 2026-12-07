@@ -3202,11 +3202,16 @@ function transpileMicroPythonToCLike(src: string): string {
       // all), so the test is rewritten to __inr(x, args) and the membership is computed from start/stop/step at run time. The
       // same statement-boundary guard as the rewrite below, so an `in` that is not a membership test is left alone.
       const rangeRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+range\\s*\\(([^()]*)\\)', 'g');
-      const guarded = (text: string, rx: RegExp, make: (a: string, n: string, b: string) => string): string => text.replace(rx, (m0, a, n, b, off: number) => { const pre = text.slice(0, off).trimEnd(); return /^(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|in)$/.test(a) || !(pre === '' || /[(\[{,=<>!:;]$/.test(pre) || /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)$/.test(pre)) ? m0 : make(a, n, b); });
+      const guarded = (text: string, rx: RegExp, make: (a: string, n: string, b: string, m0: string) => string): string => text.replace(rx, (m0, a, n, b, off: number) => { const pre = text.slice(0, off).trimEnd(); return /^(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|in)$/.test(a) || !(pre === '' || /[(\[{,=<>!:;]$/.test(pre) || /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)$/.test(pre)) ? m0 : make(a, n, b, m0); });
       // `x in (1, 2)` / `x in {k: 1}` / `x in {1, 2}`: a tuple literal tests its elements, a dict literal its keys and a
       // set literal its elements. A tuple or dict value cannot be built here, so the literal is split at rewrite time into
       // plain items and the test becomes one equality comparison per item through __inseq. Anything with a parenthesis or
       // brace inside an item is left to the old path, which raises the not-modelled notice: that keeps this to scalars.
+      // A brace item is checked by its key (a set has no key, so the whole item is one): a parenthesis in it is a tuple key
+      // (`x in {(1, 2): 3}`), which split into a plain comparison answered True where python3 answers False - a loud skip
+      // turning into a silent wrong answer, measured on fe848750 - and a list literal key or element is unhashable in python3.
+      // Both return the match untouched, so the old loud path takes them. A parenthesis in a dict *value* is not checked,
+      // because a value is never compared: `x in {'k': f()}` answers on its key and does not call f().
       const seqItems = (inner: string): string[] => {
         const items: string[] = []; let depth = 0; let cur = '';
         for (const ch of inner) {
@@ -3230,10 +3235,12 @@ function transpileMicroPythonToCLike(src: string): string {
       };
       const tupleRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\(([^()]*)\\)', 'g');
       const braceRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+\\{([^{}]*)\\}', 'g');
-      const seqMakeFor = (isBrace: boolean) => (a: string, n: string, b: string): string => { // b is the text between the delimiters
+      const seqMakeFor = (isBrace: boolean) => (a: string, n: string, b: string, m0: string): string => { // b is the text between the delimiters
         const raw = seqItems(b);
         if (!isBrace && raw.length === 1 && !/,\s*$/.test(b)) return `${a}${n ? ' not' : ''} in (${b})`; // (expr) is not a tuple
         const items = isBrace ? raw.map(keyPart) : raw;
+        // a tuple key, a call key or a list key stays on the old loud path: it cannot be compared as a scalar
+        if (isBrace && items.some((k) => /[()]/.test(k) || /^\[/.test(k))) return m0;
         return `${n ? '!' : ''}__inseq(${a}${items.length ? ', ' + items.join(', ') : ''})`;
       };
       if (!unterminatedString(trimmed)) {
