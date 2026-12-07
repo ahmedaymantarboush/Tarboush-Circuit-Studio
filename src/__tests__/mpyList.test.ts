@@ -53,7 +53,9 @@ describe('list methods', () => {
   });
   it('sort of numbers', () => { expect(run('d = [3, 1, 2]\nd.sort()\nprint(d)').out).toEqual(['[1, 2, 3]']); });
   it('a list method that is not modelled is named', () => {
-    expect(run('d = [3, 1]\nd.sort(reverse=True)\nprint(1)').notices.join('|')).toMatch(/list\.sort\(\) with these arguments/);
+    // sort(reverse=True) really does pass an argument, so this one keeps the arguments wording; the site now says which
+    // argument form it refused rather than claiming every refusal was about arguments (see mpyNoticeCauses.test.ts)
+    expect(run('d = [3, 1]\nd.sort(reverse=True)\nprint(1)').notices.join('|')).toMatch(/sort\(\) with arguments is not modelled/);
   });
 });
 

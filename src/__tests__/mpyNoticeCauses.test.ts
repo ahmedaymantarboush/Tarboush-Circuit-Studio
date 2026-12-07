@@ -2,16 +2,19 @@
 // only name a cause the emitting site has actually checked. A hedge that is false at some of the sites it is attached to is the
 // same defect one level up, which is why the sentence says what the simulator did not model, not what it did not run.
 //
-// The libcFail wrapper appends one sentence to every runtime notice (188 call sites, 170 unique messages), and its summary line
-// is what a person reads first. Both used to claim more than the site knows: "The simulator did not model this fully, so the result may differ from python3." and
-// "X(): the simulator did not model this fully". Measured false on print(range()) (nothing was called; the arguments were wrong), on
-// len([0] * n.bit_length()) (python3: 2), on [1] * n.real (python3: [1, 1]), and on a duplicate def and round(2.0, 1), where
-// the program printed python3's answer and the site's own detail said the value was right.
+// What the runtime said before this file existed: the libcFail wrapper (188 call sites, 170 unique messages) appended "The code
+// is not wrong for real hardware." to every runtime notice and summarised it as "X() could not run in the simulator". Both
+// claimed more than the sites know, and both were measured false: on print(range()) (nothing was called; the arguments were
+// wrong), on len([0] * n.bit_length()) (python3: 2), on [1] * n.real (python3: [1, 1]), and on a duplicate def and round(2.0, 1),
+// where the program printed python3's answer and the site's own detail already said the value was right.
 //
-// The three float-print sites, whose detail ends "the value itself is right", are not failures: they now go through notify(),
-// which says the value is right and the way it is shown differs, and carries no failure wording.
+// What it says now: the summary is "X(): the simulator did not model this fully" and the tail is B's sentence, "The simulator did
+// not model this fully, so the result may differ from python3." The three float-print sites, whose detail ends "the value itself
+// is right", are not failures: they go through notify(), which says the value is right and the way it is shown differs, and
+// carries no failure wording.
 //
-// Red on the parent 76e5f5ba: every case below asserts the new wording and fails there, because the old wording is emitted.
+// Red on the parent 76e5f5ba: every case in the first describe asserts the new wording and fails there, because the old wording
+// is emitted. The later describes say in their own comments which sha they are red on.
 // Accuracy label: generic-model. Windows, macOS and real hardware: UNVERIFIED.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
@@ -61,11 +64,13 @@ describe('a runtime notice claims only what the site checked', () => {
 // Row 2: the undefined-name notice at 6345 said "which nothing assigned, so MicroPython raises NameError". That is a claim
 // about the user's program made from a place that cannot see it: a def or a class statement does assign the name.
 describe('the undefined-name notice claims only what the run saw', () => {
-  it('print(g) with a def above it does not claim nothing assigned the name', () => {
-    const { notes } = run('def g():\n    return 1\nprint(g)'); // python3 prints <function g at ...>
-    expect(notes.length).toBeGreaterThan(0);
-    expect(notes.join(' | ')).not.toContain('nothing assigned');
-    expect(notes.join(' | ')).toContain('this run never assigned');
+  it('print(g) with a def above it: the function-object note speaks, not an undefined-name notice', () => {
+    const { notes, summaries } = run('def g():\n    return 1\nprint(g)'); // python3 prints <function g at ...>
+    expect(notes.join(' | ')).toContain('printing a function object is not modelled');
+    expect(notes.join(' | ')).not.toContain('which this run never assigned');
+    expect(notes.join(' | ')).not.toContain('no assignment for this name');
+    expect(summaries.join(' | ')).not.toContain('is not defined');
+    expect(summaries.join(' | ')).not.toContain('has no assignment for this name');
   });
 
   // Measured, not fixed here: print(E) after a class statement says NOTHING and prints [object Object] where python3 prints
@@ -76,9 +81,10 @@ describe('the undefined-name notice claims only what the run saw', () => {
     expect(notes).toEqual([]);
   });
 
-  it('a name nothing really assigned still says this run never assigned it', () => {
+  it('a name nothing really assigned says the name table has no assignment for it', () => {
     const { notes } = run('print(zz)'); // python3: NameError
-    expect(notes.join(' | ')).toContain('this run never assigned');
+    expect(notes.join(' | ')).toContain('the simulator\'s name table has no assignment for');
+    expect(notes.join(' | ')).not.toContain('NameError');
   });
 });
 

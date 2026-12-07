@@ -71,12 +71,20 @@ describe('a fallback value never turns into a halt', () => {
     expect(r.out).toEqual(['after']);
     expect(r.notices.join('|')).not.toMatch(/not judged|not implemented|could not run|tuple/);
   });
-  const DIVS = ["l = [1, 2]\nprint(10 // len(sorted(l)))", "print(10 // sum([1, 2]))", "print(10 / ord('a'))", "print(7 % len(list(range(3))))", "import math\nprint(10 / math.floor(2.5))"];
+  const DIVS = ["l = [1, 2]\nprint(10 // len(sorted(l)))", "print(10 // sum([1, 2]))", "print(10 / ord('a'))", "print(7 % len(list(range(3))))"];
   for (const d of DIVS) it(`${d.split('\n').pop()} goes on`, () => {
     const r = run(`${d}\nprint('after')`);
     expect(r.out[r.out.length - 1]).toBe('after');
     expect(r.out.join('|')).not.toMatch(/Traceback|ZeroDivision/);
-    expect(r.notices.some((x) => /could not compute|not implemented|could not run|did not model this fully|the value itself is right/.test(x))).toBe(true);
+    expect(r.notices.some((x) => /could not compute|not implemented|could not run|did not model this fully/.test(x))).toBe(true);
+  });
+  // 10 / math.floor(2.5) is 5.0, a whole-number float: the value is right and only the way it is shown differs, so it is not a
+  // fallback value and does not belong in DIVS. Pinned here as a value-right case instead of widening the DIVS regex to accept it.
+  it('print(10 / math.floor(2.5)) is a value-right note, not a fallback value', () => {
+    const r = run("import math\nprint(10 / math.floor(2.5))\nprint('after')");
+    expect(r.out[r.out.length - 1]).toBe('after');
+    expect(r.out.join('|')).not.toMatch(/Traceback|ZeroDivision/);
+    expect(r.notices.join('|')).toMatch(/the value itself is right|the value is right, the way it is shown differs/);
   });
   it('a computed zero divisor and a computed false assert still halt', () => {
     expect(run("d = 0\nprint(5 // d)\nprint('after')").out.join('|')).toMatch(/ZeroDivisionError/);

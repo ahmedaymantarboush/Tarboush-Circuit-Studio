@@ -6339,10 +6339,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // A module or an imported name is bound by its import statement, not by a list here: an import is a rule, a module list is an
     // enumeration that the next import breaks (a read of a module that was never imported is a NameError in python too).
     if (this.starImport || this.importedNames.has(name)) return;
+    // A def or a class statement above this read does bind the name. Each of those has its own notice (the transpiler says
+    // "printing a function object is not modelled" for print(g)), so this one would be a second, false claim on top of it.
+    if (this.functions.has(name) || this.pyClassObj(name) !== undefined) return;
     this.undefinedNames.add(name);
     this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id,
-      summary: `${name} is not defined`,
-      detail: `The program read ${name}, which this run never assigned, so MicroPython would raise NameError at that read; the simulator reads it as 0 and carries on. Said once per name per run.` });
+      summary: `${name}: the simulator has no assignment for this name`,
+      detail: `The program read ${name}, which the simulator's name table has no assignment for; it reads it as 0 and carries on. Said once per name per run.` });
   }
 
   /** Initial value of a declaration: coerced to the declared kind (a char stored in an int is its number). */
