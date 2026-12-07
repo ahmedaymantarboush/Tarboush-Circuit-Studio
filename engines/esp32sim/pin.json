@@ -43,6 +43,10 @@
     {
       "file": "patches/0010-s3-psram-window-notice-not-spi1-cause-6.patch",
       "sha256": "f8d57c7d1cac718ef0ba05cd27d1840f568b5e77ce8686c6feea90fc86c125eb"
+    },
+    {
+      "file": "patches/0011-wasm-i2c-host-hook-abi.patch",
+      "sha256": "4bbeaa3c21d8d41ed866e536dd962088bd7a4c627ee53d281609c458387d8ada"
     }
   ],
   "memoryMaxPages": 2048,
