@@ -3213,7 +3213,11 @@ function transpileMicroPythonToCLike(src: string): string {
       // an operand followed by an arithmetic operator is not the whole right operand: taking it here left the operator outside
       // and multiplied the membership ANSWER (`1 in [0] * 3` became __in(1, [0]) * 3 and printed 0 where python3 answers False,
       // silently). The lookahead hands the chain to pyRewriteInLeft below, which takes it whole.
-      const re = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+(' + Bx + ')(?!\\s*[+\\-*/%])', 'g');
+      // every operator that can follow the operand is listed, not just the four this rewrite can compute: `<<`, `>>`, `&`, `|`,
+      // `^` and a float repetition count raise TypeError in python3, and taking the operand alone applied the operator to the
+      // membership ANSWER instead (`print(1 in [0] << 1)` printed 0 with nothing on the bus). `**` and `//` arrive here as `$`
+      // and `@` (rewritten to them before this stage), so those are the two tokens the lookahead has to name.
+      const re = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+(' + Bx + ')(?!\\s*(?:<<|>>|[+\\-*/%&|^$@]))', 'g');
       // `x in range(...)`: range() has no value in this transpiler (a range call in expression position is not modelled at
       // all), so the test is rewritten to __inr(x, args) and the membership is computed from start/stop/step at run time. The
       // same statement-boundary guard as the rewrite below, so an `in` that is not a membership test is left alone.
@@ -3317,7 +3321,9 @@ function transpileMicroPythonToCLike(src: string): string {
       // whole and the ordinary expression rewrite builds it. Numbers are added as operands because a repetition count is one.
       // Nothing else widens: a call that is only part of a longer operand (`f().append`) and a name followed by a subscript
       // are still excluded by the atoms themselves, and a parenthesised group is not an atom here (a tuple is not modelled).
-      const arithAtom = '(?:' + Bx + '|' + callOrList + '|-?\\d+(?:\\.\\d+)?)';
+      // the number operand is an INTEGER: a repetition count is one, and `x in [0] * 3.0` raises TypeError in python3, so a
+      // float must not be taken as a chain here (it goes to the loud path).
+      const arithAtom = '(?:' + Bx + '|' + callOrList + '|-?\\d+(?![\\d.]))';
       const arithRhs = arithAtom + '(?:\\s*[+\\-*/%]\\s*' + arithAtom + ')+';
       const seqMakeFor = (isBrace: boolean) => (a: string, n: string, b: string, m0: string): string => { // b is the text between the delimiters
         const raw = seqItems(b);
@@ -3329,7 +3335,9 @@ function transpileMicroPythonToCLike(src: string): string {
       if (!unterminatedString(trimmed)) {
         const withRange = guarded(masked, rangeRe, (a, n, b) => `${n ? '!' : ''}__inr(${a}, ${b})`);
         const withSeq = guarded(guarded(withRange, tupleRe, seqMakeFor(false)), braceRe, seqMakeFor(true));
-        const afterM = pyRewriteInLeft(guarded(withSeq, re, (a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`), new RegExp('^\\s*(?:' + arithRhs + '|' + Bx + '|' + callOrList + ')'));
+        // the same operator guard on this stage's right operand: without it the operand alone still matched here and the operator
+        // was applied to the membership answer, which is the whole defect this stage exists to avoid.
+        const afterM = pyRewriteInLeft(guarded(withSeq, re, (a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`), new RegExp('^\\s*(?:' + arithRhs + '|' + Bx + '|' + callOrList + ')(?!\\s*(?:<<|>>|[+\\-*/%&|^$@]))'));
         inSrc = afterM.replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
         // an `in` the rewrite could not take (a tuple, dict, slice, nested list or computed right operand, or a second `in` of a chain) would evaluate as something else: say so
         const leftover = afterM.replace(/__in\([^()]*\)(\s+(?:not\s+)?in(?![\w.]))?/g, ' '); // a chain of in links is computed by the chain stage
@@ -3486,7 +3494,9 @@ function transpileMicroPythonToCLike(src: string): string {
     {
       const lr = rewriteLists(line);
       if (lr.text !== line) {
-        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*(\w+)(?![\w(])/g, '__listrep(__list($1), $2)');
+        // the multiplier is a name or an integer: a float must not be matched by its first digit, which turned
+        // `[0] * 3.0` into `__listrep(__list(0), 3).0` and made `1 in [0] * 3.0` print False with nothing on the bus
+        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*(\w+)(?![\w.(])/g, '__listrep(__list($1), $2)');
       }
       if (lr.slice) emit('__note("slicing a list or string (x[a:b]) is not modelled; the value printed here is not the slice");');
     }
