@@ -2402,6 +2402,16 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Decide the sentence for a decorator whose next code line is neither a def nor a class: name it as a syntax error python3 would refuse (with the line), or say the decorator line was skipped and the statement below still ran. Then pin both shapes in mpyDecoratorNotice.test.ts, which today covers a decorator above a def, above a modelled class and above a dropped class only.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "gate-allowlist-arduino-build-runs-toolchain-absent",
+      "area": "firmware",
+      "summary": "The Arduino build path has no gate coverage for its build half: src/__tests__/arduinoBuildRuns.test.ts builds a real Blink with arduino-cli and runs the hex on Avr8HexRunner, and it is on the gate allowlist because the gate machine has no arduino-cli and installs nothing. The erased-image control in the same file does run under the gate.",
+      "severity": "low",
+      "status": "open",
+      "owner": "tooling",
+      "evidence": "src/__tests__/arduinoBuildRuns.test.ts",
+      "nextStep": "Run the build-then-run proof on a machine with arduino-cli (STUDIO_TOOL_ARDUINO_CLI or PATH) and record its printed line; close when a gate machine can run it.",      "added": "2026-12-07"
     }
   ]
 }
