@@ -81,3 +81,50 @@ describe('the undefined-name notice claims only what the run saw', () => {
     expect(notes.join(' | ')).toContain('this run never assigned');
   });
 });
+
+// Rows 9 and 12: the same rule at two runtime sites. A notice may name only what the site checked. The list method fallthrough
+// used to say "with these arguments is not modelled" on every refusal, including sort() with no arguments at all, where the
+// items are what went unsorted; and the shared listFull helper asserted a length overflow at callers that never computed a
+// length (a list multiplied by a list, and a repeat count that is inf or nan). Measured on e96a11b7 before the change.
+// Red on e96a11b7: every case below fails there, because the old wording is emitted.
+describe('a notice names what the site refused, not a cause it did not check', () => {
+  it('sort() of a list of strings does not blame the arguments', () => {
+    const { out, notes } = run('x = ["b", "a"]\nx.sort()\nprint(x)'); // python3: ['a', 'b']
+    expect(out.join('\n')).toContain("['b', 'a']");
+    expect(notes.join(' | ')).toContain('sorting a list whose items are not all numbers is not modelled');
+    expect(notes.join(' | ')).not.toContain('with these arguments');
+  });
+
+  it('extend() with a value that is not a list names that value', () => {
+    const { out, notes } = run('x = [1]\nx.extend("ab")\nprint(x)'); // python3: [1, 'a', 'b']
+    expect(out.join('\n')).toContain('[1]');
+    expect(notes.join(' | ')).toContain('extend() with a value that is not a list is not modelled');
+    expect(notes.join(' | ')).not.toContain('with these arguments');
+  });
+
+  it('a list method the simulator does not model names the method, not its arguments', () => {
+    const { out, notes } = run('l = [1]\nprint(l.copy())'); // python3: [1]
+    expect(out.join('\n')).toContain('None');
+    expect(notes.join(' | ')).toContain('list.copy() is not modelled');
+    expect(notes.join(' | ')).not.toContain('with these arguments');
+  });
+
+  it('list * list is a TypeError, not a length overflow', () => {
+    const { out, notes } = run('l = [1]\nprint(l * [2])'); // python3: TypeError
+    expect(out.join('\n')).toContain('[]');
+    expect(notes.join(' | ')).toContain('multiplying a list by a list is a TypeError in MicroPython');
+    expect(notes.join(' | ')).not.toContain('longer than 10000 items');
+  });
+
+  it('an inf or nan repeat count is not a length overflow', () => {
+    const { out, notes } = run('l = [1]\nn = float("nan")\nprint(l * n)'); // python3: ValueError
+    expect(out.join('\n')).toContain('[]');
+    expect(notes.join(' | ')).toContain('cannot be a repeat count');
+    expect(notes.join(' | ')).not.toContain('longer than 10000 items');
+  });
+
+  it('the length sentence stays where a length was computed', () => {
+    const { notes } = run('l = [1]\nprint(len(l * 20000))'); // python3: 20000
+    expect(notes.join(' | ')).toContain('the list would be longer than 10000 items');
+  });
+});

@@ -7592,7 +7592,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return this.libcFail('list +', 'a list can only be added to a list (TypeError in MicroPython); 0 was used', 0);
     }
     if (op === '*') {
-      if (lL === rL) return this.listFull('repeat', mkList([]));
+      if (lL === rL) return this.libcFail('list repeat', 'multiplying a list by a list is a TypeError in MicroPython; an empty list was returned', mkList([]));
       return this.repeatList((lL ? l : r) as any[], Number(lL ? r : l));
     }
     if (op === '==' || op === '!=') {
@@ -7734,7 +7734,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** src * n, or null (after a loud notice) when the count is refused; the caller decides what a refusal leaves behind. */
   private repeatListChecked(src: any[], n0: number): any[] | null {
     const refuse = (): null => { this.listFull('repeat', undefined); return null; };
-    if (!Number.isFinite(n0)) return refuse();
+    // a count that is inf or nan is not a length: no list of that length was computed, so this cannot use listFull's sentence
+    if (!Number.isFinite(n0)) { this.libcFail('list repeat', 'a count that is inf or nan cannot be a repeat count, so MicroPython raises rather than producing a list; an empty list was returned', undefined); return null; }
     const n = Math.max(0, Math.trunc(n0));
     if (!src.length || n === 0) return mkList([]);
     if (n > MAX_PY_LIST || n * src.length > MAX_PY_LIST) return refuse();
@@ -7758,6 +7759,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     seen.pop();
     return res;
   }
+  /** Only call this where a length was actually computed: the sentence names a length, so it is false on any other refusal. */
   private listFull(what: string, fallback: any): any {
     return this.libcFail('list ' + what, `the list would be longer than ${MAX_PY_LIST} items, which the simulator does not hold (a real board runs out of memory first); nothing was changed`, fallback);
   }
@@ -7767,7 +7769,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     const eq = (a: any, b: any) => (a instanceof PyBytes || b instanceof PyBytes ? a instanceof PyBytes && b instanceof PyBytes && a.data === b.data : nb(a) === nb(b));
     switch (method) {
       case 'append': if (l.length >= MAX_PY_LIST) return this.listFull('append', undefined); l.push(args[0]); return undefined;
-      case 'extend': if (Array.isArray(args[0])) { const add = args[0].slice(); if (l.length + add.length > MAX_PY_LIST) return this.listFull('extend', undefined); for (const e of add) l.push(e); return undefined; } break;
+      case 'extend': if (Array.isArray(args[0])) { const add = args[0].slice(); if (l.length + add.length > MAX_PY_LIST) return this.listFull('extend', undefined); for (const e of add) l.push(e); return undefined; }
+        return this.libcFail('list.extend', 'extend() with a value that is not a list is not modelled; the list was not changed', undefined);
       case 'insert': { if (l.length >= MAX_PY_LIST) return this.listFull('insert', undefined); const i = Math.trunc(Number(args[0])); l.splice(i < 0 ? Math.max(0, l.length + i) : Math.min(i, l.length), 0, args[1]); return undefined; }
       case 'pop': {
         if (!l.length) return this.libcFail('list.pop', 'pop from an empty list (IndexError in MicroPython); None was returned', undefined);
@@ -7781,10 +7784,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'count': return l.filter((e) => eq(e, args[0])).length;
       case 'clear': l.length = 0; return undefined;
       case 'reverse': l.reverse(); return undefined;
-      case 'sort': if (args.length === 0 && l.every((e) => typeof e === 'number')) { l.sort((a, b) => a - b); return undefined; } break;
+      case 'sort': if (args.length === 0 && l.every((e) => typeof e === 'number')) { l.sort((a, b) => a - b); return undefined; }
+        // the arguments are not the reason in the first case: sort() took none, and it is the items the site did not sort
+        return this.libcFail('list.sort', args.length === 0 ? 'sorting a list whose items are not all numbers is not modelled; the list was not changed' : 'sort() with arguments is not modelled; the list was not changed', undefined);
       default: break;
     }
-    return this.libcFail(`list.${method}`, `list.${method}() with these arguments is not modelled; the list was not changed`, undefined);
+    return this.libcFail(`list.${method}`, `list.${method}() is not modelled; the list was not changed`, undefined);
   }
 
   private invokeBuiltin(name: string, args: any[], argNodes?: ExprNode[], scope?: Map<string, any>): any {
