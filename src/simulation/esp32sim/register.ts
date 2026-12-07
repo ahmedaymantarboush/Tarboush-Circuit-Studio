@@ -16,7 +16,10 @@ import { tupleFor } from './engineKinds';
 export const C3_PINS: number[] = [...Array.from({ length: 12 }, (_, i) => i), 18, 19, 20, 21];
 
 /** The ROM calls are optional: an older desktop has none, and a binary-mode board of that chip is then STOPPED (design section 4), never the built-in executor. */
-export interface Esp32simBridge { status(): Promise<unknown>; engine(): Promise<unknown>; romS3?(): Promise<unknown>; romClassic?(): Promise<unknown> }
+export interface Esp32simBridge { status(): Promise<unknown>; engine(): Promise<unknown>; romS3?(): Promise<unknown>; romClassic?(): Promise<unknown>;
+  /** The in-app ROM download (loopback web bridge only): read progress, and start or resume it. */
+  romFetchState?(name: RomChipName): Promise<unknown>; romFetchStart?(name: RomChipName): Promise<unknown> }
+export type RomChipName = 'rom-esp32s3' | 'rom-esp32';
 export interface ActivateDeps {
   api: Esp32simBridge | undefined;
   /** ONE instance for the whole app: the cap is global. */
@@ -72,4 +75,21 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
     createFallback: d.createFallback,
   }));
   return 'active';
+}
+
+/**
+ * After an in-app ROM download: load the ROM the bridge now serves, so a board that was stopped for a missing ROM can run
+ * without a page reload. Answers whether the ROM is now present. Nothing else is touched: the factory and the worker pool
+ * already read the ROM through getEsp32simRom at runner creation, so the next run of that board picks these bytes up.
+ */
+export async function reloadEsp32simRom(api: Esp32simBridge | undefined, chip: 'esp32s3' | 'esp32'): Promise<boolean> {
+  const call = chip === 'esp32s3' ? api?.romS3 : api?.romClassic;
+  if (!call) { setEsp32simRom(chip, null); setEsp32simRomIssue(chip, 'old-desktop'); return false; }
+  try {
+    const r = await call();
+    if (isRec(r) && r.ok === true && isRec(r.data) && r.data.rom instanceof Uint8Array && r.data.rom.length > 0) { setEsp32simRom(chip, r.data.rom); return true; }
+  } catch { /* reported as missing below */ }
+  setEsp32simRom(chip, null);
+  setEsp32simRomIssue(chip, 'missing');
+  return false;
 }
