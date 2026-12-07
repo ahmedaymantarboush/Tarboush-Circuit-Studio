@@ -41,9 +41,10 @@ describe('in with a computed left operand', () => {
   it('a chain of plain names is computed', () => IS('x = 1\nl = [1, 2]\nprint(x in l in [True])\nprint(x in l in [l])\nprint(x in l not in [True])', ['False', 'True', 'True']));
   it('an if test with a chain runs one branch', () => IS('l = [1, 2]\nx = 5\nif x in l in [True]:\n    print("A")\nelse:\n    print("B")', ['B']));
   // the chain form in a while header is a regression guard, not a halt case: it runs today and must keep running
-  it('a while header with a chain in test runs and does not stop the file', () => {
-    const chain = run("print('a')\nwhile 1 in [1] in [[1]] in [[[1]]]: break\nprint('b')");
-    expect(chain.out).toEqual(['a', 'b']); // python3 prints a and b: the chain is evaluated, the loop is entered, break leaves it
+  it('a while header with a chain in test runs its body and does not stop the file', () => {
+    // the body prints, so "the loop was entered" and "the loop was skipped whole" cannot both pass this: python3 prints a, y, b
+    const chain = run("print('a')\nwhile 1 in [1] in [[1]] in [[[1]]]:\n    print('y')\n    break\nprint('b')");
+    expect(chain.out).toEqual(['a', 'y', 'b']);
     // the same shape with a set literal still loses the rest of the file (fw-mpy-while-in-set-literal-halts), so the two are told apart here
     const control = run("print('a')\nwhile 1 in {1}: break\nprint('b')");
     expect(control.out).toEqual(['a']);
