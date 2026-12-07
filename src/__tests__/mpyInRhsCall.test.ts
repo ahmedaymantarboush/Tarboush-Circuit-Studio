@@ -62,18 +62,25 @@ describe('a call on a bytes literal on the right of in is loud', () => {
   });
 });
 
-// these two are loud and unrecorded until fw-mpy-bytes-value-still-loud named them; recorded, not fixed
-describe('two shapes that stay loud and unmatched (python b\'b\' and False)', () => {
+// the spaced shapes are loud and unrecorded until fw-mpy-bytes-value-still-loud named them; recorded, not fixed.
+// The slice as the right operand of in without the space answers now: the slice rewrite turns b"ab"[0:1] into __slice(...)
+// and the in rewrite hands that call to __in, so python3's False is what the test asserts and no in notice is raised.
+describe('a bytes slice as the right operand of in, with and without the space before the bracket', () => {
   for (const b of BOARDS) {
     it(`a space before the bracket: print(b"ab" [1:2]) prints 98 (${b})`, () => {
       const r = run('print(b"ab" [1:2])', b);
       expect(r.out).toEqual(['98']);
       expect(r.notices).toContain('slicing a list or string (x[a:b]) is not modelled');
     });
-    it(`a slice as the right operand of in: print(1 in b"ab"[0:1]) prints 1 (${b})`, () => {
-      const r = run('print(1 in b"ab"[0:1])', b);
+    it(`a space before the bracket in an in test: print(1 in b"ab" [0:1]) prints 1 (${b})`, () => {
+      const r = run('print(1 in b"ab" [0:1])', b);
       expect(r.out).toEqual(['1']);
       expect(r.notices).toContain('an in test with this operand form');
+    });
+    it(`a slice as the right operand of in, no space: print(1 in b"ab"[0:1]) is False (${b})`, () => {
+      const r = run('print(1 in b"ab"[0:1])', b);
+      expect(r.out).toEqual(['False']); // python3: b"ab"[0:1] is b'a', and 1 in b'a' is False
+      expect(r.notices).not.toContain('an in test with this operand form');
     });
   }
 });
