@@ -144,9 +144,7 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
           {info && !info.found && (
             <div data-testid="arduino-missing" style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10, fontSize: 12.5, lineHeight: 1.6 }}>
               <b>arduino-cli is not installed, so nothing can be compiled yet.</b>
-              <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-                {info.message}
-              </div>
+              {/* the steps below carry the same guidance; printing info.message here repeated all three */}
               <ol style={{ margin: '6px 0 0 18px', padding: 0, color: 'var(--text-muted)' }}>
                 {info.install?.steps.map((s) => <li key={s}>{s}</li>)}
               </ol>
