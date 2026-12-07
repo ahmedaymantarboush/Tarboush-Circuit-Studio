@@ -8622,7 +8622,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       this.skipNotices.add(msg);
       this.callbacks.onSerialNotice?.(`${SIM_SKIP_PREFIX} ${msg}\r\n`);
     }
-    return this.libcFail('Python limit', text, 0);
+    // 'Python limit' is an internal channel label, not a function the program called: passing it as the name made every note's
+    // summary read "Python limit(): the simulator did not model this fully". The summary now says only what this site knows.
+    return this.libcFail('Python limit', text, 0, line > 0 ? `line ${line}: the simulator did not model this` : 'the simulator did not model this');
   }
 
   /** A note whose value is right and whose representation differs: it is not a failure, so it carries no failure wording. */
@@ -8633,7 +8635,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${name}: the value is right, the way it is shown differs`, detail });
   }
 
-  private libcFail(name: string, reason: string, fallback: any): any {
+  private libcFail(name: string, reason: string, fallback: any, summary?: string): any {
     if (name !== 'except') this.fbCount++;
     const key = `${name}:${reason}`;
     if (!this.unsupportedSeen.has(key)) {
@@ -8641,7 +8643,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       this.callbacks.onProtocolEvent({
         bus: 'Sim',
         boardId: this.board.id,
-        summary: `${name}(): the simulator did not model this fully`,
+        summary: summary ?? `${name}(): the simulator did not model this fully`,
         detail: `${reason}. The simulator did not model this fully, so the result may differ from python3.`,
       });
     }

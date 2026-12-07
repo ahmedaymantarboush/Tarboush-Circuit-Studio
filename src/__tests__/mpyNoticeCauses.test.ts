@@ -156,3 +156,31 @@ describe('a notice names what the site refused, not a cause it did not check', (
     expect(notes.join(' | ')).toContain('the list would be longer than 10000 items');
   });
 });
+
+// The __note channel: skipNotice() passed its internal channel label to libcFail as the name, so every transpiler note was
+// summarised "Python limit(): the simulator did not model this fully" - a function the program never called, on the line a
+// person reads first. Measured on e1baa5f1: print(g) with a def above it produced exactly that one event and nothing else.
+// The summary now says only what the site knows, the line the note stands for; the note's own text stays in the detail.
+describe('a note summary names no function the program never called', () => {
+  it('a note is summarised by its line, not by a channel label', () => {
+    const { summaries } = run('l = [1, 2]\nprint([v for v in l])'); // python3: [1, 2]
+    expect(summaries.join(' | ')).toContain('line 2: the simulator did not model this');
+    expect(summaries.join(' | ')).not.toContain('Python limit');
+  });
+
+  // a pin that must pass on both sides: the detail was not the defect, and this keeps it from being trimmed away later
+  it('the note itself is still in the detail, with the modelling sentence', () => {
+    const { notes } = run('l = [1, 2]\nprint([v for v in l])');
+    expect(notes.join(' | ')).toContain('a comprehension or generator expression');
+    expect(notes.join(' | ')).toContain('did not model this fully');
+  });
+
+  // Condition on the change: the summary must not alter how many events fire or which are suppressed. This program raises
+  // four note sites (two of them the same note, which dedupes) and two undefined-name notices; the count is 5 on the tree
+  // before the summary change and 5 after it, measured on both, so the test pins the count rather than the wording.
+  it('the summary change fires and suppresses exactly the same events', () => {
+    const { summaries } = run('l = [1, 2]\nprint([v for v in l])\nd = {"a": 1}\nprint(d)\nt = (1, 2)\nprint(t)\nprint([v for v in l])');
+    expect(summaries.length).toBe(5);
+    expect(summaries.filter((x) => /the simulator did not model this/.test(x)).length).toBe(3);
+  });
+});
