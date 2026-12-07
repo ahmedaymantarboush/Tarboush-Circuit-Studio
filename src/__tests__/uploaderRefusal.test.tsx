@@ -134,6 +134,45 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     expect(line).toMatch(/Intel HEX|not a \.bin/);
   });
 
+  it('never gives a merged-image board the app-image instruction', () => {
+    // The most expensive mistake in this file: a merged board told to upload an app image. If the merged guard in
+    // validateEsp32Image is ever removed, this board receives file-ihex and the Arabic dialog tells it the wrong thing.
+    const def = getBoardDefinition('esp32-devkit-v1', [], undefined);
+    const hexText = encodeIntelHex([{ address: 0x1000, data: [1, 2, 3, 4] }]);
+    const parsed = autoParseFirmwareBytes(new TextEncoder().encode(hexText), 'blink.hex');
+    const check = validateEsp32Image(parsed.info, def);
+    expect(check.ok).toBe(false);
+    if (check.ok) return;
+    expect('code' in check).toBe(false);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    act(() => createRoot(host).render(<HexUploadModal board={{ id: 'b', firmwareBinary: parsed.info } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} lang="AR" />));
+    const text = host.querySelector('[data-testid="image-refusal"]')?.textContent ?? '';
+    expect(text).toContain('Upload a merged flash image');
+    expect(text).not.toContain('Upload the ESP-IDF app image');
+  });
+
+  it('pins the English and the isolates of the .hex refusal, and tells file-ihex from file-other', () => {
+    const def = getBoardDefinition('esp32-c3', [], undefined);
+    const hexText = encodeIntelHex([{ address: 0x42000020, data: [1, 2, 3, 4] }]);
+    const parsed = autoParseFirmwareBytes(new TextEncoder().encode(hexText), 'blink.hex');
+    const render = (lang: string) => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      act(() => createRoot(host).render(<HexUploadModal board={{ id: 'b', firmwareBinary: parsed.info } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} lang={lang} />));
+      return host.querySelector('[data-testid="image-refusal"]')?.textContent ?? '';
+    };
+    // English is the validator's own sentence, character for character
+    expect(render('EN')).toContain('an Intel HEX file (.hex) is for AVR-style and ARM boards, not ESP32 flash images. Upload the ESP-IDF app image (.bin) built for this chip.');
+    const ar = render('AR');
+    // the .hex sentence is the only one that names Intel HEX, so this is what tells file-ihex from file-other
+    expect(ar).toContain('Intel HEX');
+    // and the Latin names sit inside isolates, as the chip-id clause does
+    expect(ar).toContain('\u2066.hex\u2069');
+    expect(ar).toContain('\u2066ESP-IDF\u2069');
+  });
+
   it('does not accuse the sample the dialog opened with, which the user did not load', () => {
     // the C3 keeps its sample; opening the dialog must not put a refusal in front of the user for it
     const { host, flash } = render('esp32-c3');
