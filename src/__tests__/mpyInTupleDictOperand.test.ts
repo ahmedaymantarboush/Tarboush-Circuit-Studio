@@ -130,10 +130,9 @@ describe('a tuple key in a dict or set is not answered silently', () => {
     expect(notes.join(' | ')).toMatch(IN_NOTE);
   });
 
-  it('a set holding a tuple', () => {
-    const { out, notes } = run('print(1 in {(1, 2)})');
-    expect(out).toEqual([]); // python3: False
-    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  it('a tuple key in a while header loses neither the loop nor the file', () => {
+    const { out } = run("print('a')\nwhile 1 in {(1, 2): 3}:\n    print('body')\nprint('b')");
+    expect(out).toEqual(['a', 'b']); // python3: a, b - the condition is False, so the body never runs
   });
 
   it('a while header with a tuple key skips the loop and says so', () => {
@@ -171,5 +170,36 @@ describe('the forms this rewrite can take are still taken', () => {
     // divergence is the documented one, not a new one.
     const { out } = run("print(1 in {1: print('v')})");
     expect(out).toEqual(['True']);
+  });
+});
+
+describe('a parenthesised group is a tuple only when it holds a comma', () => {
+  // python3's answers for the exact programs. These five rows were skipped loudly after the tuple-key guard went in, because
+  // the guard treated any parenthesis as a tuple; the group is a tuple only when it holds a comma outside a bracket pair or
+  // parenthesis, so `(1)` is the scalar 1, `(f())` is the call's value, and a call key is evaluated as an argument.
+  it('a parenthesised key with no comma is the value itself', () => {
+    expect(run('print(1 in {(1): 3})').out).toEqual(['True']);
+  });
+
+  it('a call as a key is evaluated', () => {
+    expect(run('def f():\n    return 1\nprint(1 in {f(): 1})').out).toEqual(['True']);
+  });
+
+  it('a call with two arguments in a value does not split the item', () => {
+    // python3: True - and it also calls f(2, 3). The key is what is compared, so the call is not made here.
+    expect(run('def f(a, b):\n    return a + b\nprint(1 in {1: f(2, 3)})').out).toEqual(['True']);
+  });
+
+  it('a tuple in a value does not split the item', () => {
+    expect(run('print(1 in {1: (2, 3)})').out).toEqual(['True']);
+  });
+
+  it('a tuple element in a set cannot match a scalar, and does not stop the answer', () => {
+    expect(run('print(2 in {2, (3, 4)})').out).toEqual(['True']); // python3: True
+    expect(run('print(4 in {2, (3, 4)})').out).toEqual(['False']); // python3: False
+  });
+
+  it('a set holding only a tuple holds no scalar', () => {
+    expect(run('print(1 in {(1, 2)})').out).toEqual(['False']); // python3: False
   });
 });
