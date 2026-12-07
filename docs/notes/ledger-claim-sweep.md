@@ -250,3 +250,64 @@ The commit runs only after B passes the landed tree, with
 `node scripts/check-ledgers.mjs` green, entries written with
 `json.dump(indent=2, ensure_ascii=False)` and a trailing newline, no duplicate
 ids or urls, and the counts arithmetic quoted in the commit message.
+
+## 7. False-notice audit (the slice's table)
+
+Rule: a notice may report what the simulator did, and may say the result may
+differ from python3, but it may only name a cause the emitting site has
+actually checked.
+
+### There are two notice channels, not one
+
+The inventory that started this slice covered `__note(` only. That is the
+transpiler channel: 37 call sites, 35 unique literals, 4 of them the helper's
+own definition, so 31 real notices, emitted into the generated C. The second
+channel is `libcFail(` in the runtime: 188 call sites and 170 unique messages,
+every one of which has "The code is not wrong for real hardware." appended by
+the wrapper at line 8632 (plus a second copy at 8938). So the audit surface is
+201 distinct messages, not 31, and any claim about "the notices" that counts
+only `__note` is wrong by a factor of six.
+
+Two walls for anyone re-running the extraction: the `__note(` literals span
+lines, so a line grep sees fragments; and the call is `__note(`, not `note(`,
+so a `\bnote\(` pattern matches zero sites because `_` is a word character. A
+coverage check written that way reports zero and looks clean.
+
+### The table, ordered by how often the notice fires in ordinary code
+
+Verdicts: accurate, false, unverifiable from the site. "Fires in" says what
+ordinary construct reaches it, which is what sets the order.
+
+| # | notice (abbreviated) | site | cause checked? | verdict | fires in |
+|---|---|---|---|---|---|
+| 1 | "The code is not wrong for real hardware." (appended to every `libcFail`) | 8632 wrapper | no - the wrapper cannot know whether the program is valid MicroPython | false whenever the program is valid and the simulator failed (instances 4, 5, 12, 13, and `print(range())`) | every runtime notice, so the most-fired string in the product |
+| 2 | "The program read X, which nothing assigned, so MicroPython raises NameError at that read" | 6345 | no - it does not check whether a def, a class statement or a lift assigned the name | false (`print(g)` with a def above it; `print(E)` after a class statement) | every name the lift or a dropped class leaves behind, so common in class and nested-def code |
+| 3 | "a comprehension or generator expression ([x for x in ...]) is not modelled; its result is wrong" | 3450 | yes - `for` outside strings, not in a `for` statement; a comment holding "for" does not fire (measured) | accurate | every comprehension |
+| 4 | "printing a function object is not modelled; it prints 0" | 3691 | yes - the name must be in `fnOnly` | accurate | every `print(f)` of a def or lambda |
+| 5 | "a dict or set literal ({...}) is not modelled; the whole line was skipped / the statement was skipped" | 3418 | yes - it computes which of the two from the code | accurate | every dict or set literal |
+| 6 | "a tuple (a, b = ...) is not modelled; its values are wrong" | 3444 | yes - by pattern on the line | accurate | tuple assignments, returns and parenthesised tuples |
+| 7 | "an in test with this operand form ... is not modelled; its value is wrong" | 3360/3361 | yes - the operand form | accurate | every unmodelled `in` operand |
+| 8 | "The call returned 0 and did nothing. The code is not wrong for real hardware..." | 8938 | no - it reports a call that never happened | false on `print(range())`, where the arguments were wrong and nothing was called | any call the runtime cannot resolve |
+| 9 | "list.bit_length() with these arguments is not modelled; the list was not changed" | runtime repetition path | no - it assumes the receiver is a list | false: `bit_length()` is an int method and the list was not what failed | repetition with an attribute count |
+| 10 | "reading the attribute real of a list is not modelled" | 7162 | checks the kind, and gets it wrong | false: the object is an int | any attribute read on a value the model mis-kinds |
+| 11 | "only lists and strings are supported; 0 was returned" | 8053 | yes - it checks the argument kind | accurate about what it saw, but it is the second notice on a program whose first cause was upstream | `len()` of a non-list |
+| 12 | "the list would be longer than 10000 items, which the simulator does not hold" | 6997 | no - the length is not what made the value wrong | false on a list that would hold one item | repetition with a computed count |
+| 13 | "the simulator could not compute a value this statement uses, and that value may be what failed here" | 5859 | no - `fbGlobal` is set by any note anywhere in the run | false on a bare `1 // 0` after an unrelated note (`fw-mpy-fbglobal-note-scope`) | every error after any earlier note, so the whole run |
+| 14 | "a decorator is not modelled; the decorated function runs undecorated" | 3177 | checks only that the line starts with `@` | false when the class around it is dropped in the same run | every decorator |
+| 15 | "exceptions must derive from BaseException" | 6083 | checks the raised value's kind, not why it is that kind | false on a class that does derive, when the class statement was dropped | every raise of a class the transpiler dropped |
+
+Rows 1, 2, 8, 9, 10, 12, 13, 14 and 15 are the ones where the cause is not
+checked. Rows 3, 4, 5, 6, 7 and 11 are accurate. Nothing in the table is
+"unverifiable from the site" yet; that verdict is kept for the wider sweep of
+the remaining 186 `libcFail` messages, where most sites record no more than the
+message itself.
+
+### What the ordering says
+
+The three highest-frequency notices in the table (1, 2 and 13) are all
+program-wide or run-wide claims, and all three are false in ordinary programs:
+the blanket hardware sentence on every runtime notice, the unassigned-name
+notice on names a def or class assigned, and the fbGlobal sentence on any error
+after any earlier note. That is the priority order for the fix, and it is the
+same order as the confirmed-broken list in section 2 - the two lists agree
+because the blast radius of a false cause is how often it fires.
