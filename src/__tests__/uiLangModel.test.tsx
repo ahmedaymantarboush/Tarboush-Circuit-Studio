@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import App from '../App';
 import { isAr, htmlLangOf, parseUiLang } from '../services/uiLang';
+import { languageMenuItems, chooseLanguage } from './helpers/langControl';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { document.body.innerHTML = ''; localStorage.clear(); document.documentElement.removeAttribute('lang'); });
@@ -40,17 +41,18 @@ describe('three UI languages: Egyptian (AR), Modern Standard (MSA), English (EN)
     expect(document.documentElement.lang).toBe('en');
     expect(document.querySelector('.platform-shell')?.getAttribute('dir')).toBe('ltr');
   });
-  it('the picker offers all three and choosing MSA saves it', async () => {
+  it('the control offers all three and choosing MSA saves it', async () => {
     Object.defineProperty(window, 'innerWidth', { value: 1500, configurable: true });
     seed(); await mount();
-    const sel = Array.from(document.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'MSA')) as HTMLSelectElement;
-    expect(sel).toBeTruthy();
-    const vals = Array.from(sel.options).map((o) => o.value);
-    expect(vals).toEqual(expect.arrayContaining(['EN', 'AR', 'MSA']));
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
-    await act(async () => { setter.call(sel, 'MSA'); sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    // What a person sees when they open the caret: every language by its own name, with the two Arabic variants apart.
+    const offered = await languageMenuItems();
+    expect(offered.some((t) => t.includes('English'))).toBe(true);
+    expect(offered.some((t) => t.includes('مصري'))).toBe(true);
+    expect(offered.some((t) => t.includes('فصحى'))).toBe(true);
+    await chooseLanguage('فصحى');
     expect(localStorage.getItem('tarboush_ui_lang_v1')).toBe('MSA');
     expect(document.documentElement.lang).toBe('ar');
+    expect(document.querySelector('.platform-shell')?.getAttribute('dir')).toBe('rtl');
   });
 });
 

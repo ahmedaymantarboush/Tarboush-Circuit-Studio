@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import App from '../App';
 import { TOUR_AR } from '../services/tourStrings';
+import { pressLanguageToggle } from './helpers/langControl';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const KEY = 'tarboush_ui_lang_v1';
@@ -18,9 +19,9 @@ const mountApp = async () => {
 describe('UI language persists', () => {
   it('choosing Arabic is stored', async () => {
     await mountApp();
-    const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'AR')) as HTMLSelectElement;
-    await act(async () => { sel.value = 'AR'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    await pressLanguageToggle();
     expect(localStorage.getItem(KEY)).toBe('AR');
+    expect(document.querySelector('.platform-shell')?.getAttribute('dir')).toBe('rtl');
   });
   it('a stored Arabic choice is used on the next load', async () => {
     localStorage.setItem(KEY, 'AR'); localStorage.setItem('tcs-guided-tour-seen-v1', '1');

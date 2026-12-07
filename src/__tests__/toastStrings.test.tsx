@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { TEN, TAR, makeTT, describeError } from '../services/toastStrings';
+import { pressLanguageToggle } from './helpers/langControl';
 import App from '../App';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -59,6 +60,8 @@ describe('real App toasts', () => {
   };
   const mountApp = async () => {
     localStorage.setItem('tcs-guided-tour-seen-v1', '1');
+    // Start from English: the control is a press now, so it switches away from whatever an earlier test left stored.
+    localStorage.removeItem('tarboush_ui_lang_v1');
     const host = document.createElement('div'); document.body.appendChild(host);
     await act(async () => { createRoot(host).render(<App />); });
   };
@@ -70,8 +73,7 @@ describe('real App toasts', () => {
   it('in Arabic the same toast is Arabic', async () => {
     Object.defineProperty(window, 'innerWidth', { value: 1500, configurable: true });
     await mountApp();
-    const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'AR')) as HTMLSelectElement;
-    await act(async () => { sel.value = 'AR'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    await pressLanguageToggle();
     await importFile('{ not json');
     expect(document.querySelector('.banner-toast')?.textContent).toContain(TAR.invalidTcs);
   });
@@ -82,10 +84,10 @@ describe('real App: raw storage errors never reach the toast in Arabic', () => {
   it('autosave failure in AR shows the table sentence, not the English service text', async () => {
     Object.defineProperty(window, 'innerWidth', { value: 1500, configurable: true });
     localStorage.setItem('tcs-guided-tour-seen-v1', '1');
+    localStorage.removeItem('tarboush_ui_lang_v1');
     const host = document.createElement('div'); document.body.appendChild(host);
     await act(async () => { createRoot(host).render(<App />); });
-    const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'AR')) as HTMLSelectElement;
-    await act(async () => { sel.value = 'AR'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+    await pressLanguageToggle();
     const orig = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k: string, v: string) { if (k.startsWith('tarboush_')) throw new DOMException('full', 'QuotaExceededError'); return orig.call(this, k, v); };
     try {
