@@ -2486,6 +2486,7 @@ export function App() {
             (project.boards.find((b) => b.id === hexModalBoardId) ?? activeBoard!).revision
           )}
           onFlashFirmware={handleFlashFirmware}
+          lang={uiLang}
           onClose={() => setHexModalBoardId(null)}
         />
       )}

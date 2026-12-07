@@ -11,6 +11,7 @@ import {
 } from '../simulation/firmwareParsers';
 import { isEsp32Family, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import type { SampleHexEntry } from '../simulation/firmwareParsers';
+import { makeHexUpload } from '../services/hexUploadStrings';
 
 /** A sample's bytes, whichever container it ships in: .hex text, or a .bin image. */
 const sampleInfo = (s: SampleHexEntry): ParsedHexResult =>
@@ -35,6 +36,8 @@ interface Props {
   boardDef: BoardDefinition;
   onFlashFirmware: (boardId: string, info: FirmwareBinaryInfo) => void;
   onClose: () => void;
+  /** The UI language, for the dialog's own words. English when not given. */
+  lang?: string;
 }
 
 export const HexUploadModal: React.FC<Props> = ({
@@ -42,7 +45,9 @@ export const HexUploadModal: React.FC<Props> = ({
   boardDef,
   onFlashFirmware,
   onClose,
+  lang,
 }) => {
+  const hx = makeHexUpload(lang);
   const samples = useMemo(() => getBuiltInSampleHexFiles(), []);
   /**
    * A sample is offered only when the board's own validator accepts it, so a sample can never be listed and then
@@ -116,10 +121,10 @@ export const HexUploadModal: React.FC<Props> = ({
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
             <FileCode2 size={17} color="#c084fc" />
-            Direct .HEX / .BIN / .UF2 / .ELF Firmware Uploader — {boardDef.shortName}
+            {hx('title')} — <span dir="ltr">{boardDef.shortName}</span>
           </div>
           <button className="btn btn-sm" onClick={onClose}>
-            <X size={14} /> Close
+            <X size={14} /> {hx('close')}
           </button>
         </div>
 
@@ -137,9 +142,9 @@ export const HexUploadModal: React.FC<Props> = ({
               }}
             >
               <Upload size={22} color="#FF9852" style={{ marginBottom: 4 }} />
-              <div style={{ fontWeight: 600 }}>Click to select .HEX, .BIN, .UF2, or .ELF file</div>
+              <div style={{ fontWeight: 600 }}>{hx('dropTitle')}</div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                Supports ATmega/ATtiny (avr8js), RP2040/STM32 (ARM Thumb), and ESP32/C3/S3
+                {hx('dropHint')}
               </div>
               <input
                 type="file"
@@ -162,20 +167,20 @@ export const HexUploadModal: React.FC<Props> = ({
                   padding: '7px 9px',
                 }}
               >
-                <b>This image will not run on {boardDef.shortName}:</b> {loadRefused}
+                <b>{hx('refusalTitle', boardDef.shortName)}</b> {loadRefused}
               </div>
             )}
 
             <div>
               <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
-                1-Click Built-in Verified .HEX Sample Binaries
+                {hx('samplesTitle')}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 165, overflowY: 'auto' }}>
                 {offered.length === 0 && (
                   <div data-testid="no-sample-for-board" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                     {isEsp32Family(boardDef)
-                      ? `There is no built-in sample for ${boardDef.shortName}. Build a real image with Build (ESP-IDF), or load one above.`
-                      : `No built-in sample runs on ${boardDef.shortName}. Load a file above, or paste an image below.`}
+                      ? hx('noSampleEsp32', boardDef.shortName)
+                      : hx('noSampleOther', boardDef.shortName)}
                   </div>
                 )}
                 {offered.map((s) => (
@@ -197,7 +202,7 @@ export const HexUploadModal: React.FC<Props> = ({
                 ))}
                 {refused.map(({ s, why }) => (
                   <div key={s.id} data-testid="sample-refusal" style={{ fontSize: 11.5, color: 'var(--text-muted)', borderLeft: '2px solid var(--warning-fg, var(--border-bright))', paddingLeft: 8 }}>
-                    <b>{s.name}</b> is not offered for {boardDef.shortName}: {why}
+                    {hx('sampleRefused', s.name, boardDef.shortName, why ?? '')}
                   </div>
                 ))}
               </div>
@@ -206,7 +211,7 @@ export const HexUploadModal: React.FC<Props> = ({
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                 <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-                  Intel HEX Editor / Paste
+                  {hx('pasteTitle')}
                 </span>
                 {parsed?.info.rawText && (
                   <button
@@ -221,7 +226,7 @@ export const HexUploadModal: React.FC<Props> = ({
                       URL.revokeObjectURL(url);
                     }}
                   >
-                    <Download size={11} /> Save .HEX
+                    <Download size={11} /> {hx('saveHex')}
                   </button>
                 )}
               </div>
@@ -249,15 +254,15 @@ export const HexUploadModal: React.FC<Props> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                   {parsed.valid && loadRefused ? (
                     <>
-                      <AlertTriangle size={15} color="#f59e0b" /> Image Parsed ({parsed.info.format.toUpperCase()}), not valid for this board
+                      <AlertTriangle size={15} color="#f59e0b" /> {hx('parsedNotValid', parsed.info.format.toUpperCase())}
                     </>
                   ) : parsed.valid ? (
                     <>
-                      <CheckCircle2 size={15} color="#22c55e" /> Valid Firmware Image ({parsed.info.format.toUpperCase()})
+                      <CheckCircle2 size={15} color="#22c55e" /> {hx('validImage', parsed.info.format.toUpperCase())}
                     </>
                   ) : (
                     <>
-                      <AlertTriangle size={15} color="#ef4444" /> Validation Errors ({parsed.errors.length})
+                      <AlertTriangle size={15} color="#ef4444" /> {hx('validationErrors', parsed.errors.length)}
                     </>
                   )}
                 </div>
@@ -265,17 +270,17 @@ export const HexUploadModal: React.FC<Props> = ({
                   <div style={{ fontSize: 11, color: '#fca5a5', marginTop: 4 }}>{parsed.errors[0]}</div>
                 )}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 8, fontSize: 11.5 }}>
-                  <div>Size: <b>{parsed.info.totalBytes} bytes</b></div>
-                  <div>Base: <b className="mono">0x{parsed.info.baseAddress.toString(16).padStart(8, '0')}</b></div>
-                  <div>Entry: <b className="mono">0x{parsed.info.entryPoint.toString(16).padStart(8, '0')}</b></div>
-                  <div>Target: <b>{parsed.info.archHint}</b></div>
+                  <div>{hx('sizeLabel')} <b>{hx('sizeValue', parsed.info.totalBytes)}</b></div>
+                  <div>{hx('baseLabel')} <b className="mono" dir="ltr">0x{parsed.info.baseAddress.toString(16).padStart(8, '0')}</b></div>
+                  <div>{hx('entryLabel')} <b className="mono" dir="ltr">0x{parsed.info.entryPoint.toString(16).padStart(8, '0')}</b></div>
+                  <div>{hx('targetLabel')} <b dir="ltr">{parsed.info.archHint}</b></div>
                 </div>
               </div>
             )}
 
             <div>
               <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>
-                Flash Memory Hex Dump
+                {hx('dumpTitle')}
               </div>
               <pre
                 className="mono"
@@ -291,13 +296,13 @@ export const HexUploadModal: React.FC<Props> = ({
                   color: '#93c5fd',
                 }}
               >
-                {hexDumpPreview || 'No binary bytes loaded.'}
+                {hexDumpPreview || hx('noBytes')}
               </pre>
             </div>
 
             <div>
               <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>
-                Decoded Instruction Disassembly ({boardDef.familyLabel})
+                {hx('disasmTitle', boardDef.familyLabel)}
               </div>
               <div
                 className="mono"
@@ -327,7 +332,7 @@ export const HexUploadModal: React.FC<Props> = ({
               // greying every disabled button in the app is a sweep that needs its own row.
               className={loadRefused ? 'btn btn-warning' : 'btn btn-success'}
               disabled={!parsed || !parsed.valid || loadRefused !== null}
-              title={loadRefused ? 'the board will refuse this image, so flashing it would put the board on a runner that does not use it' : undefined}
+              title={loadRefused ? hx('cannotFlashTitle') : undefined}
               style={{ justifyContent: 'center', padding: '9px 14px', fontSize: 13 }}
               onClick={() => {
                 if (parsed?.valid && !loadRefused) {
@@ -336,7 +341,7 @@ export const HexUploadModal: React.FC<Props> = ({
                 }
               }}
             >
-              <Cpu size={15} /> {loadRefused ? `Cannot flash: ${boardDef.shortName} will refuse this image` : `Flash Firmware to ${boardDef.shortName} & Switch to HEX Mode`}
+              <Cpu size={15} /> {loadRefused ? hx('cannotFlash', boardDef.shortName) : hx('flashBtn', boardDef.shortName)}
             </button>
           </div>
         </div>
