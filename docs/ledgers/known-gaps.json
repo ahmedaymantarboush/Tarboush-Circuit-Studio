@@ -2457,6 +2457,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Model repetition for a tuple the way a list already is: a whole-number count repeats the values, and a float count is refused like the list's rather than silently returning the values once (see fw-mpy-float-repeat-count-truncated-silently). The tuple-not-modelled notice stops firing for this shape. Pin three: (1, 2) * 2 gives four values, (1, 2) * 0 gives an empty tuple, and (1, 2) * 2.5 refuses instead of returning the values once. Check whether the same path is what keeps tuples out of other sequence operations before widening the fix.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-forward-call-argument-not-evaluated",
+      "area": "firmware",
+      "summary": "A top-level call to a name that is only ever a def, on a line above that def, is refused at that line with raise NameError(\"name '<name>' is not defined\"), as python3 refuses it, because every module-level def is hoisted to a C function and the call would otherwise run it and print a value python3 never produces. The refusal keeps python3's evaluation order: the whole arguments that come before the refused call, in every bracketed list that encloses it, are evaluated in order as statements and the raise follows them, so `print(f(), g())` prints what f prints and then raises. A preceding expression that is not a whole argument is still not evaluated: in `print(f() + g())` python3 runs f() and the simulator does not, and a preceding lambda or a segment carrying `;` is left out rather than risk an evaluation python3 never does. The refusal is limited to top-level statements; a call inside a def body resolves at call time and keeps working.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyForwardCall.test.ts",
+      "nextStep": "Refuse at the call's own position inside the expression, so an operand before it (`print(f() + g())`) is evaluated too, and pin it by adding that case to mpyForwardCall.test.ts.",
+      "added": "2026-12-07"
     }
   ]
 }

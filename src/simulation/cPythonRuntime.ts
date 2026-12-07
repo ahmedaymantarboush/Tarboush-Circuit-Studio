@@ -3062,6 +3062,120 @@ function transpileMicroPythonToCLike(src: string): string {
       const im = /^\s*(?:import|from)\s/.exec(b); if (im) for (const w of idents(b)) otherBind.add(w);
     }
     for (const [n, c] of fnBind) if (c >= 1 && !otherBind.has(n)) fnOnly.add(n);
+  // A top-level call to a name that is only ever a def, on a line above that def, is a NameError in python3: the def has not
+  // run yet. Every module-level def is hoisted to a C function, so the call would otherwise run it and print a value python3
+  // never produces, with nothing on the bus. Refuse at that line instead, naming only what this check saw: the def's line is
+  // after the call's line, and the name is only ever a def. Top-level statements only - a call inside a def body resolves at
+  // call time, so source order there is not evidence. The refusal keeps python3's evaluation order: the whole arguments that
+  // come before the refused call, in every bracketed list that encloses it, are evaluated in order as statements, and the
+  // raise follows them, so `print(f(), g())` prints what f prints and then raises. A preceding expression that is not a whole
+  // argument (the left operand of `print(f() + g())`) is still not evaluated; that remainder is recorded as
+  // fw-mpy-forward-call-argument-not-evaluated in docs/ledgers/known-gaps.json.
+  {
+    // what python3 evaluates on its own for one comma-separated segment of a bracketed list, or null when the segment is not
+    // plainly that: a lambda is built without running its body, a segment carrying `;` is more than one statement, and an
+    // empty segment evaluates nothing, so each is left out rather than risk an evaluation python3 never does. A starred or
+    // keyword argument evaluates its expression; a keyword argument and a dict entry evaluate the part after the separator.
+    const segmentExpr = (seg: string): string | null => {
+      let t = seg.trim().replace(/^\*{1,2}\s*/, '');
+      if (t === '' || t.includes(';') || /\blambda\b/.test(t)) return null;
+      let depth = 0, cut = -1;
+      for (let i = 0; i < t.length && cut < 0; i++) {
+        const c = t[i];
+        if ('([{'.includes(c)) depth++;
+        else if (')]}'.includes(c)) depth--;
+        else if (depth === 0 && (c === ':' || (c === '=' && t[i + 1] !== '=' && !'=!<>:'.includes(t[i - 1] ?? ' ')))) cut = i;
+      }
+      if (cut >= 0) t = t.slice(cut + 1).trim();
+      return t === '' ? null : t;
+    };
+    // the expressions python3 evaluates, in order, before the call whose name starts at callStart: the whole arguments that
+    // precede it in each enclosing bracketed list, outermost list first. Positions come from the blanked text, the text from
+    // the line itself (a blanked string literal would be all spaces).
+    const precedingExprs = (b: string, orig: string, callStart: number): string[] => {
+      const stack: number[] = [];
+      for (let i = 0; i < callStart; i++) {
+        const c = b[i];
+        if ('([{'.includes(c)) stack.push(i);
+        else if (')]}'.includes(c)) stack.pop();
+      }
+      const levels: string[][] = [];
+      let inner = callStart;
+      for (let s = stack.length - 1; s >= 0; s--) {
+        const open = stack[s];
+        let depth = 0, close = -1;
+        for (let i = open; i < b.length; i++) {
+          const c = b[i];
+          if ('([{'.includes(c)) depth++;
+          else if (')]}'.includes(c)) { depth--; if (depth === 0) { close = i; break; } }
+        }
+        if (close < 0) break;
+        const segs: Array<[number, number]> = [];
+        let from = open + 1;
+        depth = 0;
+        for (let i = open + 1; i < close; i++) {
+          const c = b[i];
+          if ('([{'.includes(c)) depth++;
+          else if (')]}'.includes(c)) depth--;
+          else if (c === ',' && depth === 0) { segs.push([from, i]); from = i + 1; }
+        }
+        segs.push([from, close]);
+        const hit = segs.findIndex(([a, e]) => inner >= a && inner < e);
+        if (hit < 0) break;
+        const level: string[] = [];
+        for (let k = 0; k < hit; k++) {
+          const ex = segmentExpr(orig.slice(segs[k][0], segs[k][1]));
+          if (ex !== null) level.push(ex);
+        }
+        levels.push(level);
+        inner = segs[hit][0];
+      }
+      return levels.reverse().flat();
+    };
+    const isBlockHeader = (s: string): boolean => /^\s*(if|elif|else|for|while|with|try|except|finally|def|class)\b/.test(s);
+    // one statement can become several lines, so the line set is rebuilt until nothing changes: an evaluated argument can
+    // itself be a forward call, and python3 raises at that one first
+    for (let pass = 0; pass < 8; pass++) {
+      const defLineOf = new Map<string, number>();
+      const defRanges: Array<[number, number]> = [];
+      for (let i = 0; i < lines.length; i++) {
+        const dm = /^(\s*)def\s+([A-Za-z_]\w*)\s*\(/.exec(lines[i]);
+        if (!dm) continue;
+        const ind = dm[1].length;
+        if (!defLineOf.has(dm[2])) defLineOf.set(dm[2], i);
+        let e = i + 1;
+        while (e < lines.length && (lines[e].trim() === '' || lines[e].search(/\S/) > ind)) e++;
+        defRanges.push([i, e]);
+      }
+      const insideDef = (i: number): boolean => defRanges.some(([a, b]) => i >= a && i < b);
+      const next: string[] = [];
+      let changed = false;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!insideDef(i)) {
+          const b = pyBlankText(line);
+          let hit: { name: string; at: number } | null = null;
+          for (const m of b.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\(/g)) {
+            if (!fnOnly.has(m[1])) continue;
+            const dl = defLineOf.get(m[1]);
+            if (dl === undefined || dl < i) continue;
+            hit = { name: m[1], at: m.index ?? 0 };
+            break;
+          }
+          if (hit) {
+            const indent = /^\s*/.exec(line)?.[0] ?? '';
+            if (!isBlockHeader(line)) for (const ex of precedingExprs(b, line, hit.at)) next.push(indent + ex);
+            next.push(`${indent}raise NameError("name '${hit.name}' is not defined")`);
+            changed = true;
+            continue;
+          }
+        }
+        next.push(line);
+      }
+      if (!changed) break;
+      lines.splice(0, lines.length, ...next);
+    }
+  }
   }
   const lams: string[] = []; // hoisted lambdas (kept apart so one never lands inside an open def)
   const allDefLocals = new Set<string>(); // every name assigned inside any def
