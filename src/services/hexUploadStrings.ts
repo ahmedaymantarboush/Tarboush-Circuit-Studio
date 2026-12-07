@@ -24,7 +24,7 @@ export const HEX_EN = {
   cannotFlashTitle: 'the board will refuse this image, so flashing it would put the board on a runner that does not use it',
   // Refusal reasons, worded from the validator's code and params. The English entry is the validator's own sentence, so an
   // English dialog reads exactly as it did before the reason became wordable; ids stay digits in every language.
-  reasonChipId: 'the image is built for chip id {got}, this board needs {want}',
+  reasonChipId: 'the image is built for {gotName}, this board needs {wantName}',
   // The wrong-file-type sentences for a board that takes an app image. English is the validator's own wording, unchanged.
   'file-ihex': 'an Intel HEX file (.hex) is for AVR-style and ARM boards, not ESP32 flash images. Upload the ESP-IDF app image (.bin) built for this chip.',
   'file-elf': 'an .elf file is the linker output with debug data, not a flash image. Upload the ESP-IDF app image (.bin) built for this chip.',
@@ -53,7 +53,7 @@ export const HEX_AR: Record<HexKey, string> = {
   flashBtn: 'حمّل الفيرموير على \u2066{0}\u2069 وحوّل لوضع HEX',
   cannotFlash: 'مش هينفع يتحمّل: \u2066{0}\u2069 هيرفض الصورة دي',
   cannotFlashTitle: 'البورد هيرفض الصورة دي، فتحميلها هيحط البورد على مشغّل مش بيستخدمها',
-  reasonChipId: 'مبنية لشريحة رقم \u2066{got}\u2069، والبورد ده محتاج \u2066{want}\u2069',
+  reasonChipId: 'مبنية لـ \u2066{gotName}\u2069، والبورد ده محتاج \u2066{wantName}\u2069',
   'file-ihex': 'ملف \u2066Intel HEX\u2069 (\u2066.hex\u2069) ده للبوردات اللي زي \u2066AVR\u2069 و\u2066ARM\u2069، مش صورة فلاش لـ \u2066ESP32\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية للشريحة دي.',
   'file-elf': 'ملف \u2066.elf\u2069 ده ناتج الـ \u2066linker\u2069 ومعاه بيانات التنقيح، مش صورة فلاش. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية للشريحة دي.',
   'file-uf2': 'ملف \u2066.uf2\u2069 ده للبوردات اللي فيها \u2066UF2 bootloader\u2069 زي \u2066RP2040\u2069، مش صورة فلاش لـ \u2066ESP32\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية للشريحة دي.',
@@ -80,7 +80,7 @@ export const HEX_MSA: Record<HexKey, string> = {
   flashBtn: 'حمّل البرنامج الثابت على \u2066{0}\u2069 وحوّل إلى وضع HEX',
   cannotFlash: 'لا يمكن التحميل: \u2066{0}\u2069 سيرفض هذه الصورة',
   cannotFlashTitle: 'اللوحة سترفض هذه الصورة، وتحميلها سيضع اللوحة على مشغّل لا يستخدمها',
-  reasonChipId: 'مبنية للشريحة رقم \u2066{got}\u2069، وهذه اللوحة تحتاج \u2066{want}\u2069',
+  reasonChipId: 'مبنية لـ \u2066{gotName}\u2069، وهذه اللوحة تحتاج \u2066{wantName}\u2069',
   'file-ihex': 'ملف \u2066Intel HEX\u2069 (\u2066.hex\u2069) مخصص للوحات مثل \u2066AVR\u2069 و\u2066ARM\u2069، وليس صورة فلاش لـ \u2066ESP32\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية لهذه الشريحة.',
   'file-elf': 'ملف \u2066.elf\u2069 هو ناتج الربط مع بيانات التنقيح، وليس صورة فلاش. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية لهذه الشريحة.',
   'file-uf2': 'ملف \u2066.uf2\u2069 مخصص للوحات التي تعمل بـ \u2066UF2 bootloader\u2069 مثل \u2066RP2040\u2069، وليس صورة فلاش لـ \u2066ESP32\u2069. ارفع صورة تطبيق \u2066.bin\u2069 من \u2066ESP-IDF\u2069 مبنية لهذه الشريحة.',

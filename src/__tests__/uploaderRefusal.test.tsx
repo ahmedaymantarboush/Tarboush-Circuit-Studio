@@ -35,11 +35,11 @@ const refusal = (host: HTMLElement) => host.querySelector('[data-testid="image-r
 
 describe('a supplied image the board will refuse is refused in the panel', () => {
   it('says so next to the file, in the validator sentence, and the flash button will not do it', () => {
-    // an S3 app image (chip id 9) loaded on an ESP32-C3 board, which needs chip id 5
+    // an ESP32-S3 app image loaded on an ESP32-C3 board: both chips are named, not numbered
     const { host, flash } = render('esp32-c3', appAt(9, 0x42000020));
     const text = refusal(host);
     expect(text).toContain('This image will not run on');
-    expect(text).toContain('chip id 9');
+    expect(text).toContain('the image is built for ESP32-S3, this board needs ESP32-C3');
     // one sentence out of two pieces joins with a colon, so it reads correctly whatever the reason starts with
     expect(text).toMatch(/will not run on ESP32-C3: \S/);
     expect(flash.disabled).toBe(true);
@@ -74,7 +74,7 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     expect(flash.disabled).toBe(true);
   });
 
-  it('words the chip-id refusal in Arabic from the two ids, with the ids as digits', () => {
+  it('words the chip-id refusal in Arabic with both chips named', () => {
     // the validator hands over a code and its params; the dialog words the sentence, so the Arabic dialog does not carry an
     // English clause in the middle of an Arabic sentence. The two chip ids stay digits, inside isolates.
     const host = document.createElement('div');
@@ -84,11 +84,19 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     const firmwareBinary = parseRawBinary(appAt(9, 0x42000020), 'loaded.bin').info;
     act(() => root.render(<HexUploadModal board={{ id: 'b', firmwareBinary } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} lang="AR" />));
     const text = host.querySelector('[data-testid="image-refusal"]')?.textContent ?? '';
-    expect(text).toContain('شريحة رقم');
-    // pinned with their isolate marks: the point is where the ids sit, not that a digit exists somewhere in the panel
-    expect(text).toContain('\u20669\u2069');
-    expect(text).toContain('\u20665\u2069');
-    expect(text).not.toContain('built for chip id');
+    // the chips are named, not numbered: a reader cannot act on "chip id 9", and the panel beside this box already says
+    // ESP32-S3 for the same image
+    expect(text).toContain('\u2066ESP32-S3\u2069');
+    expect(text).toContain('\u2066ESP32-C3\u2069');
+    expect(text).not.toContain('chip id');
+    // an id outside the engine's table has no name, so it falls back to the id and the sentence still reads
+    const host2 = document.createElement('div');
+    document.body.appendChild(host2);
+    const unknown = parseRawBinary(appAt(42, 0x42000020), 'loaded.bin').info;
+    act(() => createRoot(host2).render(<HexUploadModal board={{ id: 'b', firmwareBinary: unknown } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} lang="AR" />));
+    const text2 = host2.querySelector('[data-testid="image-refusal"]')?.textContent ?? '';
+    expect(text2).toContain('\u206642\u2069');
+    expect(text2).toContain('\u2066ESP32-C3\u2069');
   });
 
   it('carries a code only on the refusal that has one, measured on the check object', () => {
@@ -140,17 +148,20 @@ describe('a supplied image the board will refuse is refused in the panel', () =>
     const def = getBoardDefinition('esp32-devkit-v1', [], undefined);
     const hexText = encodeIntelHex([{ address: 0x1000, data: [1, 2, 3, 4] }]);
     const parsed = autoParseFirmwareBytes(new TextEncoder().encode(hexText), 'blink.hex');
-    const check = validateEsp32Image(parsed.info, def);
-    expect(check.ok).toBe(false);
-    if (check.ok) return;
-    expect('code' in check).toBe(false);
-
+    // the sentence first: a wrong instruction on screen is the harm, so that is what has to fail first
     const host = document.createElement('div');
     document.body.appendChild(host);
     act(() => createRoot(host).render(<HexUploadModal board={{ id: 'b', firmwareBinary: parsed.info } as never} boardDef={def} onFlashFirmware={() => {}} onClose={() => {}} lang="AR" />));
     const text = host.querySelector('[data-testid="image-refusal"]')?.textContent ?? '';
     expect(text).toContain('Upload a merged flash image');
-    expect(text).not.toContain('Upload the ESP-IDF app image');
+    // the app-image sentence in Arabic, which is what this board would be shown if it received a code
+    expect(text).not.toContain('ارفع صورة تطبيق');
+
+    // and then the shape that makes it so
+    const check = validateEsp32Image(parsed.info, def);
+    expect(check.ok).toBe(false);
+    if (check.ok) return;
+    expect('code' in check).toBe(false);
   });
 
   it('pins the English and the isolates of the .hex refusal, and tells file-ihex from file-other', () => {

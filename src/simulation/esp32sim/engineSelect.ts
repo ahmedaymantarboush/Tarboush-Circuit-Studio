@@ -2,7 +2,7 @@
 // The app probes the desktop status once at startup and calls setEsp32simStatus; a later step registers the factory that
 // builds the Worker-backed runner. Until both exist, every board keeps the runner it had before. A board whose kind needs
 // the pinned chip ROM and has none is STOPPED (design section 4): it never runs on the built-in executor.
-import { tupleFor } from './engineKinds';
+import { tupleFor, chipNameForId } from './engineKinds';
 import { validateMergedImage, walkImage, mappedSegmentError } from './mergedImage';
 import type { BoardDefinition, CpuDebugSnapshot, FirmwareBinaryInfo, TcsBoard } from '../../types/circuit';
 import type { BoardRunner } from '../mcuEmulators';
@@ -199,7 +199,7 @@ export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: Boar
   const want = tupleFor(def.kind)?.chipId;
   if (want === undefined || !row) return no('this chip is not supported by the engine');
   const chip = b[12] | (b[13] << 8);
-  if (chip !== want) return no(`the image is built for chip id ${chip}, this board needs ${want}`, 'chip-id', { got: chip, want });
+  if (chip !== want) return no(`the image is built for chip id ${chip}, this board needs ${want}`, 'chip-id', { got: chip, want, gotName: chipNameForId(chip) ?? String(chip), wantName: chipNameForId(want) ?? String(want) });
   const u32 = (o: number) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
   if (u32(4) === 0) return no('the image has no entry point');
   const segs = b[1];

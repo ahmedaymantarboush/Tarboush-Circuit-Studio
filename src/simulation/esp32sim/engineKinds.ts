@@ -69,6 +69,18 @@ export const KIND_TUPLES: Readonly<Record<string, KindTuple>> = Object.freeze({
   'metro-esp32-s3': s3Row(16, 8, [...range(1, 18), 21, 39, 40, 41, 42, 45, 47, 48]),
   'arduino-nano-esp32': s3Row(16, 8, [...range(1, 14), 17, 18, 21, 38, 43, 44, 47, 48]),
 });
+/**
+ * The chip names a person reads, keyed by the engine's own chip name. This is the one place that turns an ESP image chip id
+ * into words: chipNameForId walks KIND_TUPLES, so the id mapping and the names cannot drift apart.
+ */
+const CHIP_DISPLAY: Record<KindTuple['chip'], string> = { esp32: 'ESP32', esp32c3: 'ESP32-C3', esp32s3: 'ESP32-S3' };
+
+/** The chip a person would name for an ESP image chip id, or null when no engine kind carries that id. */
+export function chipNameForId(id: number): string | null {
+  for (const t of Object.values(KIND_TUPLES)) if (t.chipId === id) return CHIP_DISPLAY[t.chip] ?? null;
+  return null;
+}
+
 export function tupleFor(kind: unknown): KindTuple | null {
   return typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_TUPLES, kind) ? KIND_TUPLES[kind] : null;
 }
