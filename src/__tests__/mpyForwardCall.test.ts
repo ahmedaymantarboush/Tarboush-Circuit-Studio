@@ -1,0 +1,68 @@
+// MicroPython: a top-level call to a name that is only ever a def, on a line above that def, is a NameError in python3 - the
+// def has not run yet. Every module-level def is hoisted to a C function, so without this the call runs it and prints a value
+// python3 never produces, with nothing on the bus. The transpiler refuses at that line instead, and the message names only
+// what it checked: the def's line is after the call's line, and the name is only ever a def. The refusal keeps python3's
+// evaluation order, so the arguments before the refused call are evaluated first.
+// Red on 11240b2f: the first, fourth and fifth cases below fail there (the forward call prints a value and 'after', and no
+// argument before the refused call is evaluated). The second and third pass on both trees and are pins, not part of the red.
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+function run(body: string) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'try', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.py', content: `${body}\n` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < 8; i++) e.step(20);
+  const out = ((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter((l) => l !== '');
+  const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary) + ' || ' + String(x.detail ?? ''));
+  return { out, text: notices.join('\n') };
+}
+
+const NAME_ERROR = "NameError: name 'g' is not defined";
+
+describe('a top-level forward call is refused, as python3 refuses it', () => {
+  it('the call above the def', () => {
+    const r = run("print(g())\ndef g():\n    return 1\nprint('after')");
+    // the shape pin first: this is the statement that was refused, and python3's own line
+    expect(r.out).toContain('Traceback (most recent call last):');
+    expect(r.out).toContain(NAME_ERROR);
+    expect(r.text).toContain(`stopped: uncaught ${NAME_ERROR}`);
+    // and nothing python3 would not produce: no value, and no 'after'
+    expect(r.out).not.toContain('1');
+    expect(r.out).not.toContain('after');
+  });
+  it('a call from a def body that runs after the def stays silent', () => {
+    // python3 prints 7: the call resolves at call time, so source order inside a def body is not evidence
+    const r = run("def f():\n    return g()\ndef g():\n    return 7\nprint(f())");
+    expect(r.out).toEqual(['7']);
+    expect(r.text).toBe('');
+  });
+  it('a top-level call to a name that is not only a def does not take the path', () => {
+    const r = run("h = lambda: 5\nprint(h())");
+    expect(r.out).toEqual(['5']);
+    expect(r.text).toBe('');
+  });
+  it('the argument before the refused one is evaluated, then the raise', () => {
+    // python3 runs f() (printing 'f ran') and then raises at g(). The refusal evaluates the earlier argument of the enclosing
+    // call as a statement and raises after it, so f's side effect happens where python3 performs it.
+    const r = run("def f():\n    print('f ran')\n    return 1\nprint(f(), g())\ndef g():\n    return 2\nprint('after')");
+    // the shape pin first: python3's own traceback for the refused name
+    expect(r.out).toContain('Traceback (most recent call last):');
+    expect(r.out).toContain(NAME_ERROR);
+    // f's output comes first, exactly once, and the raise follows it
+    expect(r.out.indexOf('f ran')).toBe(0);
+    expect(r.out.filter((l) => l === 'f ran')).toHaveLength(1);
+    expect(r.out.findIndex((l) => l.includes('Traceback'))).toBeGreaterThan(0);
+    // and nothing python3 would not produce
+    expect(r.out).not.toContain('1');
+    expect(r.out).not.toContain('after');
+  });
+  it('the arguments before the refused one are evaluated at every enclosing call', () => {
+    // the refused call is inside h(...) inside print(...): python3 runs f() first, then looks h up, then evaluates g()
+    const r = run("def f():\n    print('f ran')\n    return 1\ndef h(a):\n    return a\nx = print(f(), h(g()))\ndef g():\n    return 2\nprint('after')");
+    expect(r.out).toContain('Traceback (most recent call last):');
+    expect(r.out).toContain(NAME_ERROR);
+    expect(r.out.indexOf('f ran')).toBe(0);
+    expect(r.out).not.toContain('after');
+  });
+});
