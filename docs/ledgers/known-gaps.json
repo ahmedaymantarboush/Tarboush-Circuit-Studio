@@ -2489,7 +2489,7 @@
       "status": "open",
       "owner": "firmware",
       "evidence": "src/__tests__/mpyForwardCall.test.ts",
-      "nextStep": "Exclude a hit inside a generator expression the way the lambda body is excluded - a parenthesised group whose own depth holds a `for` is a generator expression, and its body runs only when iterated - then pin it in mpyForwardCall.test.ts: `x = (g() for _ in range(1))` above the def prints `after` and raises nothing, while the list-comprehension case above it stays refused. The exclusion has a second half that must be decided with it: consuming the generator raises in python3 - `x = (g() for _ in range(1))` then `print(list(x))` above the def is a NameError - so an exclusion applied to every generator expression makes the consumed shape print where python3 raises, a new divergence. Either limit the exclusion to a generator expression that nothing on the line consumes, or record the consumed shape as a known miss in fw-mpy-forward-call-in-a-generator-that-is-iterated-before-the-def; do not exclude every generator and call the row closed.",
+      "nextStep": "Exclude a hit inside a generator expression the way the lambda body is excluded - a parenthesised group whose own depth holds a `for` is a generator expression, and its body runs only when iterated - then pin it in mpyForwardCall.test.ts: `x = (g() for _ in range(1))` above the def prints `after` and raises nothing, while the list-comprehension case above it stays refused. The exclusion has a second half that must be decided with it: consuming the generator raises in python3 - `x = (g() for _ in range(1))` then `print(list(x))` above the def is a NameError - so an exclusion applied to every generator expression makes the consumed shape print where python3 raises, a new divergence. Either limit the exclusion to a generator expression that nothing on the line consumes, or record the consumed shape as a known miss, which would need its own entry - the id proposed for it is fw-mpy-forward-call-in-a-generator-that-is-iterated-before-the-def, and it is not in this ledger yet; do not exclude every generator and call the row closed.",
       "added": "2026-12-08"
     },
     {
@@ -2506,12 +2506,12 @@
     {
       "id": "fw-mpy-lambda-indexed-then-called-names-the-wrong-error",
       "area": "firmware",
-      "summary": "A lambda indexed out of a list literal and then called - `x = [lambda: g()](0)` - is refused with `NameError: name 'g' is not defined`, where python3 raises `TypeError: 'list' object is not callable`: `[...](0)` indexes the list and then calls the result, so g is never looked up. The program fails on both sides, so the defect is the cause named, not whether it fails - and a reader chasing g will look in the wrong place. Measured on 17614b15: the simulator prints a Traceback with NameError naming g and stops; python3 raises TypeError at the same line. Recorded by the reviewer of 17614b15 as not-a-ground and deliberately not fixed there.",
+      "summary": "A lambda inside a list literal, with the list itself then called - `x = [lambda: g()](0)` - is refused with `NameError: name 'g' is not defined`, where python3 raises `TypeError: 'list' object is not callable`: `(0)` calls the list, it does not index it, so `g` is never looked up. The program fails on both sides, so the defect is the cause named, not whether it fails - and a reader chasing g will look in the wrong place. Measured on 17614b15: the simulator prints a Traceback with NameError naming g and stops; python3 raises TypeError at the same line. Recorded by the reviewer of 17614b15 as not-a-ground and deliberately not fixed there. The index-then-call shape is a different program and is the row beside this one, fw-mpy-lambda-called-through-a-container-not-refused.",
       "severity": "low",
       "status": "open",
       "owner": "firmware",
       "evidence": "src/__tests__/mpyForwardCall.test.ts",
-      "nextStep": "Name the call rather than the name when the refused call's callee is not the def: if the thing being called is an index or a container element, python3's TypeError is the error to model. Pin it beside the forward-call cases in mpyForwardCall.test.ts, and keep the NameError shape unchanged for a plain `g()`.",
+      "nextStep": "Name the call rather than the name when the refused call's callee is not the def: when the thing being called is not a function - a list literal, a dict, a number - python3's TypeError is the error to model. Pin it beside the forward-call cases in mpyForwardCall.test.ts, and keep the NameError shape unchanged for a plain `g()`.",
       "added": "2026-12-08"
     },
     {
