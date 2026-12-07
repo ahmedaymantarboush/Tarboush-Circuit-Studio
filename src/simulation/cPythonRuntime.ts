@@ -5855,8 +5855,20 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** The error MicroPython raises here: an exception an except clause can take, or that stops the program with a traceback. */
   private pyErr(name: string, msg: string, fallback: any = 0): any {
-    // a value the simulator could not compute (an unmodelled call or operator, named loudly) may be what failed here: the error is not real, so the program goes on with the fallback
-    if (this.fbGlobal || this.taintMark() !== this.stmtMark) return this.libcFail(name, `${msg} was not raised: the simulator could not compute a value this statement uses, and that value may be what failed here, so this is not treated as a real error and the program goes on`, fallback);
+    // Two different reasons can keep an error from being judged real, and each says its own. An earlier statement was
+    // skipped (the simulator does not model it), so what this statement sees is unknown; or a value this statement used
+    // could not be computed, and that value may be what failed. One sentence for both was false on the first: after a
+    // skipped statement, `print(1 // 0)` said a value in that statement could not be computed, and nothing in it was.
+    const skipped = this.fbGlobal;
+    const uncomputed = this.taintMark() !== this.stmtMark;
+    if (skipped || uncomputed) {
+      const why = skipped && uncomputed
+        ? 'an earlier statement was skipped because the simulator does not model it, and a value this statement uses could not be computed, so what this statement sees is not known'
+        : skipped
+          ? 'an earlier statement was skipped because the simulator does not model it, so what this statement sees is not known'
+          : 'the simulator could not compute a value this statement uses, and that value may be what failed here';
+      return this.libcFail(name, `${msg} was not raised: ${why}, so this is not treated as a real error and the program goes on`, fallback);
+    }
     throw new PyException(name, msg);
   }
   /** How many things the simulator named as not computed or not modelled (any notice on the Sim bus except an except-clause note) so far in this run. A fallback value can travel through variables, so once any exists no later error is judged real. */
