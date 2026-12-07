@@ -64,13 +64,33 @@ describe('a runtime notice claims only what the site checked', () => {
 // Row 2: the undefined-name notice at 6345 said "which nothing assigned, so MicroPython raises NameError". That is a claim
 // about the user's program made from a place that cannot see it: a def or a class statement does assign the name.
 describe('the undefined-name notice claims only what the run saw', () => {
-  it('print(g) with a def above it: the function-object note speaks, not an undefined-name notice', () => {
+  // A lifted function is not a name-table assignment, so the undefined-name notice is true here as well as the printing note.
+  // Both fire: a redundant true notice is acceptable, a silent wrong value is not, and suppressing this one by name cost the
+  // three shapes below their notice entirely (B measured that on e1baa5f1).
+  it('print(g) with a def above it: both notices are true, and neither claims the run assigned nothing', () => {
     const { notes, summaries } = run('def g():\n    return 1\nprint(g)'); // python3 prints <function g at ...>
     expect(notes.join(' | ')).toContain('printing a function object is not modelled');
+    expect(notes.join(' | ')).toContain("the simulator's name table has no assignment for");
     expect(notes.join(' | ')).not.toContain('which this run never assigned');
-    expect(notes.join(' | ')).not.toContain('no assignment for this name');
     expect(summaries.join(' | ')).not.toContain('is not defined');
-    expect(summaries.join(' | ')).not.toContain('has no assignment for this name');
+    expect(summaries.join(' | ')).not.toContain('NameError');
+  });
+
+  // the three shapes the early return silenced, measured on e1baa5f1 where all three printed 0 with no notice at all
+  it('a lifted function read into a variable keeps its notice', () => {
+    const { out, notes } = run('def g():\n    return 1\nx = g\nprint(x)'); // python3 prints <function g at ...>
+    expect(out.join('\n')).toContain('0');
+    expect(notes.join(' | ')).toContain("the simulator's name table has no assignment for");
+  });
+
+  it('a lifted function in an expression keeps its notice', () => {
+    const { notes } = run('def g():\n    return 1\ny = g + 1\nprint(y)'); // python3: TypeError
+    expect(notes.join(' | ')).toContain("the simulator's name table has no assignment for");
+  });
+
+  it('a forward read of a later def keeps its notice', () => {
+    const { notes } = run('print(g)\ndef g():\n    return 1'); // python3: NameError
+    expect(notes.join(' | ')).toContain("the simulator's name table has no assignment for");
   });
 
   // Measured, not fixed here: print(E) after a class statement says NOTHING and prints [object Object] where python3 prints
@@ -92,7 +112,9 @@ describe('the undefined-name notice claims only what the run saw', () => {
 // used to say "with these arguments is not modelled" on every refusal, including sort() with no arguments at all, where the
 // items are what went unsorted; and the shared listFull helper asserted a length overflow at callers that never computed a
 // length (a list multiplied by a list, and a repeat count that is inf or nan). Measured on e96a11b7 before the change.
-// Red on e96a11b7: every case below fails there, because the old wording is emitted.
+// Red on e96a11b7: the wording cases below fail there, because the old wording is emitted. The one exception is the length
+// pin (len([1] * 20000)), which must pass on both sides - it is there to keep the true claim from being lost with the false
+// ones - so it is not part of the red count.
 describe('a notice names what the site refused, not a cause it did not check', () => {
   it('sort() of a list of strings does not blame the arguments', () => {
     const { out, notes } = run('x = ["b", "a"]\nx.sort()\nprint(x)'); // python3: ['a', 'b']
