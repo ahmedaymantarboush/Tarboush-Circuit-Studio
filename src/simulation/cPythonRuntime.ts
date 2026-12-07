@@ -8710,6 +8710,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${name}: the value is right, the way it is shown differs`, detail });
   }
 
+  /** The one place a refusal is emitted. A NEW REFUSAL IS INSERTED INTO A CHAIN, so the branches it now precedes are the ones at
+   * risk: for every refusal added, name the existing branch it sits in front of and prove that branch still fires with its own
+   * sentence and its own result. Otherwise the new guard is correct and the old behaviour is gone, which is a regression
+   * delivered as a fix. (Measured case, 2026-12-07: a whole-number repeat refusal placed before the inf/nan branch swallowed it,
+   * and mpyNoticeCauses caught it. Both checks are gated on Number.isFinite now.) */
   private libcFail(name: string, reason: string, fallback: any, summary?: string): any {
     if (name !== 'except') this.fbCount++;
     const key = `${name}:${reason}`;
