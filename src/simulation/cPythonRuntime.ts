@@ -3262,13 +3262,20 @@ function transpileMicroPythonToCLike(src: string): string {
       const bracePlan = (raw: string[], left: string): string[] | null => {
         // a literal on the left cannot be a tuple, so a tuple element cannot match it; a name can, and dropping the element
         // there answered False where python3 answers True (`k = (1, 2)` / `k in {(1, 2)}`), measured on 71a5cfec
-        const leftIsLiteral = /^-?\d+(?:\.\d+)?$/.test(left) || /^\u0001\d+\u0001$/.test(left);
+        // exactly four classes: a decimal number, a text literal (masked to \u0001n\u0001), a bytes literal (b + the mask), and
+        // True / False. Anything else - a name, a subscript, a call - may hold a tuple, so it stays loud.
+        const leftIsLiteral = /^-?\d+(?:\.\d+)?$/.test(left) || /^\u0001\d+\u0001$/.test(left)
+          || /^[bB]\u0001\d+\u0001$/.test(left) || /^(?:True|False)$/.test(left);
         const out: string[] = [];
         for (const it of raw) {
           const colon = topColon(it);
           const isDict = colon >= 0;
           let k = (isDict ? it.slice(0, colon) : it).trim();
           for (let g = wholeGroup(k); g !== null; g = wholeGroup(k)) k = g.trim(); // ((1, 2)) is the tuple (1, 2)
+          if (k === '') { // the empty tuple: it cannot equal anything, but a dict key or a name on the left stays loud
+            if (isDict || !leftIsLiteral) return null;
+            continue; // dropping it must not drop the other items with it, which is what an empty item used to do
+          }
           if (hasTopComma(k)) { // a tuple
             if (isDict) return null; // a tuple key stays on the loud path
             if (/[[\]]/.test(k) || !leftIsLiteral) return null; // unhashable in python3, or the left operand may be a tuple
