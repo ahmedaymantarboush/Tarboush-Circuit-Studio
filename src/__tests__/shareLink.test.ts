@@ -274,6 +274,48 @@ describe('a link that cannot be trusted is refused, not half-loaded', () => {
     expect(res.diagnostics.join(' ')).toMatch(/Dropped/);
   });
 
+  it('drops a wrong-shaped entry in every collection the normaliser reads, rather than throwing', async () => {
+    // The class, not the instance: `boards: [null]` reached b.serialBaudRate and threw, so the reader got an
+    // unhandled rejection and no notice. Every collection gets a non-object entry here.
+    const hostile = {
+      format: 'tarboush-project',
+      version: 1,
+      name: 'wrong shapes everywhere',
+      boards: [null, { id: 'b1', boardKind: 'esp32-c3', activeFileGroupId: 'g1' }, 7],
+      components: [null, 5, { id: 'led1', kind: 'led' }],
+      wires: [null, 'not-a-wire', { id: 'w1', from: { compId: 'b1', pinId: 'gpio2' }, to: { compId: 'led1', pinId: 'anode' } }],
+      fileGroups: { g1: [null, { name: 'main.c', content: 'int main(void){return 0;}' }] },
+      sourceDirs: [null, 'not-an-object'],
+      simulation: 'not-an-object',
+      customBoards: [null, 3],
+    };
+    const payload = `${SHARE_VERSION_PLAIN}.${toBase64Url(new TextEncoder().encode(JSON.stringify(hostile)))}`;
+    const res = await decodeSharePayload(payload, nodeCodec);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.project.boards.map((b) => b.id)).toEqual(['b1']);
+    expect(res.project.components.map((c) => c.kind)).toEqual(['led']);
+    expect(res.project.wires).toHaveLength(1);
+    expect(Object.keys(res.project.fileGroups)).toEqual(['g1']);
+    expect(res.project.fileGroups.g1).toHaveLength(1);
+    expect(res.project.customBoards ?? []).toHaveLength(0);
+    expect(res.diagnostics.join(' ')).toMatch(/Dropped 2 board entries/);
+    expect(res.diagnostics.join(' ')).toMatch(/Dropped 2 custom board entries/);
+  });
+
+  it('refuses a link whose project makes the normaliser throw, instead of rejecting', async () => {
+    // The guard is the fix; this is the promise. Whatever a future shape does to the normaliser, the decoder refuses
+    // and the route shows a notice, instead of an unhandled rejection with a blank editor.
+    const payload = `${SHARE_VERSION_PLAIN}.${toBase64Url(new TextEncoder().encode(JSON.stringify({ boards: [] })))}`;
+    const boom = () => {
+      throw new TypeError('a shape nobody guarded');
+    };
+    const res = await decodeSharePayload(payload, nodeCodec, boom);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toBe('not-a-project');
+  });
+
   it('refuses a project from a newer build instead of normalising it', async () => {
     const future = { format: 'tarboush-project', version: PROJECT_FORMAT_VERSION + 1, name: 'future', boards: [] };
     const payload = `${SHARE_VERSION_PLAIN}.${toBase64Url(new TextEncoder().encode(JSON.stringify(future)))}`;

@@ -238,6 +238,11 @@ export async function encodeSharePayload(
 export async function decodeSharePayload(
   payload: string,
   codec: ShareCodec | null = browserCodec(),
+  /**
+   * The normaliser, injectable only so a test can hand in one that throws: the wrap below is the promise that a link
+   * never rejects, and a promise with no test is a promise nobody has checked.
+   */
+  normalize: (raw: unknown) => ReturnType<typeof normalizeTcsProject> = normalizeTcsProject,
 ): Promise<ShareDecodeResult> {
   if (!payload) return { ok: false, reason: 'empty', detail: 'the link carries no payload' };
   const dot = payload.indexOf('.');
@@ -288,7 +293,15 @@ export async function decodeSharePayload(
   // drop fields it does not know and open a circuit that is not the one sent.
   const tooNew = projectVersionRefusal(parsed);
   if (tooNew) return { ok: false, reason: 'too-new', detail: tooNew };
-  const { project, diagnostics } = normalizeTcsProject(parsed);
+  // The normaliser drops the shapes it knows about; this is the promise that none of them can throw. A shape it
+  // misses later becomes a refusal here, not an unhandled rejection in the route.
+  let normalized: ReturnType<typeof normalizeTcsProject>;
+  try {
+    normalized = normalize(parsed);
+  } catch {
+    return { ok: false, reason: 'not-a-project', detail: 'the payload has a part whose shape this build cannot read' };
+  }
+  const { project, diagnostics } = normalized;
   return { ok: true, project, diagnostics };
 }
 

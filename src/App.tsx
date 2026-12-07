@@ -456,6 +456,10 @@ export function App() {
         setProjectState(res.project);
         rebuildEngineRef.current(res.project);
         if (res.diagnostics.length) setOpenNotices((prev) => [...prev, ...res.diagnostics]);
+      }).catch(() => {
+        // decodeSharePayload promises never to throw; this keeps that promise at the call site too, so a shape the
+        // decoder misses is a notice instead of an unhandled rejection with a blank editor.
+        setOpenNotices((prev) => [...prev, shareLinkNotice('damaged', 'the reader could not open this link')]);
       });
     };
     apply();

@@ -159,10 +159,28 @@ function cleanBoardLinks(cb: any, diagnostics: string[]): any {
   return { ...cb, internalLinks: links.length ? links : undefined };
 }
 
+/** Imported custom boards are untrusted like everything else: a non-object entry is dropped with a note, never
+ * carried to the canvas. */
+function cleanCustomBoards(raw: unknown, diagnostics: string[]): any[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: any[] = [];
+  let dropped = 0;
+  for (const cb of raw) {
+    if (!isPlainObject(cb)) { dropped++; continue; }
+    out.push(cleanBoardLinks(cb, diagnostics));
+  }
+  if (dropped > 0) diagnostics.push(`Dropped ${dropped} custom board entr${dropped === 1 ? 'y' : 'ies'} that could not be read (a custom board is an object).`);
+  return out.length ? out : undefined;
+}
+
 export function normalizeTcsProject(raw: any): TcsImportResult {
   const diagnostics: string[] = [];
-  const boards: TcsBoard[] = Array.isArray(raw?.boards)
-    ? raw.boards.map((b: any, idx: number) => {
+  // A board entry is a board: anything else is dropped here rather than read for its fields. `boards: [null]`
+  // used to reach b.serialBaudRate and throw, which made a link an unhandled rejection instead of a notice.
+  const rawBoards: unknown[] = Array.isArray(raw?.boards) ? raw.boards : [];
+  const badBoards = rawBoards.filter((b) => !isPlainObject(b)).length;
+  if (badBoards > 0) diagnostics.push(`Dropped ${badBoards} board entr${badBoards === 1 ? 'y' : 'ies'} that could not be read (a board is an object).`);
+  const boards: TcsBoard[] = rawBoards.filter(isPlainObject).map((b: any, idx: number) => {
         let baud = Number(b.serialBaudRate ?? 115200);
         if (!baud || baud <= 0) {
           baud = 115200;
@@ -185,8 +203,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
           firmwareBinary: b.firmwareBinary,
           camera: sanitizeBoardCamera(b.camera),
         };
-      })
-    : [];
+  });
 
   const declaredVersion = Number(raw?.version ?? PROJECT_FORMAT_VERSION);
   const version = Number.isInteger(declaredVersion) && declaredVersion >= 1 ? declaredVersion : PROJECT_FORMAT_VERSION;
@@ -207,7 +224,7 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     activeBoardId: String(raw?.activeBoardId ?? boards[0]?.id ?? ''),
     simulation: cleanSimulation(raw?.simulation),
     customComponents: Array.isArray(raw?.customComponents) ? raw.customComponents : undefined,
-    customBoards: Array.isArray(raw?.customBoards) ? raw.customBoards.map((cb: any) => cleanBoardLinks(cb, diagnostics)) : undefined,
+    customBoards: cleanCustomBoards(raw?.customBoards, diagnostics),
     notes: raw?.notes,
     hostDevices: raw?.hostDevices && typeof raw.hostDevices === 'object' && !Array.isArray(raw.hostDevices) ? raw.hostDevices : undefined,
   };
