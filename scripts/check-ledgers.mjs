@@ -160,7 +160,13 @@ for (const m of citedErrors) err(m);
 // An unchecked citation is a hole in the check, and a silent hole grows: print how many there are, and name them when there
 // are few enough to read, so a reader can tell one engine-internal row from forty.
 const unchecked = citedErrors.unchecked ?? [];
-if (unchecked.length > 0) console.log(`note: ${unchecked.length} cited line(s) unchecked because the path is not in this tree${unchecked.length <= 5 ? ': ' + unchecked.join('; ') : ''}`);
+const notCompared = citedErrors.notCompared ?? [];
+// Two ways a citation can be skipped, both counted: a path this tree does not hold, and a quote that is a program's output
+// rather than source. A silent skip grows, so both numbers print, with the rows named while the total is small.
+if (unchecked.length + notCompared.length > 0) {
+  const named = unchecked.length + notCompared.length <= 5 ? ': ' + [...unchecked, ...notCompared].join('; ') : '';
+  console.log(`note: ${unchecked.length} cited line(s) unchecked (path not in tree), ${notCompared.length} not compared (quote beside them is not source-like)${named}`);
+}
 
 // ---- validation cards ----
 const REQUIRED = ['Part', 'Accuracy label', 'Sources', 'Model', 'Test cases', 'Known limits', 'Status'];

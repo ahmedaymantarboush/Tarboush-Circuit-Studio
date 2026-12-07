@@ -28,6 +28,7 @@ function quotedSpans(text) {
 export function validateCitedLines(data, { readLine, readLineAtSha, lineCount }) {
   const errors = [];
   const unchecked = [];
+  const notCompared = [];
   for (const e of data?.entries ?? []) {
     for (const field of ['summary', 'nextStep', 'evidence']) {
       const text = typeof e[field] === 'string' ? e[field] : '';
@@ -58,16 +59,21 @@ export function validateCitedLines(data, { readLine, readLineAtSha, lineCount })
           errors.push(`${where}: the line cannot be read (${sha ? `commit ${sha}` : 'working tree'}), so the citation cannot be checked`);
           continue;
         }
-        // A citation with no text beside it is not checked against the line: the row may quote a runtime message rather than
-        // the line itself, and failing those would push authors to delete a citation rather than make it checkable. It is only
-        // checked for existing, above. The ledger's own scan of bare citations is how those get found.
-        if (near.length === 0) continue;
+        // A citation whose quoted text is a runtime message rather than source is not compared with the line, because that
+        // text is not in the source at all. That is a hole in the check, so it is counted and named: a skip nobody can see
+        // grows the same way an unchecked citation does.
+        if (near.length === 0) {
+          if (spans.length > 0) notCompared.push(where);
+          continue;
+        }
         const flat = norm(line);
         if (!near.some((s) => flat.includes(s))) errors.push(`${where}: the quoted text is not on that line; it reads "${flat.slice(0, 140)}"`);
         void whole;
       }
     }
   }
-  for (const u of unchecked) errors.unchecked = [...(errors.unchecked ?? []), u];
+  // attached only when non-empty, so an error list with no skips compares equal to a plain empty list
+  if (unchecked.length > 0) errors.unchecked = unchecked;
+  if (notCompared.length > 0) errors.notCompared = notCompared;
   return errors;
 }

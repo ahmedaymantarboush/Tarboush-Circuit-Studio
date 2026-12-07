@@ -27,7 +27,9 @@ describe('a cited line is checked against the text quoted beside it', () => {
   });
   it('does not fail a citation whose text is a runtime message rather than the line itself', () => {
     const pre = 'the assert path is wrong because the run said \'a value this assert uses may be what failed here\' and the row goes on to explain, for a reader who was not there, what that sentence means in practice; the code is at src/a.ts:2';
-    expect(validateCitedLines(entry(pre), opts)).toEqual([]);
+    const errors = validateCitedLines(entry(pre), opts);
+    expect(errors).toHaveLength(0);
+    expect(errors.notCompared).toHaveLength(1);
   });
   it('still fails a bare citation to a line that does not exist', () => {
     const errors = validateCitedLines(entry('the assert path at src/a.ts:9 is wrong'), opts);
@@ -37,7 +39,9 @@ describe('a cited line is checked against the text quoted beside it', () => {
   it('does not check a citation whose quote belongs to something else further away', () => {
     const filler = 'the row then explains, at some length, what the run reported and what the reader should do about it, because a row is read by someone who was not there when it was written; ';
     const far = `the run reported 'a value this assert uses may be what failed here' and ${filler}later the code at src/a.ts:2 was read`;
-    expect(validateCitedLines(entry(far), opts)).toEqual([]);
+    const errors = validateCitedLines(entry(far), opts);
+    expect(errors).toHaveLength(0);
+    expect(errors.notCompared).toHaveLength(1);
   });
   it('checks a citation qualified by a commit against that commit', () => {
     expect(validateCitedLines(entry("at src/a.ts:2 on abc1234 the line `if (this.fbGlobal || this.fbClassAttr)`"), opts)).toEqual([]);
@@ -56,6 +60,18 @@ describe('a cited line is checked against the text quoted beside it', () => {
     const errors = validateCitedLines(entry(stale), opts);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('src/a.ts:3 on abc1234');
+  });
+  it('reports a path this tree does not hold as unchecked, not as a failure', () => {
+    const errors = validateCitedLines(entry('the row cites src/elsewhere.ts:4 and the line `const x = 1;`'), opts);
+    expect(errors).toHaveLength(0);
+    expect(errors.unchecked).toHaveLength(1);
+    expect(errors.unchecked?.[0]).toContain('src/elsewhere.ts:4');
+  });
+  it('counts a citation whose quote is not source-like instead of skipping it silently', () => {
+    const errors = validateCitedLines(entry('the row cites src/a.ts:2 and quotes `this.vdd = o.vdd` beside it'), opts);
+    expect(errors).toHaveLength(0);
+    expect(errors.notCompared).toHaveLength(1);
+    expect(errors.notCompared?.[0]).toContain('src/a.ts:2');
   });
   it('reports a commit it cannot read rather than passing it', () => {
     const errors = validateCitedLines(entry("at src/a.ts:2 on fffffff the line `if (this.fbGlobal || this.fbClassAttr)`"), opts);
