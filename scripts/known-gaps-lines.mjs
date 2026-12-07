@@ -19,10 +19,6 @@ const LINE_CITE = new RegExp(`([A-Za-z0-9_./-]+\\.(?:${EXTS}))\\s*:\\s*(\\d+)(?:
 // number followed by a commit is a citation too, and its file is the nearest file mentioned before it.
 const BARE_AT_SHA = /\b(\d+) on ([0-9a-f]{7,40})\b/g;
 const FILE_MENTION = new RegExp(`[A-Za-z0-9_./-]+\\.(?:${EXTS})`, 'g');
-// A bare "NNN on <sha>" that already sits inside a `path:NNN on <sha>` was counted by LINE_CITE. Only a colon attached to a
-// path token means that; a colon anywhere nearby ("the run said: 7379 on fda6b984") is prose, and skipping it would lose a
-// real citation.
-const PATH_COLON_BEFORE = new RegExp(`[A-Za-z0-9_./-]+\\.(?:${EXTS})\\s*:\\s*$`);
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
 // Only a quote that looks like the line's own code is compared with the line. A row also quotes what the program printed or
 // what an error said, and that text is not in the source at all - comparing it would fail a correct citation.
@@ -34,7 +30,7 @@ function quotedSpans(text) {
   return out;
 }
 
-export function validateCitedLines(data, { readLine, readLineAtSha, lineCount, hasCommit }) {
+export function validateCitedLines(data, { readLine, readLineAtSha, lineCount, hasCommit, hasFileAtSha }) {
   const errors = [];
   const unchecked = [];
   const notCompared = [];
@@ -47,9 +43,10 @@ export function validateCitedLines(data, { readLine, readLineAtSha, lineCount, h
       const spans = quotedSpans(text);
       const cites = [...text.matchAll(LINE_CITE)];
       for (const b of text.matchAll(BARE_AT_SHA)) {
-        const preceding = text.slice(Math.max(0, b.index - 120), b.index);
-        const whole = `${preceding.match(PATH_COLON_BEFORE)?.[0] ?? ''}${b[1]} on ${b[2]}`;
-        if (PATH_COLON_BEFORE.test(preceding)) { notCounted.push(`${e.id ?? '(no id)'} ${field}: ${whole.trim()} (already cited as path:NNN)`); continue; }
+        // A "NNN on <sha>" that sits inside a `path:NNN on <sha>` is the same citation LINE_CITE already holds, and that one
+        // will be classified once. Counting the overlap as well would inflate the skip total, so it is dropped here without a
+        // number of its own - but only when it really is inside that citation, not merely near one.
+        if (cites.some((c) => c.index <= b.index && b.index < c.index + c[0].length)) continue;
         const before = [...text.slice(0, b.index).matchAll(FILE_MENTION)];
         if (before.length === 0) { notCounted.push(`${e.id ?? '(no id)'} ${field}: ${b[1]} on ${b[2]} (no file named before it)`); continue; }
         const file = before[before.length - 1][0];
@@ -61,20 +58,25 @@ export function validateCitedLines(data, { readLine, readLineAtSha, lineCount, h
         const where = `known-gaps.json ${e.id ?? '(no id)'}: ${field} cites ${file}:${n}${sha ? ` on ${sha}` : ''}`;
         const end = m.index + whole.length;
         const near = spans.filter((s) => CODE_LIKE.test(s.text)).filter((s) => (s.at <= m.index && m.index - (s.at + s.text.length) <= WINDOW_BEFORE) || (s.at >= end && s.at - end <= WINDOW_AFTER)).map((s) => norm(s.text));
-        const line = sha ? readLineAtSha(sha, file, n) : readLine(file, n);
-        if (line === null) {
-          // Why the read failed decides what this is: a commit or a path this clone does not hold is a hole in the check and is
-          // reported as unchecked, while a line past the end of a file the clone does hold is a wrong citation and fails.
-          if (sha) {
-            if (!hasCommit || !hasCommit(sha)) { unchecked.push(`${where} (commit not in this clone)`); continue; }
-            errors.push(`${where}: commit ${sha} is in this clone but that line cannot be read there, so the number is wrong`);
+        let line;
+        if (sha) {
+          // The commit is consulted before the line is read, and the two failures are different things: a commit this clone
+          // does not hold is a hole in the clone and is unchecked, while a commit it holds that does not contain this file, or
+          // holds it without that many lines, is a wrong citation and fails. Reading first would let the first failure stand
+          // in for the second and hide a defect.
+          if (!hasCommit || !hasCommit(sha)) { unchecked.push(`${where} (commit not in this clone)`); continue; }
+          if (hasFileAtSha && !hasFileAtSha(sha, file)) { errors.push(`${where}: commit ${sha} does not contain ${file}, so the citation is wrong`); continue; }
+          line = readLineAtSha(sha, file, n);
+          if (line === null) { errors.push(`${where}: commit ${sha} holds ${file} but not that line, so the number is wrong`); continue; }
+        } else {
+          line = readLine(file, n);
+          if (line === null) {
+            const total = lineCount(file);
+            if (total !== null && total < n) { errors.push(`${where}: the file has ${total} lines`); continue; }
+            if (total === null) { unchecked.push(`${where} (path not in this tree)`); continue; }
+            errors.push(`${where}: the line cannot be read (working tree), so the citation cannot be checked`);
             continue;
           }
-          const total = lineCount(file);
-          if (total !== null && total < n) { errors.push(`${where}: the file has ${total} lines`); continue; }
-          if (total === null) { unchecked.push(`${where} (path not in this tree)`); continue; }
-          errors.push(`${where}: the line cannot be read (working tree), so the citation cannot be checked`);
-          continue;
         }
         // A citation whose quoted text is a runtime message rather than source is not compared with the line, because that
         // text is not in the source at all. That is a hole in the check, so it is counted and named.

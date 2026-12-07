@@ -160,7 +160,13 @@ const readLineAtSha = (sha, p, n) => {
 const hasCommit = (sha) => [root, scriptRepo].some((base) => {
   try { execFileSync('git', ['-C', base, 'cat-file', '-e', `${sha}^{commit}`], { stdio: 'ignore' }); return true; } catch { return false; }
 });
-const citedErrors = validateCitedLines(gaps, { readLine, readLineAtSha, lineCount, hasCommit });
+const hasFileAtSha = (sha, p) => {
+  const rel = resolveCited(p) ?? p;
+  return [root, scriptRepo].some((base) => {
+    try { execFileSync('git', ['-C', base, 'cat-file', '-e', `${sha}:${rel}`], { stdio: 'ignore' }); return true; } catch { return false; }
+  });
+};
+const citedErrors = validateCitedLines(gaps, { readLine, readLineAtSha, lineCount, hasCommit, hasFileAtSha });
 for (const m of citedErrors) err(m);
 // An unchecked citation is a hole in the check, and a silent hole grows: print how many there are, and name them when there
 // are few enough to read, so a reader can tell one engine-internal row from forty.
@@ -177,7 +183,7 @@ if (skips.length > 0) {
   console.log(
     `note: ${unchecked.length} cited line(s) unchecked (path or commit not in this clone), ${notCompared.length} not compared ` +
       `(quote beside them is not source-like), ${bare.length} bare (no quote beside them, line count only), ` +
-      `${notCounted.length} not counted separately (a number already cited as path:NNN, or a number with no file named before it)${named}`,
+      `${notCounted.length} not counted (a number with no file named before it)${named}`,
   );
 }
 
