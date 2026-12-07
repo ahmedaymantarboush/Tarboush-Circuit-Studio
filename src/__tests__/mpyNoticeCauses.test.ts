@@ -88,9 +88,14 @@ describe('the undefined-name notice claims only what the run saw', () => {
     expect(notes.join(' | ')).toContain("the simulator's name table has no assignment for");
   });
 
-  it('a forward read of a later def keeps its notice', () => {
-    const { notes } = run('print(g)\ndef g():\n    return 1'); // python3: NameError
-    expect(notes.join(' | ')).toContain("the simulator's name table has no assignment for");
+  it('a forward read of a later def is refused, so the name-table notice has nothing left to say', () => {
+    // python3: NameError. This shape used to print 0 and say the name table had no assignment for g; the read is now refused the
+    // same way a forward call is refused (mpyForwardRead.test.ts), so the notice no longer fires for it. The other two shapes in
+    // this block are reads of a def that is already above them and are unchanged.
+    const { out, notes, summaries } = run('print(g)\ndef g():\n    return 1');
+    expect(summaries.join(' | ')).toContain("NameError: name 'g' is not defined");
+    expect(out.join('\n')).not.toContain('0');
+    expect(notes.join(' | ')).not.toContain("the simulator's name table has no assignment for");
   });
 
   // Measured, not fixed here: print(E) after a class statement says NOTHING and prints [object Object] where python3 prints
