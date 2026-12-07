@@ -1,5 +1,5 @@
 import { BrandLogo } from './BrandLogo';
-import type { UiLang } from '../services/uiLang';
+import { isAr, type UiLang } from '../services/uiLang';
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
@@ -67,6 +67,91 @@ interface Props {
   onToggleTheme: () => void;
   onNewProject: () => void;
 }
+
+/**
+ * The one language control. The button itself switches between English and Arabic (Egyptian), which is what almost every
+ * press is for; the caret opens the full list so no language is removed and both Arabic variants stay separate. Technical
+ * words - FQBN, hex, pin names, compiler output - are never translated, in any language.
+ */
+export const LangToggle: React.FC<{ uiLang: UiLang; onChange: (l: UiLang) => void; title?: string }> = ({ uiLang, onChange, title }) => {
+  const [open, setOpen] = useState(false);
+  const arabic = isAr(uiLang);
+  const label = uiLang === 'EN' ? 'EN' : arabic ? 'ع' : uiLang;
+  const options: Array<{ id: UiLang; text: string }> = [
+    { id: 'EN', text: 'English' },
+    { id: 'AR', text: 'العربية · مصري' },
+    { id: 'MSA', text: 'العربية · فصحى' },
+    { id: 'ES', text: 'Español' },
+    { id: 'FR', text: 'Français' },
+    { id: 'DE', text: 'Deutsch' },
+  ];
+  return (
+    <div style={{ position: 'relative', display: 'inline-flex' }}>
+      <button
+        className="btn btn-sm"
+        data-testid="lang-toggle"
+        dir="ltr"
+        aria-label={arabic ? 'Language: Arabic. Switch to English' : 'Language: English. Switch to Arabic'}
+        title={title}
+        onClick={() => onChange(arabic ? 'EN' : 'AR')}
+        style={{ gap: 4 }}
+      >
+        <Globe size={12} color="#94a3b8" /> {label}
+      </button>
+      <button
+        className="btn btn-sm"
+        data-testid="lang-menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="All languages"
+        style={{ padding: '3px 5px', marginInlineStart: -1 }}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span style={{ fontSize: 9, lineHeight: 1 }}>▾</span>
+      </button>
+      {open && (
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 40 }} onClick={() => setOpen(false)} />
+          <div
+            role="menu"
+            data-testid="lang-options"
+            dir="ltr"
+            style={{
+              position: 'absolute',
+              top: '100%',
+              insetInlineEnd: 0,
+              marginTop: 4,
+              zIndex: 41,
+              background: 'var(--bg-panel)',
+              border: '1px solid var(--border-bright)',
+              borderRadius: 8,
+              padding: 4,
+              minWidth: 170,
+              boxShadow: '0 12px 30px rgba(0,0,0,0.5)',
+            }}
+          >
+            {options.map((o) => (
+              <button
+                key={o.id}
+                role="menuitem"
+                data-testid={`lang-option-${o.id}`}
+                className="btn btn-sm"
+                style={{ width: '100%', justifyContent: 'space-between', ...(o.id === uiLang ? { color: 'var(--accent)' } : {}) }}
+                onClick={() => {
+                  onChange(o.id);
+                  setOpen(false);
+                }}
+              >
+                <span>{o.text}</span>
+                {o.id === uiLang && <span aria-hidden>✓</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
 
 export const SiteHeader: React.FC<Props> = ({
   activeRoute,
@@ -218,24 +303,7 @@ export const SiteHeader: React.FC<Props> = ({
               <button className="btn" onClick={onOpenGitHub} title={t('hdGhTip')}>GitHub</button>
             )}
 
-            {!isMobile && !isTablet && (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={t('hdLangTip')}>
-                <Globe size={12} color="#94a3b8" />
-                <select
-                  className="select"
-                  style={{ padding: '3px 6px', fontSize: 11 }}
-                  value={uiLang}
-                  onChange={(e) => onChangeUiLang(e.target.value as UiLang)}
-                >
-                  <option value="EN">EN</option>
-                  <option value="AR">AR · مصري</option>
-                  <option value="MSA">AR · فصحى</option>
-                  <option value="ES">ES</option>
-                  <option value="FR">FR</option>
-                  <option value="DE">DE</option>
-                </select>
-              </label>
-            )}
+            {!isMobile && !isTablet && <LangToggle uiLang={uiLang} onChange={onChangeUiLang} title={t('hdLangTip')} />}
 
             <button className="btn btn-sm" onClick={onToggleTheme} title={t('hdThemeTip')}>
               {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
@@ -307,18 +375,7 @@ export const SiteHeader: React.FC<Props> = ({
             <button className={`btn btn-sm ${devicePreview === 'desktop' ? 'btn-primary' : ''}`} onClick={() => onChangeDevicePreview('desktop')}>
               {t('hdDeskL')}
             </button>
-            <select
-              className="select"
-              value={uiLang}
-              onChange={(e) => onChangeUiLang(e.target.value as UiLang)}
-            >
-              <option value="EN">EN</option>
-              <option value="AR">AR · مصري</option>
-                  <option value="MSA">AR · فصحى</option>
-              <option value="ES">ES</option>
-              <option value="FR">FR</option>
-              <option value="DE">DE</option>
-            </select>
+            <LangToggle uiLang={uiLang} onChange={onChangeUiLang} title={t('hdLangTip')} />
           </div>
         </div>
       )}
