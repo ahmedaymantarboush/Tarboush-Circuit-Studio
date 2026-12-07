@@ -48,7 +48,7 @@ export const HEX_AR: Record<HexKey, string> = {
   flashBtn: 'حمّل الفيرموير على \u2066{0}\u2069 وحوّل لوضع HEX',
   cannotFlash: 'مش هينفع يتحمّل: \u2066{0}\u2069 هيرفض الصورة دي',
   cannotFlashTitle: 'البورد هيرفض الصورة دي، فتحميلها هيحط البورد على مشغّل مش بيستخدمها',
-  reasonChipId: 'الصورة دي اتبنت لشريحة رقم \u2066{got}\u2069، والبورد ده محتاج \u2066{want}\u2069',
+  reasonChipId: 'مبنية لشريحة رقم \u2066{got}\u2069، والبورد ده محتاج \u2066{want}\u2069',
 };
 
 export const HEX_MSA: Record<HexKey, string> = {
@@ -71,7 +71,7 @@ export const HEX_MSA: Record<HexKey, string> = {
   flashBtn: 'حمّل البرنامج الثابت على \u2066{0}\u2069 وحوّل إلى وضع HEX',
   cannotFlash: 'لا يمكن التحميل: \u2066{0}\u2069 سيرفض هذه الصورة',
   cannotFlashTitle: 'اللوحة سترفض هذه الصورة، وتحميلها سيضع اللوحة على مشغّل لا يستخدمها',
-  reasonChipId: 'هذه الصورة مبنية للشريحة رقم \u2066{got}\u2069، وهذه اللوحة تحتاج \u2066{want}\u2069',
+  reasonChipId: 'مبنية للشريحة رقم \u2066{got}\u2069، وهذه اللوحة تحتاج \u2066{want}\u2069',
 };
 
 /** The uploader's words in the current UI language. English for ES / FR / DE until their tables exist. */

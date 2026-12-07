@@ -156,7 +156,10 @@ export type ImageCheck =
 // engine's own two rules for flash-mapped segments (mergedImage.ts mappedSegmentError), because an image the engine refuses
 // must not be offered. The engine itself decides whether the image boots.
 export function validateEsp32Image(fb: FirmwareBinaryInfo | undefined, def: BoardDefinition): ImageCheck {
-  const no = (reason: string, code?: ImageRefusalCode, params?: Record<string, string | number>): ImageCheck => ({ ok: false, reason, code, params });
+  // code and params are attached only when there is a code: a refusal without one must not carry the keys at all, so a
+  // later reader can test for the key rather than for its value.
+  const no = (reason: string, code?: ImageRefusalCode, params?: Record<string, string | number>): ImageCheck =>
+    (code ? { ok: false, reason, code, params } : { ok: false, reason });
   if (!fb) return no('no firmware image is loaded');
   const row0 = tupleFor(def.kind);
   if (fb.format !== 'bin') return no(wrongFileTypeReason(fb.format, row0));
