@@ -25,7 +25,6 @@ const FORMS: Array<[string, string]> = [
   ['a set literal', "x = 1\nwhile 1 in {1}:\n    break"],
   ['a dict literal', "while 1 in {1: 2}:\n    break"],
   ['a tuple', "while 1 in (1,):\n    break"],
-  ['a range call', "while 1 in range(1):\n    break"],
   ['a slice', "x = [1, 2]\nwhile 1 in x[0:2]:\n    break"],
   ['a nested list', "while 1 in [[1]]:\n    break"],
   ['a computed value', "x = [1]\nwhile 1 in (x + []):\n    break"],
@@ -55,6 +54,17 @@ describe('a while header with an in-test the transpiler cannot model no longer s
   it('the other direction: a false membership with a body that prints', () => {
     const { out } = run("print('a')\nwhile 2 in {1}:\n    print('x')\nprint('b')");
     expect(out).toEqual(['a', 'b']); // python3 prints a and b too, so this one is a skip that agrees with python
+  });
+
+  it('a range operand in the while header is evaluated as membership, not skipped', () => {
+    // range(1) is modelled since the range-membership fix, so this header is no longer one of the forms that cannot be
+    // modelled: 1 in range(1) is False, the body does not run, and the skip sentence is not raised
+    const falsy = run("print('a')\nwhile 1 in range(1):\n    print('x')\nprint('b')");
+    expect(falsy.out).toEqual(['a', 'b']);
+    expect(falsy.notes.join(' | ')).not.toMatch(SKIP_NOTE);
+    // and the true case runs the body, as python3 does: 0 in range(1) is True
+    const truthy = run("print('a')\nwhile 0 in range(1):\n    print('x')\n    break\nprint('b')");
+    expect(truthy.out).toEqual(['a', 'x', 'b']);
   });
 
   it('a list literal in the while header keeps working, with no notice', () => {

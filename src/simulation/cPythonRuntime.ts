@@ -3198,8 +3198,14 @@ function transpileMicroPythonToCLike(src: string): string {
       // taking the literal as the operand left the .format() call applied to the true/false value, which printed 0 with no notice
       const Bx = '(?:(?:[bBrRuU]{1,2})?\\u0001\\d+\\u0001(?![\\w.]|\\s*[.(\\[])|[A-Za-z_][\\w.]*(?:\\[[^\\[\\]]*\\])*(?![\\w.]|\\s*\\(|\\u0001)|\\[[^\\[\\]]*\\])';
       const re = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+(' + Bx + ')', 'g');
+      // `x in range(...)`: range() has no value in this transpiler (a range call in expression position is not modelled at
+      // all), so the test is rewritten to __inr(x, args) and the membership is computed from start/stop/step at run time. The
+      // same statement-boundary guard as the rewrite below, so an `in` that is not a membership test is left alone.
+      const rangeRe = new RegExp('(?<![\\w.\\]\\u0001])(' + A + ')\\s+(not\\s+)?in\\s+range\\s*\\(([^()]*)\\)', 'g');
+      const guarded = (text: string, rx: RegExp, make: (a: string, n: string, b: string) => string): string => text.replace(rx, (m0, a, n, b, off: number) => { const pre = text.slice(0, off).trimEnd(); return /^(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|in)$/.test(a) || !(pre === '' || /[(\[{,=<>!:;]$/.test(pre) || /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)$/.test(pre)) ? m0 : make(a, n, b); });
       if (!unterminatedString(trimmed)) {
-        const afterM = pyRewriteInLeft(masked.replace(re, (m0, a, n, b, off: number) => { const pre = masked.slice(0, off).trimEnd(); return /^(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|in)$/.test(a) || !(pre === '' || /[(\[{,=<>!:;]$/.test(pre) || /(?:^|[^\w.])(?:and|or|not|if|else|return|lambda|is|while|elif|assert|yield|print)$/.test(pre)) ? m0 : `${n ? '!' : ''}__in(${a}, ${b})`; }), new RegExp('^\\s*' + Bx));
+        const withRange = guarded(masked, rangeRe, (a, n, b) => `${n ? '!' : ''}__inr(${a}, ${b})`);
+        const afterM = pyRewriteInLeft(guarded(withRange, re, (a, n, b) => `${n ? '!' : ''}__in(${a}, ${b})`), new RegExp('^\\s*' + Bx));
         inSrc = afterM.replace(/\u0001(\d+)\u0001/g, (_m, k) => strs[Number(k)]);
         // an `in` the rewrite could not take (a tuple, dict, slice, nested list or computed right operand, or a second `in` of a chain) would evaluate as something else: say so
         const leftover = afterM.replace(/__in\([^()]*\)(\s+(?:not\s+)?in(?![\w.]))?/g, ' '); // a chain of in links is computed by the chain stage
@@ -7795,6 +7801,29 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         if (Array.isArray(c)) { const eq = (u: any, v: any): boolean => { if (Array.isArray(u) && Array.isArray(v)) return u.length === v.length && u.every((e, i) => eq(e, v[i])); if (Array.isArray(u) || Array.isArray(v)) return false; if (u instanceof PyBytes || v instanceof PyBytes) return u instanceof PyBytes && v instanceof PyBytes && u.data === v.data; const k = (w: any) => (w instanceof CChar ? w.num() : typeof w === 'boolean' ? Number(w) : w); return k(u) === k(v); }; return this.pyb(c.some((e) => eq(e, x))); }
         return this.libcFail('in', 'the right side is not a list or a string; 0 was returned', 0);
+      }
+      if (name === '__inr') {
+        // `x in range(...)` carries the range's own arguments: range() has no value in this transpiler, so membership is
+        // computed from start/stop/step here instead of building a range object. Python's rules: a float argument is a
+        // TypeError, a step of zero is a ValueError, and a non-integer left operand is simply not in an integer range
+        // (1.0 is in it, 1.5 is not).
+        const intArg = (v: any): number | null => (typeof v === 'boolean' ? Number(v) : typeof v === 'number' && Number.isInteger(v) ? v : null);
+        for (let k = 1; k < args.length; k++) {
+          if (intArg(args[k]) === null) {
+            if (typeof args[k] === 'number' || typeof args[k] === 'boolean') return this.pyErr('TypeError', `'${typeof args[k] === 'boolean' ? 'bool' : 'float'}' object cannot be interpreted as an integer`);
+            return this.libcFail('range', 'a range() argument is not a number here; 0 was returned', 0);
+          }
+        }
+        let start = 0, stop = 0, step = 1;
+        if (args.length === 2) { stop = intArg(args[1]) as number; }
+        else if (args.length === 3) { start = intArg(args[1]) as number; stop = intArg(args[2]) as number; }
+        else if (args.length === 4) { start = intArg(args[1]) as number; stop = intArg(args[2]) as number; step = intArg(args[3]) as number; }
+        else return this.libcFail('range', 'range() with this many arguments is not modelled; 0 was returned', 0);
+        if (step === 0) return this.pyErr('ValueError', 'range() arg 3 must not be zero');
+        const x = typeof args[0] === 'boolean' ? Number(args[0]) : args[0];
+        if (typeof x !== 'number' || Number.isNaN(x)) return this.libcFail('in range', 'the left side of in range() is not a number here; 0 was returned', 0);
+        const inside = step > 0 ? x >= start && x < stop : x <= start && x > stop;
+        return this.pyb(inside && (x - start) % step === 0);
       }
       if (name === 'int' || name === 'float' || name === 'round') {
         const v = args[0];
