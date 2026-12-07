@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { validateKnownGaps } from './known-gaps.mjs';
+import { validateCitedLines } from './known-gaps-lines.mjs';
 import { findDuplicateKeys } from './json-dupkeys.mjs';
 import { externalToolShipmentErrors, SHIPMENT_SCAN_GAPS } from './external-tool-shipping.mjs';
 import { DEFAULT_CACHE_DIR } from './xtensa-toolchain.mjs';
@@ -121,6 +122,45 @@ const evidenceExists = (raw) => {
   return root !== scriptRepo && !/^docs\//.test(rel) && isTrackedCode(rel) && fs.existsSync(path.join(scriptRepo, rel));
 };
 for (const m of validateKnownGaps(gaps, { exists: evidenceExists })) err(m);
+
+// A row that cites a line number is citing a snapshot. Read the cited line and compare it with the text quoted beside the
+// number, so a number that went stale when something landed above it fails here instead of being corrected by hand again.
+// A commit-qualified number is read from that commit; a fixture copy has no history of its own, so it falls back to the repo
+// the script lives in, the same way evidence paths do above.
+// A row may cite a path relative to the engine or a bare file name; resolve it to one tracked file so the citation can be
+// read. Exact path first, then a unique suffix - and a suffix that matches two files is left unresolved rather than guessed.
+let trackedCache = null;
+const tracked = () => {
+  if (trackedCache) return trackedCache;
+  for (const base of [root, scriptRepo]) {
+    try { trackedCache = execFileSync('git', ['-C', base, 'ls-files'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean); break; } catch { /* next base */ }
+  }
+  return (trackedCache ??= []);
+};
+const resolveCited = (p) => {
+  if (fs.existsSync(path.join(root, p))) return p;
+  const hits = tracked().filter((t) => t === p || t.endsWith('/' + p));
+  return hits.length === 1 ? hits[0] : null;
+};
+const fileLines = (base, p) => { const r = resolveCited(p); if (!r) return null; try { return fs.readFileSync(path.join(base, r), 'utf8').split(/\r?\n/); } catch { return null; } };
+const readLine = (p, n) => { const l = fileLines(root, p); return l && l[n - 1] !== undefined ? l[n - 1] : null; };
+const lineCount = (p) => { const l = fileLines(root, p); return l ? l.length : null; };
+const readLineAtSha = (sha, p, n) => {
+  const rel = resolveCited(p) ?? p;
+  for (const base of [root, scriptRepo]) {
+    try {
+      const l = execFileSync('git', ['-C', base, 'show', `${sha}:${rel}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split(/\r?\n/);
+      return l[n - 1] ?? null;
+    } catch { /* try the next base */ }
+  }
+  return null;
+};
+const citedErrors = validateCitedLines(gaps, { readLine, readLineAtSha, lineCount });
+for (const m of citedErrors) err(m);
+// An unchecked citation is a hole in the check, and a silent hole grows: print how many there are, and name them when there
+// are few enough to read, so a reader can tell one engine-internal row from forty.
+const unchecked = citedErrors.unchecked ?? [];
+if (unchecked.length > 0) console.log(`note: ${unchecked.length} cited line(s) unchecked because the path is not in this tree${unchecked.length <= 5 ? ': ' + unchecked.join('; ') : ''}`);
 
 // ---- validation cards ----
 const REQUIRED = ['Part', 'Accuracy label', 'Sources', 'Model', 'Test cases', 'Known limits', 'Status'];

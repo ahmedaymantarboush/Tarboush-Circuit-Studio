@@ -1,0 +1,64 @@
+// A row that cites a line number is citing a snapshot. This check reads the cited line and compares it with the text quoted
+// beside the number, so a number that went stale when something landed above it fails the gate instead of being corrected by
+// hand a fifth time. The tests drive the validator directly: the readers are fakes, so a failure here is the rule and not git.
+import { describe, expect, it } from 'vitest';
+import { validateCitedLines } from '../../scripts/known-gaps-lines.mjs';
+
+const entry = (summary: string, extra: Record<string, string> = {}) => ({ entries: [{ id: 'row-1', area: 'firmware', summary, severity: 'low', status: 'open', owner: 'firmware', evidence: 'src/a.ts', nextStep: 'fix it', added: '2026-12-08', ...extra }] });
+const files: Record<string, string[]> = {
+  'src/a.ts': ['line one', "      if (this.fbGlobal || this.fbClassAttr) return this.libcFail('assert', 'x');", 'line three'],
+};
+const opts = {
+  readLine: (f: string, n: number) => files[f]?.[n - 1] ?? null,
+  lineCount: (f: string) => files[f]?.length ?? null,
+  readLineAtSha: (sha: string, f: string, n: number) => (sha === 'abc1234' ? files[f]?.[n - 1] ?? null : null),
+};
+
+describe('a cited line is checked against the text quoted beside it', () => {
+  it('passes when the quoted text is on the cited line', () => {
+    expect(validateCitedLines(entry("at src/a.ts:2 the line `if (this.fbGlobal || this.fbClassAttr)` is the one"), opts)).toEqual([]);
+  });
+  it('fails when the number is stale and the text is on another line', () => {
+    const errors = validateCitedLines(entry("at src/a.ts:3 the line `if (this.fbGlobal || this.fbClassAttr)` is the one"), opts);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('src/a.ts:3');
+    expect(errors[0]).toContain('not on that line');
+    expect(errors[0]).toContain('line three');
+  });
+  it('does not fail a citation whose text is a runtime message rather than the line itself', () => {
+    const pre = 'the assert path is wrong because the run said \'a value this assert uses may be what failed here\' and the row goes on to explain, for a reader who was not there, what that sentence means in practice; the code is at src/a.ts:2';
+    expect(validateCitedLines(entry(pre), opts)).toEqual([]);
+  });
+  it('still fails a bare citation to a line that does not exist', () => {
+    const errors = validateCitedLines(entry('the assert path at src/a.ts:9 is wrong'), opts);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('the file has 3 lines');
+  });
+  it('does not check a citation whose quote belongs to something else further away', () => {
+    const filler = 'the row then explains, at some length, what the run reported and what the reader should do about it, because a row is read by someone who was not there when it was written; ';
+    const far = `the run reported 'a value this assert uses may be what failed here' and ${filler}later the code at src/a.ts:2 was read`;
+    expect(validateCitedLines(entry(far), opts)).toEqual([]);
+  });
+  it('checks a citation qualified by a commit against that commit', () => {
+    expect(validateCitedLines(entry("at src/a.ts:2 on abc1234 the line `if (this.fbGlobal || this.fbClassAttr)`"), opts)).toEqual([]);
+    const stale = validateCitedLines(entry("at src/a.ts:3 on abc1234 the line `if (this.fbGlobal || this.fbClassAttr)`"), opts);
+    expect(stale).toHaveLength(1);
+  });
+  it('fails when the cited line does not exist in the file', () => {
+    const errors = validateCitedLines(entry("at src/a.ts:9 the line `if (this.fbGlobal || this.fbClassAttr)`"), opts);
+    expect(errors[0]).toContain('the file has 3 lines');
+  });
+  it('checks a bare number followed by a commit, with the file named earlier in the field', () => {
+    // the shape that made this check necessary: "the line `if (...)`, which is 7263 on 265f461c"
+    const ok = 'the assert path in src/a.ts - the line `if (this.fbGlobal || this.fbClassAttr)`, which is 2 on abc1234';
+    expect(validateCitedLines(entry(ok), opts)).toEqual([]);
+    const stale = 'the assert path in src/a.ts - the line `if (this.fbGlobal || this.fbClassAttr)`, which is 3 on abc1234';
+    const errors = validateCitedLines(entry(stale), opts);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('src/a.ts:3 on abc1234');
+  });
+  it('reports a commit it cannot read rather than passing it', () => {
+    const errors = validateCitedLines(entry("at src/a.ts:2 on fffffff the line `if (this.fbGlobal || this.fbClassAttr)`"), opts);
+    expect(errors[0]).toContain('cannot be read');
+  });
+});
