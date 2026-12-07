@@ -63,7 +63,7 @@ describe('a prefixed string literal is one literal, not a name and a string', ()
     // the control: a name that is just b, with no quote after it, is still a name
     it(`a bare b is still an undefined name on ${b}`, () => {
       const r = run('print(b)', b);
-      expect(r.notices).toMatch(/nothing assigned/);
+      expect(r.notices).toMatch(/this run never assigned/);
     });
   }
 });

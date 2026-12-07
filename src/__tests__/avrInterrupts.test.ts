@@ -78,13 +78,13 @@ describe('AVR boards without an interrupt table are loud', () => {
   const kinds = ['atmega328p-dip28', 'atmega32a-dip40', 'atmega16a-dip40', 'attiny85-dip8', 'attiny84-dip14', 'attiny2313-dip20'];
   const only = (board: string, body: string) => run(board, 'PD2', `void isr(){} void setup() { Serial.begin(115200); ${body} } void loop() { delay(20); }`, []).notices;
   it.each(kinds)('%s: digitalPinToInterrupt', (k) => {
-    expect(only(k, 'int n = digitalPinToInterrupt(2);').join('|')).toMatch(/digitalPinToInterrupt\(\) could not run/);
+    expect(only(k, 'int n = digitalPinToInterrupt(2);').join('|')).toMatch(/digitalPinToInterrupt\(\): the simulator did not model this fully/);
   });
   it.each(kinds)('%s: attachInterrupt', (k) => {
-    expect(only(k, 'attachInterrupt(0, isr, FALLING);').join('|')).toMatch(/attachInterrupt\(\) could not run/);
+    expect(only(k, 'attachInterrupt(0, isr, FALLING);').join('|')).toMatch(/attachInterrupt\(\): the simulator did not model this fully/);
   });
   it('detachInterrupt', () => {
-    expect(only('atmega328p-dip28', 'detachInterrupt(0);').join('|')).toMatch(/detachInterrupt\(\) could not run/);
+    expect(only('atmega328p-dip28', 'detachInterrupt(0);').join('|')).toMatch(/detachInterrupt\(\): the simulator did not model this fully/);
   });
   it('modelled boards stay silent', () => {
     for (const k of ['arduino-uno', 'arduino-nano', 'arduino-mega', 'arduino-pro-mini-5v']) expect(only(k, 'attachInterrupt(digitalPinToInterrupt(2), isr, FALLING); detachInterrupt(0);')).toEqual([]);

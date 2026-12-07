@@ -39,11 +39,11 @@ describe('pgm_read_*', () => {
   it('past the end is loud and reads 0', () => {
     const r = run(U, 'const uint8_t t[] PROGMEM = {1,2};', 'Serial.println(pgm_read_byte(&t[5]));');
     expect(r.out).toEqual(['0']);
-    expect(r.notices.join('|')).toMatch(/pgm_read_byte\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/pgm_read_byte\(\): the simulator did not model this fully/);
   });
   it('a word read that runs off the end of a byte table is loud', () => {
     const r = run(U, 'const uint8_t t[] PROGMEM = {1,2,3};', 'Serial.println(pgm_read_word(&t[2]));');
-    expect(r.notices.join('|')).toMatch(/pgm_read_word\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/pgm_read_word\(\): the simulator did not model this fully/);
   });
   it('the same sketch on ESP32', () => {
     expect(run('esp32-s3', 'const uint16_t w[] PROGMEM = {1000, 2000};', 'Serial.println(pgm_read_word(&w[1]));').out).toEqual(['2000']);
@@ -85,8 +85,8 @@ describe('more pgm cases', () => {
     expect(r).toEqual({ out: ['0', '0'], notices: [] });
   });
   it('strrchr_P and memchr_P stay loud under their base names', () => {
-    expect(run(U, 'const char s[] PROGMEM = "abca";', 'Serial.println(strrchr_P(s, 97) != 0);').notices.join('|')).toMatch(/strrchr\(\) could not run/);
-    expect(run(U, 'const char s[] PROGMEM = "abca";', 'Serial.println(memchr_P(s, 98, 4) != 0);').notices.join('|')).toMatch(/memchr\(\) could not run/);
+    expect(run(U, 'const char s[] PROGMEM = "abca";', 'Serial.println(strrchr_P(s, 97) != 0);').notices.join('|')).toMatch(/strrchr\(\): the simulator did not model this fully/);
+    expect(run(U, 'const char s[] PROGMEM = "abca";', 'Serial.println(memchr_P(s, 98, 4) != 0);').notices.join('|')).toMatch(/memchr\(\): the simulator did not model this fully/);
   });
 });
 
@@ -108,22 +108,22 @@ describe('pointer before the start of an array is loud', () => {
   it('pgm_read_byte(&t[-1])', () => {
     const r = run(U, T, 'Serial.println(pgm_read_byte(&t[-1]));');
     expect(r.out).toEqual(['0']);
-    expect(r.notices.join('|')).toMatch(/pgm_read_byte\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/pgm_read_byte\(\): the simulator did not model this fully/);
   });
   it('pgm_read_byte(t - 1)', () => {
     const r = run(U, T, 'Serial.println(pgm_read_byte(t - 1));');
     expect(r.out).toEqual(['0']);
-    expect(r.notices.join('|')).toMatch(/pgm_read_byte\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/pgm_read_byte\(\): the simulator did not model this fully/);
   });
   it('a plain library call with a pointer before the array, strlen(s - 1)', () => {
     const r = run(U, '', 'char s[] = "abc"; Serial.println(strlen(s - 1));');
     expect(r.out).toEqual(['0']);
-    expect(r.notices.join('|')).toMatch(/strlen\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/strlen\(\): the simulator did not model this fully/);
   });
   it('a pointer well past the end is loud, strlen(s + 10)', () => {
     const r = run(U, '', 'char s[] = "abc"; Serial.println(strlen(s + 10));');
     expect(r.out).toEqual(['0']);
-    expect(r.notices.join('|')).toMatch(/strlen\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/strlen\(\): the simulator did not model this fully/);
   });
   it('a pointer one past the end is still allowed for a library call (empty string)', () => {
     expect(run(U, '', 'char s[] = "abc"; Serial.println(strlen(s + 4));').notices).toEqual([]);
@@ -136,7 +136,7 @@ describe('pointer before the start of an array is loud', () => {
 describe('strstr_P', () => {
   it('is loud like strstr (pointer result not representable)', () => {
     const r = run(U, 'const char s[] PROGMEM = "abcdef";', 'Serial.println(strstr_P(s, "cd") != 0);');
-    expect(r.notices.join('|')).toMatch(/strstr\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/strstr\(\): the simulator did not model this fully/);
   });
 });
 

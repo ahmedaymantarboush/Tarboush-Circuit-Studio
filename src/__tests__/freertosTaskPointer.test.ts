@@ -58,7 +58,7 @@ void app_main(void) { xTaskCreate(no_such_function, "blink_task", 2048, NULL, 1,
 void blink_task(void *p) { while (1) { printf("WRONG\\n"); vTaskDelay(pdMS_TO_TICKS(100)); } }
 void app_main(void) { TaskFunction_t f = blink_task; xTaskCreate(f, "t", 2048, NULL, 1, NULL); }`, 400, ev);
     expect(log).not.toContain('WRONG');
-    expect(ev.some((e) => e.bus === 'Sim' && /xTaskCreate\(\) could not run/.test(e.summary))).toBe(true);
+    expect(ev.some((e) => e.bus === 'Sim' && /xTaskCreate\(\): the simulator did not model this fully/.test(e.summary))).toBe(true);
   });
   it('the task function is not started again when app_main creates it once', () => {
     const log = run(HEAD + `

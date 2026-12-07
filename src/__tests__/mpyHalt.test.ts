@@ -76,7 +76,7 @@ describe('a fallback value never turns into a halt', () => {
     const r = run(`${d}\nprint('after')`);
     expect(r.out[r.out.length - 1]).toBe('after');
     expect(r.out.join('|')).not.toMatch(/Traceback|ZeroDivision/);
-    expect(r.notices.some((x) => /could not compute|not implemented|could not run/.test(x))).toBe(true);
+    expect(r.notices.some((x) => /could not compute|not implemented|could not run|did not model this fully|the value itself is right/.test(x))).toBe(true);
   });
   it('a computed zero divisor and a computed false assert still halt', () => {
     expect(run("d = 0\nprint(5 // d)\nprint('after')").out.join('|')).toMatch(/ZeroDivisionError/);

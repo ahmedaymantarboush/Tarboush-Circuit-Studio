@@ -39,7 +39,7 @@ describe('itoa family', () => {
   });
   it('a buffer that is too small fails loudly and writes nothing', () => {
     const r = run('arduino-uno', `char s[3]; s[0] = 'x'; itoa(12345, s, 10); Serial.println(s[0]);`);
-    expect(r.notices.some((x) => /itoa\(\) could not run/.test(x))).toBe(true);
+    expect(r.notices.some((x) => /itoa\(\): the simulator did not model this fully/.test(x))).toBe(true);
     expect(r.out).toEqual(['x']);
   });
   it('dtostrf: fixed notation, width pads left, negative width pads right', () => {

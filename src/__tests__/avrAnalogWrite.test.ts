@@ -68,7 +68,7 @@ describe('analogWrite on AVR kinds without a PWM table is loud', () => {
     return (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary) + ' ' + String(x.detail ?? '')).join('|');
   };
   it.each(['atmega328p-dip28', 'atmega32a-dip40', 'atmega16a-dip40', 'attiny85-dip8', 'attiny84-dip14', 'attiny2313-dip20'])('%s', (k) => {
-    expect(notes(k, 1)).toMatch(/analogWrite\(\) could not run.*PWM pin table of /);
+    expect(notes(k, 1)).toMatch(/analogWrite\(\): the simulator did not model this fully.*PWM pin table of /);
   });
   it('modelled AVR boards and ESP32 are silent', () => {
     for (const b of ['arduino-uno', 'arduino-nano', 'arduino-mega', 'arduino-pro-mini-5v', 'esp32-s3']) expect(notes(b, 4)).toBe('');

@@ -89,13 +89,13 @@ describe('a read of a name nothing assigned is loud (python raises NameError)', 
 // itself, which stays as it is and is recorded in the row.
 describe('a postfix increment on a name nothing assigned says the name is not defined', () => {
   for (const [k, src] of Object.entries({ postfix_alone: 'nope++', postfix_then_print: 'nope++\nprint(nope)' })) {
-    for (const b of BOARDS) it(`${k} on ${b}`, () => expect(run(src, b).notices, 'a notice, never a silent 1').toMatch(/nothing assigned/));
+    for (const b of BOARDS) it(`${k} on ${b}`, () => expect(run(src, b).notices, 'a notice, never a silent 1').toMatch(/this run never assigned/));
   }
   // the value the simulator has always produced stays what it was: the notice is the whole change
   for (const b of BOARDS) it(`nope++ then print(nope) still prints 1 on ${b}`, () => {
     const r = run('nope++\nprint(nope)', b);
     expect(r.out).toEqual(['1']);
-    expect(r.notices).toMatch(/nothing assigned/);
+    expect(r.notices).toMatch(/this run never assigned/);
   });
 });
 
@@ -105,7 +105,7 @@ describe('a bare call of a name nothing bound says the name is undefined, not th
   for (const b of BOARDS) {
     it(`bare call on ${b}`, () => {
       const n = run('nope()', b).notices;
-      expect(n, 'the undefined-name notice, which names the read').toMatch(/nothing assigned/);
+      expect(n, 'the undefined-name notice, which names the read').toMatch(/this run never assigned/);
       expect(n, 'never the unmodelled-call notice').not.toMatch(/not implemented in the simulator/);
     });
     // a bound name keeps the unmodelled-call notice: silence here would hide a real simulator gap, and the undefined-name
@@ -113,16 +113,16 @@ describe('a bare call of a name nothing bound says the name is undefined, not th
     it(`call of a builtin the simulator does not model on ${b}`, () => {
       const n = run('compile("1")', b).notices;
       expect(n).toMatch(/returned 0 and did nothing/);
-      expect(n).not.toMatch(/nothing assigned/);
+      expect(n).not.toMatch(/this run never assigned/);
     });
     it(`call of an imported name on ${b}`, () => {
       const n = run('from machine import freq\nfreq()', b).notices;
       expect(n).toMatch(/returned 0 and did nothing/);
-      expect(n).not.toMatch(/nothing assigned/);
+      expect(n).not.toMatch(/this run never assigned/);
     });
     it(`call of a defined function with the wrong argument count on ${b}`, () => {
       const n = run('def f(a):\n    return a\nf()', b).notices;
-      expect(n).not.toMatch(/nothing assigned/);
+      expect(n).not.toMatch(/this run never assigned/);
     });
   }
 });

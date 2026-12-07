@@ -65,7 +65,7 @@ describe('sizeof(struct)', () => {
   });
   it('a 2D member with a non-literal dimension is loud', () => {
     const r = one(U, 'const int K = 3; struct V { char m[2][K]; };', 'sizeof(V)');
-    expect(r.notices.join('|')).toMatch(/sizeof\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/sizeof\(\): the simulator did not model this fully/);
   });
   it('8-byte members keep 8-byte alignment on ESP32-S3 and C3 (cap is 8)', () => {
     for (const b of [E, 'esp32-c3']) {
@@ -75,7 +75,7 @@ describe('sizeof(struct)', () => {
   });
   it('flexible array member is loud', () => {
     const r = one(U, 'struct X { int n; char d[]; };', 'sizeof(X)');
-    expect(r.notices.join('|')).toMatch(/sizeof\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/sizeof\(\): the simulator did not model this fully/);
   });
   it('empty struct is 1 byte (C++)', () => {
     expect(one(U, 'struct Z { };', 'sizeof(Z)').out).toEqual(['1']);
@@ -90,17 +90,17 @@ describe('sizeof(struct)', () => {
   it('bit-field struct is loud, never a wrong number', () => {
     const r = one(U, 'struct F { uint8_t a : 3; uint8_t b : 5; };', 'sizeof(F)');
     expect(r.notices.join('|')).toMatch(/bit-field/);
-    expect(r.notices.join('|')).toMatch(/sizeof\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/sizeof\(\): the simulator did not model this fully/);
     expect(r.out).toEqual(['0']);
   });
   it('struct with a nested union member is loud', () => {
     const r = one(U, 'struct G { char a; union { int i; char c; } u; };', 'sizeof(G)');
-    expect(r.notices.join('|')).toMatch(/sizeof\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/sizeof\(\): the simulator did not model this fully/);
     expect(r.out).toEqual(['0']);
   });
   it('struct with a non-literal array size is loud', () => {
     const r = one(U, '#define N 4\nconst int M = 4; struct H { char a; char b[M]; };', 'sizeof(H)');
-    expect(r.notices.join('|')).toMatch(/sizeof\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/sizeof\(\): the simulator did not model this fully/);
   });
   it('a #define array size is a literal and works', () => {
     expect(one(U, '#define N 4\nstruct H { char a; char b[N]; };', 'sizeof(H)')).toEqual({ out: ['5'], notices: [] });

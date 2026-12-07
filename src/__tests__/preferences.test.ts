@@ -72,16 +72,16 @@ describe('Preferences', () => {
   it('a key longer than 15 characters fails loudly', () => {
     const r = run('', P('Serial.println(p.putInt("abcdefghijklmnop", 1));'));
     expect(r.out).toEqual(['0']);
-    expect(r.notices.join('|')).toMatch(/Preferences\.putInt\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/Preferences\.putInt\(\): the simulator did not model this fully/);
     expect(run('', P('Serial.println(p.putInt("abcdefghijklmno", 1));')).out).toEqual(['4']);
   });
   it('a namespace longer than 15 characters fails loudly', () => {
     const r = run('', 'Serial.println(p.begin("abcdefghijklmnop", false));');
     expect(r.out).toEqual(['0']);
-    expect(r.notices.join('|')).toMatch(/Preferences\.begin\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/Preferences\.begin\(\): the simulator did not model this fully/);
   });
   it('64-bit values are loud, not stored wrong', () => {
-    expect(run('', P('p.putLong64("k", 5);')).notices.join('|')).toMatch(/Preferences\.putLong64\(\) could not run/);
+    expect(run('', P('p.putLong64("k", 5);')).notices.join('|')).toMatch(/Preferences\.putLong64\(\): the simulator did not model this fully/);
   });
   it('an unmodelled method is loud', () => {
     expect(run('', P('p.freeEntries();')).notices.join('|')).toMatch(/Preferences\.freeEntries\(\) is not implemented/);

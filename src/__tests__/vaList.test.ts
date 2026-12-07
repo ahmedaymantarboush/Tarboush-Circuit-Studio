@@ -78,7 +78,7 @@ describe('variadic argument conversions', () => {
   });
   it('vsnprintf into the middle of a buffer is refused loudly', () => {
     const g = 'void f(const char *fmt, ...) { char b[16]; va_list ap; va_start(ap, fmt); vsnprintf(b + 2, 8, fmt, ap); va_end(ap); }';
-    expect(run(U, g, 'f("%d", 1);').notices.join('|')).toMatch(/vsnprintf\(\) could not run/);
+    expect(run(U, g, 'f("%d", 1);').notices.join('|')).toMatch(/vsnprintf\(\): the simulator did not model this fully/);
   });
 });
 
@@ -86,14 +86,14 @@ describe('variadic misuse is loud', () => {
   it('reading more arguments than were passed', () => {
     const r = run(U, SUM, 'Serial.println(sum(3, 1, 2));');
     expect(r.out).toEqual(['3']);
-    expect(r.notices.join('|')).toMatch(/va_arg\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/va_arg\(\): the simulator did not model this fully/);
   });
   it('va_start outside a variadic function', () => {
     const r = run(U, '', 'va_list ap; va_start(ap, 1);');
-    expect(r.notices.join('|')).toMatch(/va_start\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/va_start\(\): the simulator did not model this fully/);
   });
   it('vsnprintf without a va_list', () => {
     const r = run(U, '', 'char b[8]; vsnprintf(b, sizeof(b), "%d", 5);');
-    expect(r.notices.join('|')).toMatch(/vsnprintf\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/vsnprintf\(\): the simulator did not model this fully/);
   });
 });

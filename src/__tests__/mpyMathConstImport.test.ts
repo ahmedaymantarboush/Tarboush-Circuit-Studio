@@ -68,7 +68,7 @@ describe('a name the program binds itself wins over the import', () => {
   it('a lambda parameter named pi is the parameter', () =>
     expect(run('from math import pi\nf = lambda pi: pi * 2\nprint(f(3))')).toEqual({ out: ['6'], notices: [] }));
   it('a lambda parameter named pi among other parameters is the parameter', () =>
-    expect(run('from math import pi\nf = lambda a, pi: a + pi\nprint(f(1, 2))')).toEqual({ out: ['3'], notices: ['Python limit() could not run in the simulator a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong. The code is not wrong for real hardware.'] }));
+    expect(run('from math import pi\nf = lambda a, pi: a + pi\nprint(f(1, 2))')).toEqual({ out: ['3'], notices: ['Python limit(): the simulator did not model this fully a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong. The simulator did not model this fully, so the result may differ from python3.'] }));
   // the comprehension itself is not modelled (its own row: the notice says so and the result is wrong on base too), so this pins only
   // that the loop variable is treated as a binding: the line must read as it does without the constant, [0], not [2.718281828459045].
   it('a comprehension target named e is a binding, not the constant', () => {

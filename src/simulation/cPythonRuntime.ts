@@ -6342,7 +6342,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.undefinedNames.add(name);
     this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id,
       summary: `${name} is not defined`,
-      detail: `The program read ${name}, which nothing assigned, so MicroPython raises NameError at that read (the simulator reads it as 0 and carries on). Said once per name per run.` });
+      detail: `The program read ${name}, which this run never assigned, so MicroPython would raise NameError at that read; the simulator reads it as 0 and carries on. Said once per name per run.` });
   }
 
   /** Initial value of a declaration: coerced to the declared kind (a char stored in an int is its number). */
@@ -7654,7 +7654,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (typeof l !== 'number' || typeof r !== 'number') return undefined;
     const zero = (): { v: any } => ({ v: this.pyErr('ZeroDivisionError', 'divide by zero') });
     const exact = (v: number): { v: any } => (Number.isInteger(l) && Number.isInteger(r) && Number.isFinite(v) && !Number.isSafeInteger(v) ? { v: this.libcFail(opName, 'the integer result is beyond 2**53, which the simulator cannot hold exactly (MicroPython keeps big integers); 0 was returned', 0) } : { v });
-    const floatShown = (v: number): { v: any } => (Number.isInteger(v) ? { v: this.libcFail('float-print', `a float result of ${opName} that is a whole number is shown without the ".0" MicroPython prints (the simulator keeps no int/float types); the value itself is right`, v) } : { v });
+    const floatShown = (v: number): { v: any } => (Number.isInteger(v) ? { v: (this.notify('float-print', `a float result of ${opName} that is a whole number is shown without the ".0" MicroPython prints (the simulator keeps no int/float types); the value itself is right`), v) } : { v });
     const mixed = (v: number): { v: any } => (Number.isInteger(l) && Number.isInteger(r) ? exact(v) : floatShown(v));
     switch (op) {
       case '+': return mixed(l + r);
@@ -7988,7 +7988,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (name === 'int' || name === 'float' || name === 'round') {
         const v = args[0];
         const txt = v instanceof CChar ? v.toString() : v;
-        const wholeFloat = (x: number): number => (Number.isInteger(x) ? this.libcFail('float-print', `a float that is a whole number is shown without the ".0" MicroPython prints (the simulator keeps no int/float types); the value itself is right`, x) : x);
+        const wholeFloat = (x: number): number => (Number.isInteger(x) ? (this.notify('float-print', `a float that is a whole number is shown without the ".0" MicroPython prints (the simulator keeps no int/float types); the value itself is right`), x) : x);
         const half = (x: number): number => { const f0 = Math.floor(x); const d = x - f0; return d < 0.5 ? f0 : d > 0.5 ? f0 + 1 : f0 % 2 === 0 ? f0 : f0 + 1; }; // round half to even, as Python
         if (name === 'int') {
           if (args.length === 0) return 0;
@@ -8011,7 +8011,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (args.length === 1) return half(v);
         if (!Number.isFinite(args[1])) return this.libcFail('round', 'round() with an ndigits that is inf or nan raises TypeError in MicroPython; 0 was returned', 0);
         const nd = Math.max(-400, Math.min(400, Math.trunc(args[1]))); // a scale of 10**400 is beyond a double: the result is 0 anyway
-        if (Number.isInteger(v)) return nd >= 0 ? this.libcFail('float-print', 'round(x, n) of a whole number: if x is a float MicroPython prints it with ".0" (the simulator keeps no int/float types); the value itself is right', v) : nd < -308 ? 0 : half(v / 10 ** -nd) * 10 ** -nd;
+        if (Number.isInteger(v)) return nd >= 0 ? (this.notify('float-print', 'round(x, n) of a whole number: if x is a float MicroPython prints it with ".0" (the simulator keeps no int/float types); the value itself is right'), v) : nd < -308 ? 0 : half(v / 10 ** -nd) * 10 ** -nd;
         if (nd < 0) return wholeFloat(nd < -308 ? 0 : half(v / 10 ** -nd) * 10 ** -nd);
         if (nd > 100) return v;
         return wholeFloat(Number(v.toFixed(nd)));
@@ -8620,6 +8620,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.libcFail('Python limit', text, 0);
   }
 
+  /** A note whose value is right and whose representation differs: it is not a failure, so it carries no failure wording. */
+  private notify(name: string, detail: string): void {
+    const key = `${name}:${detail}`;
+    if (this.unsupportedSeen.has(key)) return;
+    this.unsupportedSeen.add(key);
+    this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${name}: the value is right, the way it is shown differs`, detail });
+  }
+
   private libcFail(name: string, reason: string, fallback: any): any {
     if (name !== 'except') this.fbCount++;
     const key = `${name}:${reason}`;
@@ -8628,8 +8636,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       this.callbacks.onProtocolEvent({
         bus: 'Sim',
         boardId: this.board.id,
-        summary: `${name}() could not run in the simulator`,
-        detail: `${reason}. The code is not wrong for real hardware.`,
+        summary: `${name}(): the simulator did not model this fully`,
+        detail: `${reason}. The simulator did not model this fully, so the result may differ from python3.`,
       });
     }
     return fallback;
@@ -8935,7 +8943,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       bus: 'Sim',
       boardId: this.board.id,
       summary: `${name}() is not implemented in the simulator`,
-      detail: 'The call returned 0 and did nothing. The code is not wrong for real hardware; the simulator cannot run this function yet.',
+      detail: 'The call returned 0 and did nothing. The simulator did not model this fully, so the result may differ from python3.',
     });
   }
 

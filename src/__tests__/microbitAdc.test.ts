@@ -58,7 +58,7 @@ describe.each(['microbit-v2', 'microbit-v1'])('%s MicroPython (from microbit imp
   it('an unmodelled pin method is loud, not a silent 0 (notice names the method)', () => {
     const r = readPy(kind, 'from microbit import *\nprint(pin0.set_touch_mode(1))');
     const notes = (r.e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary)).join('|');
-    expect(notes).toMatch(/Pin\.set_touch_mode\(\) could not run/);
+    expect(notes).toMatch(/Pin\.set_touch_mode\(\): the simulator did not model this fully/);
   });
 });
 
@@ -68,7 +68,7 @@ describe('read_analog is micro:bit only', () => {
       boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
       fileGroups: { g: [{ name: 'main.py', content: 'from machine import Pin\np = Pin(2)\nprint(p.read_analog())' }] }, components: [], wires: [] } as any);
     for (let i = 0; i < 4; i++) e.step(20);
-    expect((e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary)).join('|')).toMatch(/Pin\.read_analog\(\) could not run/);
+    expect((e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary)).join('|')).toMatch(/Pin\.read_analog\(\): the simulator did not model this fully/);
   });
   it('a pin number the micro:bit does not have (pin30) is not turned into a pin object', () => {
     const r = readPy('microbit-v2', 'from microbit import *\nprint(pin30.read_analog())');

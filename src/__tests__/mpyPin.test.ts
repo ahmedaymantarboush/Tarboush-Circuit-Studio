@@ -27,7 +27,7 @@ describe('machine.Pin', () => {
   it('toggle() on a pin that is not an output says so and changes nothing', () => {
     const r = run(S3, 'p = Pin(4, Pin.IN)\np.toggle()\nprint(p.value())');
     expect(r.out).toEqual(['0']);
-    expect(r.notices.join('|')).toMatch(/Pin\.toggle\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/Pin\.toggle\(\): the simulator did not model this fully/);
   });
   it('toggle() on a Pin made without a mode says so', () => {
     expect(run(S3, 'p = Pin(4)\np.toggle()\nprint(p.value())').notices.join('|')).toMatch(/Pin\.toggle/);
@@ -50,14 +50,14 @@ describe('machine.Pin', () => {
   it('Pin.irq is refused loudly, with the handler not run', () => {
     const r = run(S3, 'p = Pin(4, Pin.IN)\np.irq(Pin.IRQ_FALLING)\nprint(5)');
     expect(r.out).toEqual(['5']);
-    expect(r.notices.join('|')).toMatch(/Pin\.irq\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/Pin\.irq\(\): the simulator did not model this fully/);
   });
   it('Pin.PULL_DOWN and Pin.OPEN_DRAIN are named as not modelled', () => {
     expect(run(S3, 'p = Pin(4, Pin.IN, Pin.PULL_DOWN)\nprint(1)').notices.join('|')).toMatch(/Pin\(\) pull-down/);
     expect(run(S3, 'p = Pin(4, Pin.OPEN_DRAIN)\nprint(1)').notices.join('|')).toMatch(/Pin\(\) open-drain/);
   });
   it('a Pin method that is not modelled is named, not silent', () => {
-    expect(run(S3, 'p = Pin(2, Pin.OUT)\np.mode()\nprint(1)').notices.join('|')).toMatch(/Pin\.mode\(\) could not run/);
+    expect(run(S3, 'p = Pin(2, Pin.OUT)\np.mode()\nprint(1)').notices.join('|')).toMatch(/Pin\.mode\(\): the simulator did not model this fully/);
   });
   it('Pin.init(Pin.OUT) switches the pin to an output', () => {
     expect(run(S3, 'p = Pin(2)\np.init(Pin.OUT)\np.toggle()\nprint(p.value())').out).toEqual(['1']);
@@ -74,13 +74,13 @@ describe('machine.PWM', () => {
   it('reading freq before it is set says so', () => {
     const r = run(S3, 'pw = PWM(Pin(2))\nprint(pw.freq())');
     expect(r.out).toEqual(['0']);
-    expect(r.notices.join('|')).toMatch(/PWM\.freq\(\) could not run/);
+    expect(r.notices.join('|')).toMatch(/PWM\.freq\(\): the simulator did not model this fully/);
   });
   it('reading duty before it is set says so', () => {
-    expect(run(S3, 'pw = PWM(Pin(2))\nprint(pw.duty())').notices.join('|')).toMatch(/PWM\.duty\(\) could not run/);
+    expect(run(S3, 'pw = PWM(Pin(2))\nprint(pw.duty())').notices.join('|')).toMatch(/PWM\.duty\(\): the simulator did not model this fully/);
   });
   it('an unknown PWM method is named', () => {
-    expect(run(S3, 'pw = PWM(Pin(2))\npw.duty_ns(5)\nprint(1)').notices.join('|')).toMatch(/PWM\.duty_ns\(\) could not run/);
+    expect(run(S3, 'pw = PWM(Pin(2))\npw.duty_ns(5)\nprint(1)').notices.join('|')).toMatch(/PWM\.duty_ns\(\): the simulator did not model this fully/);
   });
 });
 
@@ -105,9 +105,9 @@ describe('machine.ADC', () => {
     expect(o).toBe((raw << 4) | (raw >> 8));
   });
   it('ADC.read() on a Pico is not a MicroPython method here and is named', () => {
-    expect(run('rp2040-pico', 'a = ADC(Pin(26))\nprint(a.read())').notices.join('|')).toMatch(/ADC\.read\(\) could not run/);
+    expect(run('rp2040-pico', 'a = ADC(Pin(26))\nprint(a.read())').notices.join('|')).toMatch(/ADC\.read\(\): the simulator did not model this fully/);
   });
   it('ADC.atten is named as not modelled', () => {
-    expect(run(S3, 'a = ADC(Pin(4))\na.atten(3)\nprint(1)').notices.join('|')).toMatch(/ADC\.atten\(\) could not run/);
+    expect(run(S3, 'a = ADC(Pin(4))\na.atten(3)\nprint(1)').notices.join('|')).toMatch(/ADC\.atten\(\): the simulator did not model this fully/);
   });
 });
