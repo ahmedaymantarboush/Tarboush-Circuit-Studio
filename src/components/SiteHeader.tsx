@@ -108,7 +108,7 @@ export const LangToggle: React.FC<{ uiLang: UiLang; onChange: (l: UiLang) => voi
         style={{ padding: '3px 5px', marginInlineStart: -1 }}
         onClick={() => setOpen((v) => !v)}
       >
-        <span style={{ fontSize: 9, lineHeight: 1 }}>▾</span>
+        <span style={{ fontSize: 11, lineHeight: 1 }}>▾</span>
       </button>
       {open && (
         <>
