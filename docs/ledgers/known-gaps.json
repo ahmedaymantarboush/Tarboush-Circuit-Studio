@@ -2391,6 +2391,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Take a dot after a numeric literal as member access the way `(7.5).imag` already is, or qualify the doc sentence to the spellings that work. Pin both spellings (bare literal and parenthesised) in mpyUnmodelledRead.test.ts, since the parenthesised one passes today and the bare one is wrong.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-assert-names-an-uncomputed-value-for-a-skip",
+      "area": "firmware",
+      "summary": "The assert path at cPythonRuntime.ts:7234 has the same conflation row 13 removed from pyErr: `if (this.fbGlobal || this.fbClassAttr || this.taintMark() !== this.stmtMark)` renders one sentence, \"the simulator could not compute a value this assert uses, and that value may be what failed here\", so a statement the simulator skipped (__note, the fbGlobal cause) before an assert is reported as an uncomputed value. Found by inspection while fixing row 13; the sentence is false on the skip cause and on the class-attribute cause in the same way, and the assert is suppressed in all three cases, which is the behaviour that must stay.",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Give the assert path the three-cause split pyErr now has (skipped / this statement used an uncomputed value / a class attribute earlier in the run), keep the suppression identical, and pin the notice text for all three, as mpyPyErrCause.test.ts does for pyErr.",
+      "added": "2026-12-07"
     }
   ]
 }
