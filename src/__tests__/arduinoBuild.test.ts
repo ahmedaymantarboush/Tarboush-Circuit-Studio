@@ -134,6 +134,50 @@ describe('runArduinoBuild', () => {
     expect(fs.readdirSync(root).filter((f) => f.startsWith('arduino-build-'))).toEqual([]);
   });
 
+  it('refuses a sketch file whose derived folder name would leave the temp root, by shape', async () => {
+    // "...ino" strips to '..', ".ino" to '', "..ino" to '.' - each would put the copy outside the temp root.
+    for (const f of ['...ino', '.ino', '..ino']) {
+      const src = path.join(tmp, `bad${f.replace(/[^A-Za-z0-9]/g, 'x')}`);
+      fs.mkdirSync(src);
+      fs.writeFileSync(path.join(src, f), 'void setup(){}\nvoid loop(){}\n');
+      await expect(runArduinoBuild(root, projects, { fqbn: 'arduino:avr:uno', sketchPath: src }, {})).rejects.toMatchObject({ code: 'bad-sketch' });
+      // nothing was copied out: no .ino anywhere beside the temp root, and no build folder left behind
+      expect(fs.readdirSync(tmp).filter((n) => n.endsWith('.ino'))).toEqual([]);
+      expect(fs.readdirSync(root).filter((n) => n.startsWith('arduino-build-'))).toEqual([]);
+    }
+  });
+
+  it('accepts a 64-character sketch name and refuses 65', async () => {
+    const okName = 'a'.repeat(64);
+    const src = path.join(tmp, 'len-ok');
+    fs.mkdirSync(src);
+    fs.writeFileSync(path.join(src, `${okName}.ino`), 'void setup(){}\nvoid loop(){}\n');
+    const r = await runArduinoBuild(root, projects, { fqbn: 'arduino:avr:uno', sketchPath: src }, {});
+    expect(r.ok).toBe(true);
+
+    const tooLong = 'b'.repeat(65);
+    const src2 = path.join(tmp, 'len-bad');
+    fs.mkdirSync(src2);
+    fs.writeFileSync(path.join(src2, `${tooLong}.ino`), 'void setup(){}\nvoid loop(){}\n');
+    await expect(runArduinoBuild(root, projects, { fqbn: 'arduino:avr:uno', sketchPath: src2 }, {})).rejects.toMatchObject({ code: 'bad-sketch' });
+  });
+
+  it('applies the sketch size cap to a folder, not only to pasted text', async () => {
+    const src = path.join(tmp, 'BigSketch');
+    fs.mkdirSync(src);
+    fs.writeFileSync(path.join(src, 'BigSketch.ino'), 'void setup(){}\nvoid loop(){}\n');
+    fs.writeFileSync(path.join(src, 'blob.h'), Buffer.alloc(600 * 1024, 0x41));
+    await expect(runArduinoBuild(root, projects, { fqbn: 'arduino:avr:uno', sketchPath: src }, {})).rejects.toMatchObject({ code: 'bad-sketch' });
+  });
+
+  it('reports a broken link in the sketch folder as bad-sketch, not a raw filesystem error', async () => {
+    const src = path.join(tmp, 'Linky');
+    fs.mkdirSync(src);
+    fs.writeFileSync(path.join(src, 'Linky.ino'), 'void setup(){}\nvoid loop(){}\n');
+    fs.symlinkSync(path.join(tmp, 'does-not-exist.h'), path.join(src, 'dangling.h'));
+    await expect(runArduinoBuild(root, projects, { fqbn: 'arduino:avr:uno', sketchPath: src }, {})).rejects.toMatchObject({ code: 'bad-sketch' });
+  });
+
   it('returns the compiler own errors, with the user file name and line, when the sketch does not compile', async () => {
     fs.writeFileSync(mode, 'fail');
     const r = await build();
