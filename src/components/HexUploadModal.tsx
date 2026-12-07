@@ -119,9 +119,11 @@ export const HexUploadModal: React.FC<Props> = ({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" style={{ maxWidth: 920 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
+          {/* The header wraps between its pieces, never inside the board name: at phone width the name used to break at its
+              hyphen as "ESP32-/C3", which reads as a typo in the product name at the top of the dialog. */}
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, minWidth: 0, fontWeight: 700, fontSize: 14 }}>
             <FileCode2 size={17} color="#c084fc" />
-            {hx('title')} — <span dir="ltr">{boardDef.shortName}</span>
+            <span style={{ minWidth: 0 }}>{hx('title')} <span style={{ whiteSpace: 'nowrap' }}>— <span dir="ltr">{boardDef.shortName}</span></span></span>
           </div>
           <button className="btn btn-sm" onClick={onClose}>
             <X size={14} /> {hx('close')}
