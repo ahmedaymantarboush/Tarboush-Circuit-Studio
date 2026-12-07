@@ -2446,6 +2446,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Mirror the bytes branch that the row quotes - cPythonRuntime.ts:7703, the one that says 'a bytes value repeats only by a whole number (TypeError in MicroPython); 0 was used' - and not the second bytes message at cPythonRuntime.ts:7781, which says the value was left unchanged. Use 0 rather than the truncated 2, because [] is visibly wrong on the screen and [1, 1] is not. Cover the float repeat of a list and of a string, which behave the same way ('ab' * 2.5 prints 'abab' with no notice). Do not cover a tuple here: tuples do not repeat at all, float or not, so a test written for this row would measure a different defect - see fw-mpy-tuple-repeat-not-modelled.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-tuple-repeat-not-modelled",
+      "area": "firmware",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "summary": "A tuple does not repeat at all, and the program is told the tuple is not modelled instead. Measured on 265f461c: (1, 2) * 2 prints '1 2' and (1, 2) * 2.5 prints '1 2', neither repeats, and both print the tuple-not-modelled notice. python3 prints (1, 2, 1, 2) for the first. This is worse than the float truncation in fw-mpy-float-repeat-count-truncated-silently, because it is wrong for whole numbers too - the notice is honest about the model, but a reader who trusts it still gets one copy of the values where the language gives two.",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Model repetition for a tuple the way a list already is: a whole-number count repeats the values, and a float count is refused like the list's rather than silently returning the values once (see fw-mpy-float-repeat-count-truncated-silently). The tuple-not-modelled notice stops firing for this shape. Pin three: (1, 2) * 2 gives four values, (1, 2) * 0 gives an empty tuple, and (1, 2) * 2.5 refuses instead of returning the values once. Check whether the same path is what keeps tuples out of other sequence operations before widening the fix.",
+      "added": "2026-12-07"
     }
   ]
 }
