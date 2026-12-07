@@ -3259,16 +3259,20 @@ function transpileMicroPythonToCLike(src: string): string {
       // null, so the line takes the old loud path, while a tuple element contributes nothing because a scalar is never equal
       // to a tuple. A group without a comma is not a tuple in python either, so `(1)` is the scalar 1 and `(f())` is the
       // call's value. A leading bracket is a list literal, which python3 refuses as a key or an element.
-      const bracePlan = (raw: string[]): string[] | null => {
+      const bracePlan = (raw: string[], left: string): string[] | null => {
+        // a literal on the left cannot be a tuple, so a tuple element cannot match it; a name can, and dropping the element
+        // there answered False where python3 answers True (`k = (1, 2)` / `k in {(1, 2)}`), measured on 71a5cfec
+        const leftIsLiteral = /^-?\d+(?:\.\d+)?$/.test(left) || /^\u0001\d+\u0001$/.test(left);
         const out: string[] = [];
         for (const it of raw) {
           const colon = topColon(it);
           const isDict = colon >= 0;
           let k = (isDict ? it.slice(0, colon) : it).trim();
-          const group = wholeGroup(k);
-          if (group !== null) {
-            if (hasTopComma(group)) { if (isDict) return null; continue; }
-            k = group.trim();
+          for (let g = wholeGroup(k); g !== null; g = wholeGroup(k)) k = g.trim(); // ((1, 2)) is the tuple (1, 2)
+          if (hasTopComma(k)) { // a tuple
+            if (isDict) return null; // a tuple key stays on the loud path
+            if (/[[\]]/.test(k) || !leftIsLiteral) return null; // unhashable in python3, or the left operand may be a tuple
+            continue; // a scalar is never equal to a tuple, so the element cannot match
           }
           if (/^\[/.test(k)) return null;
           out.push(k);
@@ -3280,7 +3284,7 @@ function transpileMicroPythonToCLike(src: string): string {
       const seqMakeFor = (isBrace: boolean) => (a: string, n: string, b: string, m0: string): string => { // b is the text between the delimiters
         const raw = seqItems(b);
         if (!isBrace && raw.length === 1 && !/,\s*$/.test(b)) return `${a}${n ? ' not' : ''} in (${b})`; // (expr) is not a tuple
-        const items = isBrace ? bracePlan(raw) : raw;
+        const items = isBrace ? bracePlan(raw, a) : raw;
         if (items === null) return m0; // a tuple key or a list literal: the old loud path takes it
         return `${n ? '!' : ''}__inseq(${a}${items.length ? ', ' + items.join(', ') : ''})`;
       };
