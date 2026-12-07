@@ -3779,7 +3779,14 @@ function transpileMicroPythonToCLike(src: string): string {
     {
       const lr = rewriteLists(line);
       if (lr.text !== line) {
-        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*(\w+)(?![\w(])/g, '__listrep(__list($1), $2)');
+        // the count is a whole number, a float literal or a name: `(\w+)` alone matched the `2` of `2.5` and dropped the `.5`, so a
+        // list repeated by a float literal was built with the truncated count and printed a list python3 never produces. A float
+        // literal is refused here, because a JS number has no float-ness left to check at runtime (`2.0` is `2`); a computed
+        // float (a division, a name) reaches the refusal in repeatList instead.
+        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*(\d+\.\d*(?:[eE][+-]?\d+)?|\w+)(?![\w(])/g, (m, body, cnt: string) => {
+          if (/^\d+\.\d*(?:[eE][+-]?\d+)?$/.test(cnt)) { emit('__note("a list repeats only by a whole number (TypeError in MicroPython); 0 was used");'); return '0'; }
+          return `__listrep(__list(${body}), ${cnt})`;
+        });
       }
       if (lr.slice) emit('__note("slicing a list or string (x[a:b]) is not modelled; the value printed here is not the slice");');
     }
@@ -8011,7 +8018,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         for (const e of val.slice()) cur.push(e);
         return { v: cur };
       }
-      if (op === '*=' && typeof val === 'number') { const rr = this.repeatListChecked(cur, val); if (rr) { cur.length = 0; for (const e of rr) cur.push(e); } return { v: cur }; }
+      if (op === '*=' && typeof val === 'number') {
+        if (Number.isFinite(val) && !Number.isInteger(val)) return { v: this.libcFail('TypeError', 'a list repeats only by a whole number (TypeError in MicroPython); the list was left unchanged', cur) };
+        const rr = this.repeatListChecked(cur, val); if (rr) { cur.length = 0; for (const e of rr) cur.push(e); } return { v: cur };
+      }
       return { v: this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; the list was left unchanged`, cur) };
     }
     if (textCur) {
@@ -8042,7 +8052,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     return undefined;
   }
+  /** The value position (`[1] * 2.0`, `__listrep`): a list repeats only by a whole number, so a float count is refused with the
+   * 0 the sentence names, as the bytes repeat refuses one, instead of being truncated into a list python3 never produces. */
   private repeatList(src: any[], n0: number): any {
+    // after the inf/nan case below, which has its own sentence and its own empty list: a count that is not a length at all is not
+    // the same refusal as a float count, and swapping the two orders would change what that notice promises
+    if (Number.isFinite(n0) && !Number.isInteger(n0)) return this.libcFail('TypeError', 'a list repeats only by a whole number (TypeError in MicroPython); 0 was used', 0);
     return this.repeatListChecked(src, n0) ?? mkList([]);
   }
   /** src * n, or null (after a loud notice) when the count is refused; the caller decides what a refusal leaves behind. */
