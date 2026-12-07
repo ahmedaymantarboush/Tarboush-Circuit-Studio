@@ -167,6 +167,9 @@ export async function arduinoBoards(root, options = {}) {
 }
 
 const SKETCH_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\.ino$/;
+// The folder name derived from a .ino file, checked by shape for the same reason: it becomes a directory
+// inside the temp root, and a name that is not a plain word must never reach path.join.
+const SKETCH_BASE_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
 
 /**
  * Put the sketch where arduino-cli expects it: <tmp>/<Name>/<Name>.ino. arduino-cli requires the folder and the
@@ -187,14 +190,35 @@ function stageSketch(buildRoot, req) {
     const inos = fs.readdirSync(src).filter((f) => f.toLowerCase().endsWith('.ino'));
     if (!inos.length) throw new ArduinoError('bad-sketch', `${src} has no .ino file in it.`);
     const main = inos.includes(`${path.basename(src)}.ino`) ? `${path.basename(src)}.ino` : inos[0];
+    // The name becomes a folder inside the temp root, so it is checked by shape rather than by patching one case:
+    // a file called "...ino" strips to '..', and path.join(buildRoot, '..') is the data dir, outside the temp root.
     const name = path.basename(main, '.ino');
+    if (!SKETCH_BASE_RE.test(name)) {
+      throw new ArduinoError(
+        'bad-sketch',
+        `The sketch file ${main} cannot be built: a sketch name must be letters, digits, dot, dash or underscore, must not start with a dot, and must be at most 64 characters before .ino.`,
+      );
+    }
     const dest = path.join(buildRoot, name);
     fs.mkdirSync(dest, { recursive: true });
     // Flat copy: files only. A sketch that carries subfolders (a src/ tree, libraries) is copied as files here and
     // the build will say what it cannot find, rather than us silently building a different shape than the user has.
+    // The size cap is the same one the pasted-text branch uses: a folder is not a way around it.
+    let copied = 0;
     for (const f of fs.readdirSync(src)) {
       const from = path.join(src, f);
-      if (!fs.statSync(from).isFile()) continue;
+      let st;
+      try {
+        st = fs.statSync(from);
+      } catch {
+        // A broken link (or anything else we cannot stat) is the sketch's problem, not a 500 with a system message.
+        throw new ArduinoError('bad-sketch', `${f} in ${src} cannot be read: a broken link, or something that is not a file.`);
+      }
+      if (!st.isFile()) continue;
+      copied += st.size;
+      if (copied > DEFAULTS.maxSketchBytes) {
+        throw new ArduinoError('bad-sketch', `The sketch is larger than ${DEFAULTS.maxSketchBytes} bytes.`);
+      }
       fs.copyFileSync(from, path.join(dest, f));
     }
     return { dir: dest, name, main: path.join(dest, main) };
