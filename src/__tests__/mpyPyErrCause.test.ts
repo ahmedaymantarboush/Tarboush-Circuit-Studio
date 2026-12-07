@@ -5,8 +5,9 @@
 // in that statement could not be computed, and nothing in it was.
 //
 // The suppression itself is unchanged and is asserted here too: the error is not raised, and the program goes on.
-// Red on 15edb641: the first case below fails there (one sentence covered both causes); the second and third pass on both
-// trees and are pins, not part of the red proof.
+// Red on 15edb641: the skipped-statement case fails there (one sentence covered both causes); the statement's-own-uncomputed-value
+// case and the clean-program case pass on both trees and are pins. Red on f3c5761c: the two class-attribute cases fail there,
+// because the class attribute selected the skip sentence.
 // Accuracy label: generic-model. Windows, macOS and real hardware: UNVERIFIED.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
