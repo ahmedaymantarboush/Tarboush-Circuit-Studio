@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, readSync, statSync } from 'node:fs';
-import { scrubGateEnv } from './gate-env.mjs';
+import { fixtureSymlinkProblem, scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
 import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
 import { installStatus, validatePin } from './esp32sim-lib.mjs';
@@ -148,6 +148,15 @@ const engineState = (() => {
 })();
 const engineBlocked = engineState.startsWith('MISMATCH') || engineState.startsWith('PIN UNREADABLE');
 console.log(`gate: engine pin ${shortSha(enginePin.pin?.commit)} (engines/esp32sim/pin.json) / installed ${shortSha(enginePin.install?.manifest?.commit)} (${enginePin.dest}/install.json) -> ${engineState}`);
+
+// The pin check cannot see this one: a symlinked install passes it and then fails three ESP32-C3 engine tests that load the engine
+// through this path, because vite follows the symlink out of the checkout and refuses to load it. Refuse before any part runs, so a
+// worktree with a borrowed fixture cannot report a red that looks like code (ledger gate-fixture-through-a-symlink-cannot-load).
+const symlinkedFixture = fixtureSymlinkProblem(enginePin.dest);
+if (symlinkedFixture) {
+  console.error(`gate: ================= ENGINE ENVIRONMENT, NOT CODE =================\ngate: ${symlinkedFixture}. The unit tests load the engine through this path, and a symlink is resolved to its real path outside this checkout, which vite then refuses to load.\ngate: Install the fixture as real files inside this checkout: npm run esp32sim:fetch   (docs/LOCAL-CI.md)\ngate: ================================================================`);
+  if (only !== 'static') process.exit(3);
+}
 if (engineBlocked) {
   pinNote = `engine: ${engineState}`;
   const detail = engineState.startsWith('PIN UNREADABLE')
