@@ -240,3 +240,38 @@ describe('a tuple element is dropped only where dropping is sound', () => {
     expect(notes.join(' | ')).toMatch(IN_NOTE);
   });
 });
+
+describe('the empty tuple in a brace literal', () => {
+  // B measured these on the landed tree: the empty group stripped to nothing, an empty item was pushed, and the comparison
+  // lost the other items with it, silently. python3's answer is beside each row.
+  const IN_NOTE = /an in test with this operand form .* is not modelled; its value is wrong/;
+
+  it('the empty tuple cannot match, and the other items still do', () => {
+    expect(run('print(1 in {(), 1})').out).toEqual(['True']); // python3: True
+    expect(run('print(2 in {(), 1, 2})').out).toEqual(['True']); // python3: True
+    expect(run('print(1 in {(), 2})').out).toEqual(['False']); // python3: False
+  });
+
+  it('not in flips it the other way', () => {
+    expect(run('print(1 not in {(), 1})').out).toEqual(['False']); // python3: False
+    expect(run('print(1 not in {(), 2})').out).toEqual(['True']); // python3: True
+  });
+
+  it('an empty tuple as a dict key stays on the loud path', () => {
+    const { out, notes } = run('print(1 in {(): 2, 1: 3})');
+    expect(out).toEqual([]); // python3: True - the keys are () and 1, and a tuple key stays loud
+    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  });
+
+  it('an empty tuple with a name on the left stays loud too', () => {
+    const { out, notes } = run('k = (1, 2)\nprint(k in {(), 1})');
+    expect(out).toEqual([]); // python3: False - loud rather than answered, because the left operand may be a tuple
+    expect(notes.join(' | ')).toMatch(IN_NOTE);
+  });
+
+  it('a bool and bytes on the left are literals too', () => {
+    // python3: False for both - neither can equal the tuple (1, 2), so the element is dropped and the answer is False
+    expect(run('print(True in {(1, 2)})').out).toEqual(['False']);
+    expect(run("print(b'a' in {(1, 2)})").out).toEqual(['False']);
+  });
+});
