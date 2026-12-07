@@ -7804,9 +7804,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (name === '__inr') {
         // `x in range(...)` carries the range's own arguments: range() has no value in this transpiler, so membership is
-        // computed from start/stop/step here instead of building a range object. Python's rules: a float argument is a
-        // TypeError, a step of zero is a ValueError, and a non-integer left operand is simply not in an integer range
-        // (1.0 is in it, 1.5 is not).
+        // computed from start/stop/step here instead of building a range object. Python's rules as far as this models
+        // them: a step of zero is a ValueError, a non-integer left operand is simply not in an integer range (1.0 is in
+        // it, 1.5 is not), and a non-integral float argument is a TypeError (range(1.5) raises). An integral float is
+        // NOT rejected here: range(1.0) is the number 1 in this runtime, so it is taken as range(1) and python3's
+        // TypeError does not happen - print(1 in range(1.0)) prints False with no notice. That gap is
+        // fw-mpy-range-float-return-runs, not a property of this comment.
         const intArg = (v: any): number | null => (typeof v === 'boolean' ? Number(v) : typeof v === 'number' && Number.isInteger(v) ? v : null);
         for (let k = 1; k < args.length; k++) {
           if (intArg(args[k]) === null) {
