@@ -8057,7 +8057,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const staticNeo = callee.obj.kind === 'id' && callee.obj.name === 'Adafruit_NeoPixel' && (callee.prop === 'ColorHSV' || callee.prop === 'gamma32');
       const obj = staticNeo ? { __neopixel: true, count: 0 } : this.evalExpr(callee.obj, scope);
       const method = callee.prop;
-      return this.invokeMethod(obj, callee.obj, method, args, scope);
+      return this.invokeMethod(obj, callee.obj, method, args, scope, argNodes);
     }
     return this.libcFail('call', 'calling the value of an expression (for example a lambda written in parentheses) is not modelled; 0 was returned', 0);
   }
@@ -8269,7 +8269,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return this.pyb(op === '<' ? c < 0 : op === '<=' ? c <= 0 : op === '>' ? c > 0 : c >= 0);
     }
     if (op === '+' && l instanceof PyTuple) return this.pyErr('TypeError', `can only concatenate tuple (not "${pyValueTypeName(r)}") to tuple`);
-    if (op === '*' && l instanceof PyTuple) return this.pyErr('TypeError', `can't multiply sequence by non-int of type '${pyValueTypeName(r)}'`);
+    // whichever side holds the tuple, python3 names the other operand: 1.5 * t and 'x' * t are the multiply-sequence sentence too
+    if (op === '*' && (l instanceof PyTuple || r instanceof PyTuple)) return this.pyErr('TypeError', `can't multiply sequence by non-int of type '${pyValueTypeName(l instanceof PyTuple || l instanceof CChar || typeof l === 'string' ? r : l)}'`);
     const opName = op === '@' ? '//' : op === '$' ? '** or pow()' : op;
     return ['<', '<=', '>', '>='].includes(op)
       ? this.pyErr('TypeError', `'${op}' not supported between instances of '${pyValueTypeName(l)}' and '${pyValueTypeName(r)}'`)
@@ -8365,10 +8366,29 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
   /** A tuple has two methods in python3, index and count, and anything else is an AttributeError. Without this arm the call
    * fell through the object branches to a quiet 0, so t.index(2) printed 0 where python3 prints 1. */
-  private invokeTuple(t: PyTuple, method: string, args: any[]): any {
+  private invokeTuple(t: PyTuple, method: string, args: any[], argNodes?: ExprNode[], scope?: Map<string, any>): any {
     const eq = (a: any, b: any) => seqElemEq(a, b, 0);
-    if (method === 'index') { const k = t.items.findIndex((e) => eq(e, args[0])); if (k < 0) return this.pyErr('ValueError', 'tuple.index(x): x not in tuple'); return k; }
-    if (method === 'count') return t.items.filter((e) => eq(e, args[0])).length;
+    // count takes exactly one argument, and index takes a value plus an optional start and stop; python3 names the count in its own
+    // sentence and refuses a bound that is not a whole number with the slice sentence. Both were silent and wrong before: t.index(1, 1)
+    // printed 0 where python3 prints 2, and t.count(1, 2) printed 2 where python3 raises TypeError.
+    if (method === 'count') {
+      if (args.length !== 1) return this.pyErr('TypeError', `tuple.count() takes exactly one argument (${args.length} given)`);
+      return t.items.filter((e) => eq(e, args[0])).length;
+    }
+    if (method === 'index') {
+      if (args.length < 1) return this.pyErr('TypeError', `index expected at least 1 argument, got ${args.length}`);
+      if (args.length > 3) return this.pyErr('TypeError', `index expected at most 3 arguments, got ${args.length}`);
+      const floatBound = !!argNodes && !!scope && args.slice(1).some((_v: any, k: number) => !!argNodes[k + 1] && this.isFloatExpr(argNodes[k + 1], scope));
+      const bound = (v: any): number | undefined => (v === undefined ? undefined : typeof v === 'boolean' ? Number(v) : typeof v === 'number' && Number.isInteger(v) ? v : undefined);
+      const bs = args.slice(1).map(bound);
+      if (floatBound || bs.some((v: number | undefined, k: number) => args[k + 1] !== undefined && v === undefined)) return this.pyErr('TypeError', 'slice indices must be integers or have an __index__ method');
+      const n = t.items.length;
+      const clamp = (v: number | undefined, dflt: number) => (v === undefined ? dflt : v < 0 ? Math.max(0, n + v) : Math.min(n, v));
+      const lo = clamp(bs[0], 0);
+      const hi = clamp(bs[1], n);
+      for (let k = lo; k < hi; k++) if (eq(t.items[k], args[0])) return k;
+      return this.pyErr('ValueError', 'tuple.index(x): x not in tuple');
+    }
     return this.pyErr('AttributeError', `'tuple' object has no attribute '${method}'`);
   }
   private invokeList(l: any[], method: string, args: any[]): any {
@@ -8484,9 +8504,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if ((name === 'max' || name === 'min') && args.length === 1 && args[0] instanceof PyTuple) {
         const tItems = (args[0] as PyTuple).items;
         if (!tItems.length) return this.pyErr('ValueError', `${name}() arg is an empty sequence`);
-        const tNums = tItems.map((e: any) => (e instanceof CChar ? e.num() : e));
-        if (!tNums.every((e: any) => typeof e === 'number')) return this.libcFail(name, `${name}() of a tuple that is not all numbers is not modelled; 0 was returned`, 0);
-        return name === 'max' ? tNums.reduce((a: number, b: number) => (b > a ? b : a)) : tNums.reduce((a: number, b: number) => (b < a ? b : a));
+        // the loud-or-quiet decision is made on the items as they are: a character is not a number here, so a tuple of characters
+        // is loud instead of being reduced over character codes (min(tuple('ba')) printed 97 where python3 prints a)
+        const tNum = (e: any) => typeof e === 'number' || typeof e === 'boolean';
+        if (!tItems.every(tNum)) return this.libcFail(name, `${name}() of a tuple whose items are not all numbers is not modelled; 0 was returned`, 0);
+        const tNums = tItems.map((e: any) => Number(e));
+        return tItems.reduce((a: any, b: any) => (name === 'max' ? Number(b) > Number(a) : Number(b) < Number(a)) ? b : a); // the operand itself, so a bool stays a bool
       }
       // min(b"ab", b"cd") is b'ab' in python, a value this model does not produce, so it says so rather than claiming a TypeError
       if ((name === 'max' || name === 'min') && args.some((a) => a instanceof PyBytes)) return this.libcFail(name, `${name}() over a bytes value and another operand is not modelled; 0 was returned`, 0);
@@ -8499,8 +8522,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if ((name === 'max' || name === 'min') && args.length === 1 && isPyList(args[0])) {
         const l = args[0];
         if (!l.length) return this.libcFail(name, `${name}() of an empty list is a ValueError in MicroPython; 0 was returned`, 0);
-        const nums = l.map((e: any) => (e instanceof CChar ? e.num() : e));
-        if (!nums.every((e: any) => typeof e === 'number')) return this.libcFail(name, `${name}() of a list that is not all numbers is not modelled; 0 was returned`, 0);
+        // the same rule as the tuple arm: a character item is not a number, so min(['b', 'a']) is loud instead of 97
+        const lNum = (e: any) => typeof e === 'number' || typeof e === 'boolean';
+        if (!l.every(lNum)) return this.libcFail(name, `${name}() of a list that is not all numbers is not modelled; 0 was returned`, 0);
+        const nums = l.map((e: any) => Number(e));
         return name === 'max' ? nums.reduce((a: number, b: number) => (b > a ? b : a)) : nums.reduce((a: number, b: number) => (b < a ? b : a));
       }
       if (name === '__slice') {
@@ -10401,7 +10426,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     _objNode: ExprNode,
     method: string,
     args: any[],
-    _scope: Map<string, any>
+    _scope: Map<string, any>,
+    _argNodes?: ExprNode[]
   ): any {
     if (typeof obj === 'string') return this.invokeString(obj, method, args, _objNode, _scope);
     if (this.languageMode === 'micropython' && obj instanceof CChar && ['upper','lower','strip','lstrip','rstrip','replace','find','rfind','index','rindex','count','startswith','endswith','isdigit','isalpha','isspace','isupper','islower','split','rsplit','join','format'].includes(method)) return this.invokePyStr(String.fromCharCode(obj.num()), method, args);
@@ -10433,7 +10459,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     if ((obj as any).__pyCls !== undefined || (obj as any).__pyClassName !== undefined) return this.pyMethodCall(obj, method, args);
     if (isPyList(obj)) return this.invokeList(obj, method, args);
-    if (obj instanceof PyTuple) return this.invokeTuple(obj, method, args);
+    if (obj instanceof PyTuple) return this.invokeTuple(obj, method, args, _argNodes, _scope);
     if (method !== 'toString' && hostDenied(obj, method)) return this.libcFail('object method', `calling ${JSON.stringify(method)} is not allowed (it is not a method the simulator models); nothing was called`, 0);
     if (obj.__esp) return this.invokeEsp(method);
 
