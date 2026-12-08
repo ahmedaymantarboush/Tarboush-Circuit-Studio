@@ -2279,8 +2279,11 @@ export function rewriteTuples(line: string): string {
       const before = out.replace(/\s+$/, '');
       const wm = /([A-Za-z_]\w*)$/.exec(before);
       const afterValue = /[\w\])"']$/.test(before) && !KEYWORDS.test(wm ? wm[1] : '');
+      // a lambda's parameter list holds a comma that is not a tuple: `(lambda a, b: a * b)(2, 5)` is a call of a lambda
+      let topColon = false;
+      for (let k = 0, dd = 0; k < im.length; k++) { const c = im[k]; if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ':' && dd === 0) { topColon = true; break; } }
       const body = conv(inner).trim().replace(/,$/, '');
-      out += !afterValue && (comma || inner.trim() === '') ? `__tuple(${body})` : '(' + conv(inner) + ')';
+      out += !afterValue && !topColon && !/^\s*lambda\b/.test(inner) && (comma || inner.trim() === '') ? `__tuple(${body})` : '(' + conv(inner) + ')';
       i = j + 1;
     }
     return out;
@@ -3906,17 +3909,19 @@ function transpileMicroPythonToCLike(src: string): string {
       const rhs = am ? am[2].trim() : rm ? rm[1].trim() : '';
       // a parenthesised group with a top-level comma that is not a call's argument list or a subscript is a tuple, wherever it sits (`assert (1, 2)`, `x in (1, 2)`, `print((1, 2))`)
       const tupleGroup = (t: string): boolean => {
-        const stack: Array<{ group: boolean; comma: boolean }> = [];
+        // a group holding a top-level colon is a lambda's parameter list, not a tuple
+        const stack: Array<{ group: boolean; comma: boolean; colon: boolean }> = [];
         for (let k = 0; k < t.length; k++) {
           const ch = t[k];
           if (ch === '(') {
             let q = k - 1; while (q >= 0 && t[q] === ' ') q--;
             let word = ''; { let w = q; while (w >= 0 && /\w/.test(t[w])) w--; word = t.slice(w + 1, q + 1); }
             const afterValue = q >= 0 && (/[\])]/.test(t[q]) || (/\w/.test(t[q]) && !/^(in|not|and|or|is|return|if|elif|while|assert|else|yield|lambda)$/.test(word)));
-            stack.push({ group: !afterValue, comma: false });
-          } else if (ch === '[' || ch === '{') stack.push({ group: false, comma: false });
-          else if (ch === ')' || ch === ']' || ch === '}') { const top = stack.pop(); if (top && top.group && top.comma) return true; }
+            stack.push({ group: !afterValue, comma: false, colon: false });
+          } else if (ch === '[' || ch === '{') stack.push({ group: false, comma: false, colon: false });
+          else if (ch === ')' || ch === ']' || ch === '}') { const top = stack.pop(); if (top && top.group && top.comma && !top.colon) return true; }
           else if (ch === ',' && stack.length) stack[stack.length - 1].comma = true;
+          else if (ch === ':' && stack.length) stack[stack.length - 1].colon = true;
         }
         return false;
       };

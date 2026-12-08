@@ -17,6 +17,9 @@ const BOARDS = ['esp32-s3', 'rp2040-pico'];
 
 const RIGHT: Array<{ name: string; src: string; out: string[] }> = [
  { name: "sum_list", src: "print(sum([1, 2, 3]))", out: ["6"] },
+ { name: "sum_tuple", src: "print(sum((1, 2)))", out: ["3"] }, // a tuple literal is a value since the literal slice
+ { name: "any_tuple", src: "print(any((0, 0, 3)))", out: ["True"] },
+ { name: "list_tuple", src: "print(list((1, 2)))", out: ["[1, 2]"] },
  { name: "sum_start", src: "print(sum([1, 2], 10))", out: ["13"] },
  { name: "sum_empty", src: "print(sum([]))", out: ["0"] },
  { name: "sum_float", src: "print(sum([0.5, 0.25]))", out: ["0.75"] },
@@ -59,8 +62,6 @@ const RIGHT: Array<{ name: string; src: string; out: string[] }> = [
 ];
 
 const LOUD: Array<{ name: string; src: string }> = [
- { name: "sum_tuple", src: "print(sum((1, 2)))" },
- { name: "any_tuple", src: "print(any((0, 0, 3)))" },
  { name: "divmod_float", src: "print(divmod(7.5, 2))" },
  { name: "type_int", src: "print(type(1))" },
  { name: "type_is", src: "print(type(1) is int)" },
@@ -74,7 +75,6 @@ const LOUD: Array<{ name: string; src: string }> = [
  { name: "isinstance_list", src: "print(isinstance([], list))" },
  { name: "isinstance_tuple_of", src: "print(isinstance(1, (int, float)))" },
  { name: "repr_float", src: "print(repr(1.5))" },
- { name: "list_tuple", src: "print(list((1, 2)))" },
  { name: "sorted_reverse", src: "print(sorted([3, 1], reverse=True))" },
  { name: "s_reverse", src: "print(sorted([3, 1], reverse=True))" },
  { name: "s_loop", src: "for v in sorted([3, 1]):\n    print(v)" },

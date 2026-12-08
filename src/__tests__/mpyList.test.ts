@@ -273,10 +273,10 @@ describe('v4 guards', () => {
     expect(run("d = {'a': 1}\nprint(1)").notices.join('|')).toMatch(/dict or set literal/);
   });
   it('a tuple is named (assignment, unpacking, return) and a string with commas or braces is not', () => {
-    expect(run('t = (1, 2)\nprint(1)').notices.join('|')).toMatch(/tuple/);
+    expect(run('t = (1, 2)\nprint(t)').out).toEqual(['(1, 2)']); // a literal is a value since the literal slice
     expect(run('a, b = [1, 2]\nprint(1)').notices.join('|')).toMatch(/tuple/);
     expect(run('a, b = 1, 2\nprint(1)').notices).toEqual([]); // as many values as targets runs (see mpyTupleAssign.test.ts)
-    expect(run('def f():\n    return 1, 2\nf()\nprint(1)').notices.join('|')).toMatch(/tuple/);
+    expect(run('def f():\n    return 1, 2\nprint(f())').out).toEqual(['(1, 2)']);
     expect(run("s = 'a, b {x}'\nprint(s)\nprint('(1, 2)')").notices).toEqual([]);
     expect(run('def g(a, b):\n    return a + b\nx = g(1, 2)\nprint(x)').notices).toEqual([]);
   });
@@ -286,8 +286,10 @@ describe('tuple forms, one at a time', () => {
   it('unpacking a call result is named', () => {
     expect(run('def f():\n    return [1, 2]\na, b = f()\nprint(1)').notices.join('|')).toMatch(/tuple/);
   });
-  it('a bare tuple on the right is named', () => {
-    expect(run('x = 1, 2\nprint(1)').notices.join('|')).toMatch(/tuple/);
+  it('a bare tuple on the right is a value now', () => {
+    const r = run('x = 1, 2\nprint(x)');
+    expect(r.out).toEqual(['(1, 2)']);
+    expect(r.notices).toEqual([]);
   });
 });
 

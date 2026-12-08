@@ -218,7 +218,6 @@ const LOUD: Record<string, string> = {
  "float_var_product": "k = 2 * 0.75\nfor i, v in enumerate([5, 6], k):\n    print(i, v)",
  "float_from_function": "def g():\n    return 1.5\nfor i, v in enumerate([5, 6], g()):\n    print(i, v)",
  "index_is_item": "for a, a in enumerate([5, 6]):\n    print(a)",
- "tuple_name": "t = (5, 6)\nfor i, c in enumerate(t):\n    print(i, c)",
  "dict_name": "d = {\"a\": 1}\nfor i, k in enumerate(d):\n    print(i, k)",
  "set_name": "s = {7}\nfor i, k in enumerate(s):\n    print(i, k)",
  "gen_name": "g = (x for x in range(2))\nfor i, k in enumerate(g):\n    print(i, k)",
@@ -247,4 +246,13 @@ describe('enumerate shapes that are not modelled stay loud', () => {
   for (const [k, src] of Object.entries(LOUD)) {
     for (const b of BOARDS) it(`${k} on ${b}: loud, never a silent wrong result`, () => expect(run(src, b).notices).not.toBe(''));
   }
+});
+
+// a tuple literal is a value since the literal slice, so a tuple held in a name enumerates python3's items
+describe('a tuple held in a name enumerates', () => {
+  for (const b of BOARDS) it('tuple_name on ' + b + ' (python3: 0 5 / 1 6)', () => {
+    const r = run('t = (5, 6)\nfor i, c in enumerate(t):\n    print(i, c)', b);
+    expect(r.out).toEqual(['0 5', '1 6']);
+    expect(r.notices).toBe('');
+  });
 });

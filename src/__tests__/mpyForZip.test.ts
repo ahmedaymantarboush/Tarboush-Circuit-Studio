@@ -372,7 +372,6 @@ const LOUD: Record<string, string> = {
  "tuple_plus": "for x, y in zip((1, 2) + (3,), [1, 2, 3]):\n    print(x, y)",
  "list_times": "for x, y in zip([0] * 2, [1, 2]):\n    print(x, y)",
  "list_index_after": "for x, y in zip([1, 2][0], [1]):\n    print(x, y)",
- "tuple_name": "a = (1, 2)\nb = [3, 4]\nfor x, y in zip(a, b):\n    print(x, y)",
  "dict_name": "d = {1: 2}\nfor x, y in zip(d, [3]):\n    print(x, y)",
  "comp": "for x, y in zip([i for i in range(2)], [3, 4]):\n    print(x, y)",
  "gen": "g = (i for i in range(2))\nfor x, y in zip(g, [3, 4]):\n    print(x, y)",
@@ -422,4 +421,13 @@ describe('zip shapes that are not modelled stay loud', () => {
   for (const [k, src] of Object.entries(LOUD)) {
     for (const b of BOARDS) it(`${k} on ${b}: loud, never a silent wrong result`, () => expect(run(src, b).notices).not.toBe(''));
   }
+});
+
+// a tuple literal is a value since the literal slice, so a tuple held in a name zips python3's items
+describe('a tuple held in a name zips', () => {
+  for (const b of BOARDS) it('tuple_name on ' + b + ' (python3: 1 3 / 2 4)', () => {
+    const r = run('a = (1, 2)\nb = [3, 4]\nfor x, y in zip(a, b):\n    print(x, y)', b);
+    expect(r.out).toEqual(['1 3', '2 4']);
+    expect(r.notices).toBe('');
+  });
 });

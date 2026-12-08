@@ -194,8 +194,10 @@ describe('a note summary names no function the program never called', () => {
   // before the summary change and 5 after it, measured on both, so the test pins the count rather than the wording.
   it('the summary change fires and suppresses exactly the same events', () => {
     const { summaries } = run('l = [1, 2]\nprint([v for v in l])\nd = {"a": 1}\nprint(d)\nt = (1, 2)\nprint(t)\nprint([v for v in l])');
-    expect(summaries.length).toBe(5);
-    expect(summaries.filter((x) => /the simulator did not model this/.test(x)).length).toBe(3);
+    // the tuple line is silent since the literal slice, so it adds no summary: 4 events, 2 of them a modelling summary, both
+    // measured on the literal branch with the same program
+    expect(summaries.length).toBe(4);
+    expect(summaries.filter((x) => /the simulator did not model this/.test(x)).length).toBe(2);
   });
 });
 

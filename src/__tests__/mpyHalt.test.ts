@@ -58,11 +58,17 @@ describe('handlers for errors the simulator never raises, and str() of a number'
 // A value the simulator cannot compute (an unmodelled call or operator, always named loudly) is a fallback 0. python3 runs every program below to the end, so
 // the program must go on with a notice, never stop on an AssertionError or ZeroDivisionError that the fallback caused.
 describe('a fallback value never turns into a halt', () => {
-  const ASSERTS = ["isinstance(5, int)", "callable(print)", "hasattr(print, 'x')", "(1, 2)", "math.hypot(3, 4) == 5", "divmod(7, 2) == (3, 1)", "'%d' % 5 == '5'", "(lambda: (1, 2))() == (1, 2)"];
+  const ASSERTS = ["isinstance(5, int)", "callable(print)", "hasattr(print, 'x')", "math.hypot(3, 4) == 5", "'%d' % 5 == '5'"];
   for (const a of ASSERTS) it(`assert ${a} goes on`, () => {
     const r = run(`import math\nassert ${a}\nprint('after')`);
     expect(r.out).toEqual(['after']);
     expect(r.notices.some((x) => /not judged|not implemented|could not run|tuple/.test(x))).toBe(true);
+  });
+  // a tuple literal is a value since the literal slice, so these three asserts are judged true in both and nothing is flagged
+  for (const a of ['(1, 2)', 'divmod(7, 2) == (3, 1)', '(lambda: (1, 2))() == (1, 2)']) it(`assert ${a} is judged now, so it goes on with no notice`, () => {
+    const r = run(`assert ${a}\nprint('after')`);
+    expect(r.out).toEqual(['after']);
+    expect(r.notices.join('|')).not.toMatch(/not judged|not implemented|could not run|did not model this fully|tuple/);
   });
   // a tuple on the right of in is modelled since the tuple/dict operand fix, so this one is not a fallback value any more
   // and nothing is flagged: python3 passes assert 1 in (0, 1), so the program goes on in both.
