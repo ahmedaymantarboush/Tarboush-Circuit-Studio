@@ -1649,12 +1649,12 @@
     {
       "id": "gate-bridge-hardening-wall-clock-flake",
       "area": "gate",
-      "summary": "src/__tests__/bridgeHardening.test.ts ('a header trickled one byte per half-timeout still dies at its one clock') races a wall clock against a trickled byte stream and once exited the unit-1 shard non-zero on an unhandled ECONNRESET with every test passing (4785 passed, 0 failed, on an earlier, superseded sha of the pin-latency branch, load about 1.8 on a single core). It has not reproduced in seven attempts: three runs of the file alone on an idle box, three under deliberate load of 1.6-1.9 on one core, and a full idle unit-1 shard. No retry was added to the gate, because a retry would hide the next real failure behind the same green; the fix belongs in the test.",
+      "summary": "src/__tests__/bridgeHardening.test.ts ('a header trickled one byte per half-timeout still dies at its one clock') races a wall clock against a trickled byte stream and has twice exited the unit-1 shard non-zero on an unhandled ECONNRESET with every test passing. 2026-11-30: 4446 passed and none failed, and that attempt's log ends 5 s after this same chain prefix's unit-2 log was written - unit-1 ran from 02:30:22 to 02:32:58 and unit-2 from 02:30:16 to 02:32:53, so two parts of one chain ran on one checkout at once - and the same file's rerun alone then passed with rc 0. 2026-12-03: 4785 passed and none failed, unit-1 rc 1, on an earlier, superseded sha of the pin-latency branch, load about 1.8 on a single core. No retry was added to the gate, because a retry would hide the next real failure behind the same green; the fix belongs in the test. The gate now refuses to start while another gate holds a lock on the same tree (scripts/gate-lock.mjs, src/__tests__/gateLock.test.ts), so the two-runs-on-one-checkout state that the 2026-11-30 attempt shows cannot be reached through the gate any more. What that leaves is the test's own wall-clock race, which is what makes the result depend on how loaded the box is.",
       "severity": "low",
       "status": "open",
       "owner": "qa",
       "evidence": "docs/LOCAL-CI.md",
-      "nextStep": "Make the test control its own clock (a clock the test advances) instead of racing a wall clock against a trickled header, so the shard result depends on the code and not on how loaded the box is.",
+      "nextStep": "Make the test control its own clock (a clock the test advances) instead of racing a wall clock against a trickled header, so the shard result depends on the code and not on how loaded the box is. The gate lock removes one way the box gets loaded during a shard - a second gate on the same checkout - and does not touch the race itself.",
       "added": "2026-12-03"
     },
     {
