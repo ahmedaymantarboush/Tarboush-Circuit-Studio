@@ -431,3 +431,72 @@ describe('the section is held by the token at the moment of the write, and the c
     } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
   });
 });
+
+describe('the two token put-backs are the lock put-back: link, and drop the copy when the path is taken', () => {
+  // One case per site. The lock's put-back was the only one pinned, so the token's two could be changed back to rename with every test
+  // still green - and a rename there replaces the token a second gate has just created, which is the removal this design exists to
+  // stop. Each case has a second gate write its own live token while this gate's claim is out; the returning claim must not replace it.
+  it("does not replace another gate's live token while the claim is out", async () => {
+    const { takeStealToken } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    const mineOwner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' }); // the token's live owner
+    const otherOwner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' }); // the second gate
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const token = `${repo.lock}.steal`;
+      fs.writeFileSync(token, `${mineOwner.pid} - -\n`); // a live gate's token: it will be claimed and put back
+      const fresh = `${otherOwner.pid} - -\n`; // the token the second gate creates in the window
+      let written = false;
+      const r = takeStealToken(token, process.pid, {
+        afterTokenClaim: () => { if (!written) { written = true; fs.writeFileSync(token, fresh); } },
+      });
+      expect(written, "the second gate's token was written while the claim was out").toBe(true);
+      expect(r.took).toBe(false);
+      expect(fs.readFileSync(token, 'utf8'), "the live-token put-back replaced another gate's token").toBe(fresh);
+      expect(fs.existsSync(`${token}.${process.pid}.claim`)).toBe(false); // and this gate's copy is dropped, not left behind
+    } finally { mineOwner.kill(); otherOwner.kill(); fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+
+  it("does not replace another gate's token when putting back an unreadable one", async () => {
+    const { takeStealToken } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    const otherOwner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const token = `${repo.lock}.steal`;
+      fs.writeFileSync(token, ''); // the wedge: a token nothing owns
+      const fresh = `${otherOwner.pid} - -\n`;
+      let written = false;
+      const r = takeStealToken(token, process.pid, {
+        afterTokenClaim: () => { if (!written) { written = true; fs.writeFileSync(token, fresh); } },
+      });
+      expect(written).toBe(true);
+      expect(r).toMatchObject({ took: false, unreadableToken: token });
+      expect(fs.readFileSync(token, 'utf8'), "the unreadable-token put-back replaced another gate's token").toBe(fresh);
+    } finally { otherOwner.kill(); fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+});
+
+describe('a filesystem failure in the put-back is reported, not read as a lost race', () => {
+  // createToken three functions up already refuses to swallow anything but EEXIST. A bare catch at the put-back would answer 'changed' -
+  // another gate took the path - for a filesystem that cannot link, so the run would blame a gate that was never there and never say the
+  // tree failed. The failure here is a real one from the syscall: the claim is gone by the time the link runs, so link returns ENOENT,
+  // which is not EEXIST and must come out. No chmod and no skip, so the case runs on every machine, root included.
+  it('throws the ENOENT instead of answering that the record changed', async () => {
+    const { takeOverStaleLock } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      fs.writeFileSync(repo.lock, '999999 - -\n');
+      let thrown: (Error & { code?: string }) | null = null;
+      try {
+        takeOverStaleLock(repo.lock, { pid: 999999, start: null, boot: null }, process.pid, {
+          // the claim reads differently from the judged record, so the put-back runs - and the copy it would link is already gone
+          afterClaim: (claim: string) => { fs.writeFileSync(claim, '4242 - -\n'); fs.unlinkSync(claim); },
+        });
+      } catch (e) { thrown = e as Error & { code?: string }; }
+      expect(thrown, 'a swallowed ENOENT reads as another gate having taken the path').not.toBeNull();
+      expect(thrown?.code).toBe('ENOENT');
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+});

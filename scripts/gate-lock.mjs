@@ -150,6 +150,11 @@ export const releaseStealToken = (token, pid) => {
 /** Where a gate builds a complete token record before linking it into place, and where it claims a token already there. Both are
  *  paths of its own pid, so neither can collide with another gate's. */
 const tokenDraftPathFor = (token, pid) => `${token}.${pid}.draft`;
+// One claim per process: two gates in one process would share this path, and the second rename would replace the first's claim - the
+// replace hazard this file exists to remove, one level down. The gate runs one process per run and the tests drive the module in-process
+// one call at a time, so the assumption holds today; it is written here because nothing else states it, and a caller that reuses the
+// module in-process would break it silently. No assert: a claim left behind by a crashed run whose pid was reused would trip it, so it
+// can fire in a legitimate run - the rule is stated here instead.
 const claimPathFor = (token, pid) => `${token}.${pid}.claim`;
 
 /**
@@ -171,10 +176,18 @@ const createToken = (token, pid, hooks = {}) => {
  * Put a claimed record back at `target` only if nothing is there: link fails EEXIST when the path has been taken again, and this gate's
  * copy is then dropped. Never rename - rename replaces the destination and cannot tell the difference between an empty path and another
  * gate's fresh record.
+ *
+ * Only EEXIST is a lost race. Every other failure - EPERM on a filesystem that does not do hard links, EMLINK, ENOSPC, EROFS, EXDEV if a
+ * claim path ever crosses a mount - is a filesystem problem, and swallowing it would report a refusal that blames another gate for it.
+ * createToken three functions up does the same check; the two are meant to read alike, so neither gets copied without the other's rule.
+ *
+ * The unlink of the claim runs on both paths and must. After a successful link the record survives at `target` and the claim is only a
+ * second name for it; after a failed link the claim is the copy that has nowhere to go. Moving the unlink inside the success branch turns
+ * a correct drop into a leaked `<path>.<pid>.claim` that nothing cleans up and no check looks at.
  */
 const linkOrDrop = (claim, target) => {
   let linked = false;
-  try { linkSync(claim, target); linked = true; } catch { /* EEXIST: the path is another gate's now */ }
+  try { linkSync(claim, target); linked = true; } catch (e) { if (e?.code !== 'EEXIST') { try { unlinkSync(claim); } catch {} throw e; } }
   try { unlinkSync(claim); } catch {}
   return linked;
 };
@@ -191,9 +204,10 @@ const linkOrDrop = (claim, target) => {
  * rename back fails EEXIST, and the claimer drops its copy and starts over rather than retrying in place - it never writes anything
  * on the strength of a live token it took.
  */
-const claimToken = (token, pid) => {
+const claimToken = (token, pid, hooks = {}) => {
   const claim = claimPathFor(token, pid);
   try { renameSync(token, claim); } catch (e) { if (e?.code === 'ENOENT') return { state: 'gone', claim: null }; throw e; }
+  hooks.afterTokenClaim?.(claim);
   const judged = readLock(claim);
   if (judged === null || judged.pid === null) return { state: 'unreadable', claim };
   if (staleReason(judged) === null) {
@@ -218,7 +232,7 @@ export const takeStealToken = (token, pid, hooks = {}) => {
   let sawUnreadable = false;
   while (Date.now() <= until) {
     if (createToken(token, pid, hooks)) return { took: true, unreadableToken: null };
-    const claim = claimToken(token, pid);
+    const claim = claimToken(token, pid, hooks);
     if (claim.state === 'unreadable') {
       // put it back and wait: a token that is unreadable this instant may be one an older version is still finishing
       sawUnreadable = true;
@@ -230,7 +244,7 @@ export const takeStealToken = (token, pid, hooks = {}) => {
     // 'gone' and 'stale' leave the path free: the next pass creates this gate's own token
   }
   if (sawUnreadable) {
-    const final = claimToken(token, pid);
+    const final = claimToken(token, pid, hooks);
     if (final.state === 'unreadable') { try { unlinkSync(final.claim); } catch {} }
     return { took: false, unreadableToken: token };
   }
