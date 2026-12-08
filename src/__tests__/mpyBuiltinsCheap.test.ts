@@ -202,7 +202,7 @@ for (const b of BOARDS) for (const src of ['print(sorted([3, 1], reverse=True))'
 const ASTRAL = "s = 'a\\U0001F600b'";
 const LEN_NOTICE = /len\(\) of a text that holds a character above 0xffff counts UTF-16 units here, not code points; 0 was returned/;
 const READ_NOTICE = /reading a character above 0xff/;
-const SLICE_NOTICE = /a slice of a text that holds a character above 0xffff is not modelled/;
+const SLICE_NOTICE = /a slice of a text that holds a character above 0xffff is not modelled: a slice counts UTF-16 units, so it can split the character; an empty text was returned/;
 for (const b of BOARDS) {
   it('astral text: s[len(s)-1] prints b as python3 does, and len says it counted units, on ' + b, () => {
     const r = run(ASTRAL + '\nprint(s[len(s)-1])', b);
@@ -225,13 +225,23 @@ for (const b of BOARDS) {
   it('astral text: len(s) is loud, python3 says 3, on ' + b, () => {
     expect(run(ASTRAL + '\nprint(len(s))', b).notices.join('|')).toMatch(LEN_NOTICE);
   });
-  it('astral text: s[1:3] is loud, never the emoji alone where python3 gives the emoji and b, on ' + b, () => {
+  it('astral text: s[1:3] is loud and prints nothing, never the emoji alone where python3 gives the emoji and b, on ' + b, () => {
     const r = run(ASTRAL + '\nprint(s[1:3])', b);
     expect(r.notices.join('|')).toMatch(SLICE_NOTICE);
+    expect(r.out).toEqual([]);
   });
-  it('astral text: s[:2] is loud, never a lone high surrogate, on ' + b, () => {
+  it('astral text: s[:2] is loud and prints nothing, never a lone high surrogate, on ' + b, () => {
     const r = run(ASTRAL + '\nprint(s[:2])', b);
     expect(r.notices.join('|')).toMatch(SLICE_NOTICE);
+    expect(r.out).toEqual([]);
+  });
+  // The guard is blanket: a slice that would have been right is loud too, which the row records.
+  it('astral text: s[:] and s[0:1] are loud as well, blanket guard, on ' + b, () => {
+    for (const src of ['print(s[:])', 'print(s[0:1])']) {
+      const r = run(ASTRAL + '\n' + src, b);
+      expect(r.notices.join('|')).toMatch(SLICE_NOTICE);
+      expect(r.out).toEqual([]);
+    }
   });
   it('a slice of a text up to 0xff is silent and right: h\u00e9llo[1:3] is \u00e9l, on ' + b, () => {
     const r = run("print('h\u00e9llo'[1:3])", b);

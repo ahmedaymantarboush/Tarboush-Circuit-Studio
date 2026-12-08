@@ -8311,10 +8311,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (![lo, hi, stp].every(isInt)) return this.libcFail('slice', 'slice bounds must be whole numbers (TypeError in MicroPython); an empty result was returned', typeof src === 'string' ? '' : mkList([]));
         const step = iv(stp) ?? 1;
         if (step === 0) return this.libcFail('slice', 'slice step cannot be zero (ValueError in MicroPython, the program would stop); an empty result was returned', typeof src === 'string' ? '' : mkList([]));
-        // a text that holds a character above 0xffff is two UTF-16 units, so slicing it by unit cuts the pair: 'a\U0001F600b'[1:3]
+        // a text that holds a character above 0xffff is two UTF-16 units, so slicing it by unit can cut the pair: 'a\U0001F600b'[1:3]
         // gave the emoji alone where python3 gives the emoji and b, and [:2] gave a plus a lone high surrogate, both silently.
-        // A slice of such a text is loud instead; a slice of a text up to 0xff is exact and stays quiet.
-        if (typeof src === 'string' && !isBytes && /[\uD800-\uDFFF]/.test(src)) return this.libcFail('slice', 'a slice of a text that holds a character above 0xffff is not modelled: the slice would cut the character in half; an empty text was returned', '');
+        // The guard is blanket, so s[:], s[0:1] and s[1:] on such a text are loud too even where the answer would have been
+        // right (s[:] and s[0:1] were right before); narrowing it to the bounds that can split would be its own change. A slice
+        // of a text up to 0xff is exact and stays quiet.
+        if (typeof src === 'string' && !isBytes && /[\uD800-\uDFFF]/.test(src)) return this.libcFail('slice', 'a slice of a text that holds a character above 0xffff is not modelled: a slice counts UTF-16 units, so it can split the character; an empty text was returned', '');
         const { a, b } = pySliceRange(src.length, iv(lo), iv(hi), step);
         const picked: any[] = [];
         if (step > 0) { for (let k = a; k < b; k += step) picked.push(typeof src === 'string' ? src[k] : src[k]); }
