@@ -168,3 +168,33 @@ const KNOWN_LIMITS: Array<{ name: string; src: string; out: string[]; why: strin
 for (const b of BOARDS) for (const c of KNOWN_LIMITS) {
   it('known limit: ' + c.name + ' on ' + b + ' (' + c.why + ')', () => expect(run(c.src, b).out).toEqual(c.out));
 }
+
+// repr escapes every code point python3's str.isprintable() calls unprintable: the C and Z categories except the plain
+// space, as \xNN below 0x100, \uNNNN below 0x10000 and \UNNNNNNNN above, with printable text left raw. Only code points
+// where node's unicode table and python3 3.10's agree are pinned here, since a code point assigned after 3.10 can differ.
+const UNPRINTABLE: Array<{ name: string; src: string; out: string[] }> = [
+ { name: "repr of chr(0x9f) is python3's escape", src: "print(repr(chr(0x9f)))", out: ["'\\x9f'"] },
+ { name: "repr of chr(0xa0) is python3's escape", src: "print(repr(chr(0xa0)))", out: ["'\\xa0'"] },
+ { name: "repr of chr(0x200b) is python3's escape", src: "print(repr(chr(0x200b)))", out: ["'\\u200b'"] },
+ { name: "repr of a high-plane unprintable", src: "print(repr(chr(0xE0001)))", out: ["'\\U000e0001'"] },
+ { name: "repr of a printable astral character stays raw", src: "print(repr(chr(0x1F600)))", out: ["'\ud83d\ude00'"] },
+ { name: "len of an astral character is one", src: "print(len(chr(0x1F600)))", out: ["1"] },
+ { name: "repr of an e-acute stays raw", src: "print(repr(chr(0xe9)))", out: ["'\u00e9'"] },
+];
+for (const b of BOARDS) for (const c of UNPRINTABLE) {
+  it('repr: ' + c.name + ' on ' + b, () => expect(run(c.src, b).out).toEqual(c.out));
+}
+
+// sorted() with keyword arguments is not read here, and the notice says that rather than 'not implemented'.
+for (const b of BOARDS) for (const src of ['print(sorted([3, 1], reverse=True))', 'print(sorted([3, 1], key=None))']) {
+  it('sorted keyword: ' + src + ' on ' + b + ' says the keyword form is not read', () => {
+    const r = run(src, b);
+    expect(r.notices.join('|')).toMatch(/sorted\(\) with keyword arguments is not read here/);
+    expect(r.notices.join('|')).not.toMatch(/not implemented/);
+  });
+}
+
+// Known limit, same cause as sum([n]) with n = 5.0: an integer-valued float cannot be told from an int.
+for (const b of BOARDS) {
+  it('known limit: sum([2.0]) prints 2, python3 prints 2.0, on ' + b, () => expect(run('print(sum([2.0]))', b).out).toEqual(['2']));
+}

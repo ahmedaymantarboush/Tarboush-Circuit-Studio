@@ -2073,10 +2073,14 @@ const mpyFloatText = (n: number): string => {
 /** MicroPython spells a non-finite float inf, -inf and nan (JS: Infinity, -Infinity, NaN), and a finite float as its repr (mpyFloatText). Every number-to-text path for MicroPython goes through this. */
 const mpyNumText = (n: number, isFloat = false): string => (Number.isNaN(n) ? 'nan' : n === Infinity ? 'inf' : n === -Infinity ? '-inf' : isFloat || !Number.isInteger(n) ? mpyFloatText(n) : String(n));
 /** python3's repr of a text: single quotes unless the text holds a single quote and no double quote, with a backslash
- * before the quote character, a backslash, a newline, a carriage return, a tab and every other control character.
- * Printable text is left as it is, which is what python3 does for non-ASCII too. */
+ * before the quote character, a backslash, a newline, a carriage return, a tab, and every code point python3's
+ * str.isprintable() calls unprintable - the C and Z categories (Cc, Cf, Cs, Co, Cn, Zl, Zp, Zs) except the plain space.
+ * \xNN below 0x100, \uNNNN below 0x10000, \UNNNNNNNN above; printable text is left as it is, which is what python3 does
+ * for printable non-ASCII. Node's unicode tables and python3 3.10's can disagree for a code point assigned after 3.10,
+ * so the tests pin only code points where the two agree. */
 const pyStrRepr = (s: string): string => {
   const q = s.includes("'") && !s.includes('"') ? '"' : "'";
+  const unprintable = /[\p{C}\p{Z}]/u;
   let out = '';
   for (const ch of s) {
     const c = ch.codePointAt(0)!;
@@ -2085,7 +2089,7 @@ const pyStrRepr = (s: string): string => {
     else if (ch === '\n') out += '\\n';
     else if (ch === '\r') out += '\\r';
     else if (ch === '\t') out += '\\t';
-    else if (c < 0x20 || c === 0x7f) out += '\\x' + c.toString(16).padStart(2, '0');
+    else if (c !== 0x20 && unprintable.test(ch)) out += c < 0x100 ? '\\x' + c.toString(16).padStart(2, '0') : c < 0x10000 ? '\\u' + c.toString(16).padStart(4, '0') : '\\U' + c.toString(16).padStart(8, '0');
     else out += ch;
   }
   return q + out + q;
@@ -8473,7 +8477,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (name === 'len') {
         const v = args[0];
-        if (typeof v === 'string' || Array.isArray(v)) return v.length;
+        if (typeof v === 'string') return [...v].length; // code points, as python counts: an astral character is one
+        if (Array.isArray(v)) return v.length;
         if (v instanceof PyBytes) return v.length;
         if (v instanceof CChar) return 1; // a one-character str is a char here
         return this.libcFail('len', 'only lists and strings are supported; 0 was returned', 0);
@@ -8509,7 +8514,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const c = args[0];
         if (typeof c !== 'number' || !Number.isInteger(c)) return this.pyErr('TypeError', `'${typeof c === 'string' ? 'str' : 'float'}' object cannot be interpreted as an integer`);
         if (c < 0 || c > 0x10ffff) return this.pyErr('ValueError', 'chr() arg not in range(0x110000)');
-        if (c > 0xffff) return this.libcFail('chr', 'chr() above 0xffff (a character outside the basic plane) is not modelled; an empty text was returned', '');
+        // above the basic plane a code point is two UTF-16 units, so it cannot be a CChar: python3 gives a one-character text and
+        // this returns the text itself, which is what repr and print show (len counts it as one below)
+        if (c > 0xffff) return String.fromCodePoint(c);
         return new CChar(c); // one character, which is what a one-character literal is here; CChar.toString is the character itself
       }
       if (name === 'ord') {
@@ -8542,6 +8549,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (items.length > MAX_PY_LIST) return this.listFull(name, empty);
         return mkList(items.slice());
       }
+      if (name === 'sorted' && args.length === 0) return this.pyErr('TypeError', 'sorted expected 1 argument, got 0');
+      if (name === 'sorted' && args.length > 1) return this.libcFail('sorted', 'sorted() with keyword arguments is not read here; 0 was returned', 0);
       if (name === 'sorted' && args.length === 1) { // sorted(x, key=..., reverse=...) stays a notice: the keyword form is not read here
         const items = pyItems(args[0]);
         if (!items) return this.libcFail('sorted', 'sorted() of this value is not modelled; an empty list was returned', mkList([]));
