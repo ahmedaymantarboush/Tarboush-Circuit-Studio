@@ -60,7 +60,7 @@ describe('a suppressed error names the cause that is actually there', () => {
   });
 
   it('a class attribute built from an unmodelled call: names the class attribute cause, never a skip', () => {
-    const { notes } = run("class A:\n    n = divmod(7, 2)\nprint(100 // A.n)\nprint('after')");
+    const { notes } = run("class A:\n    n = max(b'ab', b'cd')\nprint(100 // A.n)\nprint('after')");
     const err = notes.filter((n) => /was not raised/.test(n));
     expect(err).toHaveLength(1);
     expect(err[0]).toMatch(CLASS_ATTR);

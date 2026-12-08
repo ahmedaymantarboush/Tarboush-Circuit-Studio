@@ -61,8 +61,6 @@ const RIGHT: Array<{ name: string; src: string; out: string[] }> = [
 const LOUD: Array<{ name: string; src: string }> = [
  { name: "sum_tuple", src: "print(sum((1, 2)))" },
  { name: "any_tuple", src: "print(any((0, 0, 3)))" },
- { name: "divmod_int", src: "print(divmod(7, 2))" },
- { name: "divmod_neg", src: "print(divmod(-7, 2))" },
  { name: "divmod_float", src: "print(divmod(7.5, 2))" },
  { name: "type_int", src: "print(type(1))" },
  { name: "type_is", src: "print(type(1) is int)" },
@@ -77,9 +75,6 @@ const LOUD: Array<{ name: string; src: string }> = [
  { name: "isinstance_tuple_of", src: "print(isinstance(1, (int, float)))" },
  { name: "repr_float", src: "print(repr(1.5))" },
  { name: "list_tuple", src: "print(list((1, 2)))" },
- { name: "tuple_list", src: "print(tuple([1, 2]))" },
- { name: "tuple_str", src: "print(tuple(\"ab\"))" },
- { name: "tuple_empty", src: "print(tuple())" },
  { name: "sorted_reverse", src: "print(sorted([3, 1], reverse=True))" },
  { name: "s_reverse", src: "print(sorted([3, 1], reverse=True))" },
  { name: "s_loop", src: "for v in sorted([3, 1]):\n    print(v)" },
@@ -104,6 +99,9 @@ describe('builtins print the python3 value, with no notice', () => {
   }
 });
 
+// divmod() and tuple() are modelled since p0/tuple-value 57637df2c, so their shapes are values now, not notices: the
+// printed values are pinned in src/__tests__/mpyTupleValue.test.ts and the cases were removed from this list rather than
+// left to pass by a notice that no longer comes.
 describe('shapes these builtins do not model stay loud', () => {
   for (const b of BOARDS) for (const c of LOUD) {
     it(c.name + ' on ' + b + ': loud, never a quiet value', () => expect(run(c.src, b).notices.join('|')).not.toBe(''));
@@ -388,7 +386,6 @@ const RANGE_LOUD: Array<{ name: string; src: string }> = [
  { name: "format of a range in '{}'", src: "print('{}'.format(range(3)))" },
  { name: 'a slice of a range', src: 'print(range(10)[2:5])' },
  { name: 'enumerate over a range literal', src: 'for i, c in enumerate(range(3)):\n    print(i, c)' },
- { name: 'tuple(range(3)) waits on the tuple row', src: 'print(tuple(range(3)))' },
  { name: 'sum over a range too long to walk', src: 'print(sum(range(200000)))' },
  { name: 'list over a range too long to walk', src: 'print(list(range(200000)))' },
 ];
