@@ -2255,6 +2255,61 @@ function rewriteLists(line: string): { text: string; slice: boolean } {
   return { text: out, slice };
 }
 
+/** Rewrite a tuple literal to __tuple(...): a parenthesised group whose own top level holds a comma, an empty group, and the
+ *  trailing comma that makes a one-item tuple. A call's argument list, a subscript, a group with no comma, a for loop's
+ *  `in (...)` and anything left of an `=` that already holds a comma or a group (unpacking) are left as they are, so those
+ *  forms keep the loud note they had. Outside strings. */
+export function rewriteTuples(line: string): string {
+  const hasGroup = line.includes('(');
+  const mask = (t: string): string => { let o = ''; for (let k = 0, q = ''; k < t.length; k++) { const c = t[k]; if (q) { o += '\u0001'; if (c === '\\' && k + 1 < t.length) { o += '\u0001'; k++; } else if (c === q) q = ''; } else if (c === '"' || c === "'") { q = c; o += '\u0001'; } else o += c; } return o; };
+  // a word before `(` that is a keyword opens a group, not a call; every other word (a function, __list, __tuple) opens a call
+  const KEYWORDS = /^(in|not|and|or|is|return|if|elif|while|assert|else|yield|lambda|for|del)$/;
+  const conv = (src: string): string => {
+    const m = mask(src);
+    let out = '';
+    let i = 0;
+    while (i < src.length) {
+      if (m[i] !== '(') { out += src[i]; i++; continue; }
+      let d = 0, j = i;
+      for (; j < src.length; j++) { if (m[j] === '(') d++; else if (m[j] === ')' && --d === 0) break; }
+      if (j >= src.length) { out += src.slice(i); break; }
+      const inner = src.slice(i + 1, j), im = mask(inner);
+      let comma = false;
+      for (let k = 0, dd = 0; k < im.length; k++) { const c = im[k]; if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ',' && dd === 0) { comma = true; break; } }
+      const before = out.replace(/\s+$/, '');
+      const wm = /([A-Za-z_]\w*)$/.exec(before);
+      const afterValue = /[\w\])"']$/.test(before) && !KEYWORDS.test(wm ? wm[1] : '');
+      const body = conv(inner).trim().replace(/,$/, '');
+      out += !afterValue && (comma || inner.trim() === '') ? `__tuple(${body})` : '(' + conv(inner) + ')';
+      i = j + 1;
+    }
+    return out;
+  };
+  const lm = mask(line);
+  if (/^\s*for\b/.test(line)) return line; // a for loop over a tuple stays loud, as the ledger says
+  let d = 0;
+  for (let k = 0; k < lm.length; k++) {
+    const c = lm[k];
+    if ('([{'.includes(c)) d++;
+    else if (')]}'.includes(c)) d--;
+    else if (c === '=' && d === 0 && lm[k + 1] !== '=' && !'=!<>+-*/%&|^'.includes(lm[k - 1] || '')) {
+      // an unpacking target (`a, b = ...`, `(a, b) = ...`) is not a value: leave the line alone so it keeps its note
+      if (/[(),]/.test(mask(line.slice(0, k)))) return line;
+      break;
+    }
+  }
+  const out = hasGroup ? conv(line) : line;
+  // a bare top-level comma on the right of a single-name assignment or after return is a tuple too (`t = 1, 2`,
+  // `return a, b`). An unpacking target is left alone above, so `a, b = 1, 2` keeps the path it already has.
+  const topCommaAt = (t: string): number => { const tm = mask(t); for (let k = 0, dd = 0; k < tm.length; k++) { const c = tm[k]; if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ',' && dd === 0) return k; } return -1; };
+  const rm = /^(\s*return\s+)(.*)$/.exec(out);
+  if (rm && topCommaAt(rm[2]) >= 0) return `${rm[1]}__tuple(${rm[2].trim()})`;
+  const am = /^(\s*[A-Za-z_]\w*\s*=(?!=)\s*)(.*)$/.exec(out);
+  // `add = lambda a, b: a + b` holds a comma in the lambda's parameter list, which is not a tuple
+  if (am && !/^lambda\b/.test(am[2].trim()) && topCommaAt(am[2]) >= 0) return `${am[1]}__tuple(${am[2].trim()})`;
+  return out;
+}
+
 function unterminatedString(l: string): boolean {
   let q = '';
   for (let i = 0; i < l.length; i++) { const c = l[i]; if (q) { if (c === '\\') i++; else if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; }
@@ -3822,6 +3877,8 @@ function transpileMicroPythonToCLike(src: string): string {
       if (!/lambda/.test(inSrc)) { const sm = /^((?:[A-Za-z_]\w*\s*=(?!=)|return)\s*)(.*)$/.exec(inSrc); inSrc = sm ? sm[1] + tern(sm[2], true) : tern(inSrc, false); }
       if (/\sif\s.+\selse\s/.test(maskStr(inSrc))) emit('__note("a conditional expression (A if C else B) in this form is not modelled; its value is wrong");');
     }
+    // a tuple literal is a value now: __tuple(...) builds the PyTuple the runtime models (see rewriteTuples)
+    inSrc = rewriteTuples(inSrc);
     // dict/set literals and tuples are not modelled: say so instead of running them as something else
     // A dict/set literal cannot be modelled and cannot be emitted as C either: the raw line would stop the C parser there and
     // the whole rest of the program would silently not run. The note is raised and the statement is skipped, so the rest runs.
@@ -3863,9 +3920,14 @@ function transpileMicroPythonToCLike(src: string): string {
         }
         return false;
       };
-      const parenTuple = tupleGroup(code);
-      const pa = splitPlainAssign(code);
-      const tupleNote = (am && (am[1].includes(',') || topComma(am[2], 0))) || (pa && (topComma(pa.lhs, 0) || topComma(pa.rhs, 0))) || (rm && topComma(rm[1], 0)) || parenTuple;
+      const tupleCode = rewriteTuples(code);
+      const parenTuple = tupleGroup(tupleCode);
+      const pa = splitPlainAssign(tupleCode);
+      const tam = /^([^=()[\]{}]*?)=(?!=)(.*)$/.exec(tupleCode);
+      const rmT = /^return\s+(.*)$/.exec(tupleCode);
+      // every clause reads the converted text, so a literal that became __tuple(...) raises no note; an unpacking target,
+      // a for loop over a tuple and a tuple in a form this slice does not model keep theirs
+      const tupleNote = (tam && (tam[1].includes(',') || topComma(tam[2], 0))) || (pa && (topComma(pa.lhs, 0) || topComma(pa.rhs, 0))) || (rmT && topComma(rmT[1], 0)) || parenTuple;
       if (tupleNote && !(seqConsumed && !tupleGroup(inSrcCode))) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
     }
     // a comprehension or generator is not modelled
@@ -8465,6 +8527,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.languageMode === 'micropython') {
       if (name === 'bool' && args.length === 1) return this.pyb(this.truthy(args[0]));
       if (name === '__list') { if (args.length > MAX_PY_LIST) return this.listFull('literal', mkList([])); return mkList(args.slice()); }
+      if (name === '__tuple') { if (args.length > MAX_PY_LIST) return this.listFull('tuple literal', new PyTuple([])); return new PyTuple(args.slice()); }
       if (name === '__listrep') {
         return this.repeatList(args[0] as any[], Number(args[1]));
       }
@@ -11008,7 +11071,7 @@ function serialFormat(v: unknown, fmt?: unknown): string {
 
 /** Text a value contributes to a String concatenation: floats take 2 decimals (String::concat(double) goes through dtostrf with 2 places), everything else its usual text. */
 /** Builtins that keep a bool as a bool (they print it, store it or compare it); every other builtin gets 1 or 0. */
-const BOOL_KEEPING = new Set(['print', '__list', '__listrep', '__in', '__inseq', '__pct', '__printkw', '__note', 'bool', 'max', 'min', 'str']);
+const BOOL_KEEPING = new Set(['print', '__list', '__tuple', '__listrep', '__in', '__inseq', '__pct', '__printkw', '__note', 'bool', 'max', 'min', 'str']);
 
 function strPiece(v: unknown): string {
   const isF = v instanceof CFloat || (typeof v === 'number' && !Number.isInteger(v));

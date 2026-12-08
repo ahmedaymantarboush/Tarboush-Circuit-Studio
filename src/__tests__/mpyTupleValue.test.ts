@@ -138,7 +138,8 @@ const LOUD: Array<[string, string, RegExp]> = [
   ['slice_reversed', 't = tuple([1, 2])\nprint(t[::-1])', /only a list or a text can be sliced/],
   ['for_over_a_tuple', 'for v in tuple([1, 2]):\n    print(v)', /for loop over something other than range/],
   ['hash_of_a_tuple', 't = tuple([1, 2])\nprint(hash(t))', /The call returned 0 and did nothing/],
-  ['a_tuple_literal', 't = (1, 2)\nprint(t)', /tuple .* is not modelled/],
+  // the tuple literal itself is not in this list any more: it is a value since the literal slice, and the block at the
+  // bottom of this file pins it
   ['min_of_characters', "print(min(tuple('ba')))", /not modelled/],
   ['max_of_text_items', "print(max(tuple(['b', 'a'])))", /not modelled/],
   ['min_of_a_text_list', "print(min(['b', 'a']))", /not modelled/],
@@ -190,5 +191,37 @@ describe('the float model gap, reached through a tuple (fw-mpy-tuple-value-slice
       expect(r.out).toEqual(['1']);
       expect(r.notices).toBe('');
     });
+  }
+});
+
+// The tuple literal itself, which the transpiler used to skip: every form here was silent and wrong (it printed the last item,
+// or the group's value) before the literal slice, and each is now the value python3 gives with nothing on the Sim bus.
+describe('a tuple literal is a value (the literal slice)', () => {
+  const CASES: Array<[string, string, string[]]> = [
+    ['two items', 'print((1, 2))', ['(1, 2)']],
+    ['one item, trailing comma', 'print((1,))', ['(1,)']],
+    ['empty', 'print(())', ['()']],
+    ['text items', 'print(("a", "b"))', ["('a', 'b')"]],
+    ['a bool item keeps its spelling', 'print((True, 1))', ['(True, 1)']],
+    ['nested', 'print(((1, 2), 3))', ['((1, 2), 3)']],
+    ['assigned and measured', 't = (1, 2)\nprint(len(t))', ['2']],
+    ['printed from a name', 't = (1, 2)\nprint(t)', ['(1, 2)']],
+    ['equality item by item', 'print((1, 2) == (1, 2))', ['True']],
+    ['indexed', 'print((1, 2)[0])', ['1']],
+    ['inside a list literal', 'print([(1, 2)])', ['[(1, 2)]']],
+    ['a group with no comma is not a tuple', 'print((1))', ['1']],
+    ['a bare comma on the right of an assignment', 't = 1, 2\nprint(t)', ['(1, 2)']],
+    ['a bare comma after return', 'def f():\n    return 1, 2\nprint(f())', ['(1, 2)']],
+    ['a parenthesised return', 'def f():\n    return (1, 2)\nprint(f())', ['(1, 2)']],
+    ['membership in a literal', 'print(1 in (1, 2))', ['True']],
+  ];
+  for (const b of BOARDS) {
+    for (const [name, src, want] of CASES) {
+      it(`${name} (${b})`, () => {
+        const r = run(src, b);
+        expect(r.out).toEqual(want);
+        expect(r.notices).toBe('');
+      });
+    }
   }
 });
