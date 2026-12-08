@@ -43,13 +43,13 @@ describe('a runtime notice claims only what the site checked', () => {
   // The note and the value are pinned in the same case, because a note-only assertion lets the value drift and a value-only
   // assertion lets the note vanish - which is what happened here: this pair was green for as long as the count pattern matched
   // `n` alone and left `.real` behind, so the note described an attribute access on a list, not the unmodelled count.
-  it('len([0] * n.bit_length()) reports a modelling shortfall, and the value it prints', () => {
+  it("len([0] * n.bit_length()) now prints python3's answer, with no notice", () => {
+    // This was the specimen for the notice wording: the count was a number method the simulator did not model, so the length
+    // was 0 and a notice said so. bit_length is modelled now, so the case flipped from a notice pin to a value pin, which is
+    // what its own comment asked for ("a 2 here would mean the method started being modelled and the note should go").
     const { out, notes } = run('n = 3\nprint(len([0] * n.bit_length()))'); // python3: 2
-    expect(notes.join(' | ')).toContain('did not model this fully');
-    expect(notes.join(' | ')).not.toContain('not wrong for real hardware');
-    // the count is a number method the simulator does not model, so the length is 0 rather than python3's 2, and the note above
-    // is what says so; a 2 here would mean the method started being modelled and the note should go
-    expect(out).toEqual(['0']);
+    expect(out).toEqual(['2']);
+    expect(notes).toEqual([]);
   });
 
   it('[1] * n.real reports a modelling shortfall, and the value it prints', () => {

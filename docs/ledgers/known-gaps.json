@@ -2607,12 +2607,13 @@
       "id": "fw-mpy-repeat-count-expression-prefix-match",
       "area": "firmware",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "summary": "A repeat count that is an expression is matched by its first token rather than as a whole expression, so the rest of the expression stays on the line and the answer is wrong: with `n = [2]`, `print([1] * n[0])` prints `1` where python3 prints `[1, 1]`, with no notice. Measured on p0/notice-list-repeat-r2. The count group takes a name, one member access or one call, so a subscript is not a count at all and the rewrite leaves `n[0]` behind as if it were a separate expression. The same shape is silent the other way: `n = 2` then `print([1] * n.real.real)` prints `[1, 1]` with no note, because the group holds one dot and the second attribute is left on the line - the value is right by luck there, not because the count was read. Both are pre-existing, not introduced by the float-count work, and both are the same defect the exponent note had: a pattern that covers one shape under a claim that covers all.",
       "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
       "nextStep": "A subscript or a chained attribute as a count is its own expression kind and needs its own review rather than a wider regex: the count group has to become an expression parser (balanced brackets, subscripts, chained attributes) or the rewrite has to give up on such lines and let the runtime evaluate them, which changes what a refusal can promise. The pinned case in mpyListRepeatCount.test.ts records the wrong answer as a known limit; when this is fixed the case changes with it.",
-      "added": "2026-12-08"
+      "added": "2026-12-08",
+      "closedReason": "The repeat rewrite's count group now takes a subscript with the count, so `[1] * n[0]` repeats by the evaluated 2 and prints [1, 1] where it printed 1. The defect was a prefix match: the count group matched the bare name `n`, the rewrite emitted __listrep(__list(1), n), and the leftover `[0]` indexed the repeated list - the program computed [1, 1][0]. Measured on 52ddd0da (printed 1, silent) and on this commit (prints [1, 1], no notice); the literal form [1] * [2][0] was already right and is unchanged. The case in mpyListRepeatCount.test.ts that pinned the wrong answer now pins the right one. QA's parity suite run locally against this branch: 123 cases, 71 agree, 49 disagree with a notice, 3 disagree in silence, against 68 / 49 / 6 on 52ddd0da."
     },
     {
       "id": "fw-mpy-string-repeat-float-not-checked",
@@ -2623,6 +2624,40 @@
       "owner": "firmware",
       "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
       "nextStep": "Add the whole-number refusal to the string repeat in pyAug and to the string repeat path in listOp, mirroring the list sentences, and change the pinned case in mpyListRepeatCount.test.ts (the 'a string repeated by a float still truncates' case at :124 on r2) to expect the refusal.",
+      "added": "2026-12-08"
+    },
+    {
+      "id": "fw-mpy-number-method-bit-length-silent-zero",
+      "area": "firmware",
+      "summary": "A method call on a number was answered with a quiet 0 by the method dispatcher's last branch, the one reached by anything that is not an object. (5).bit_length() printed 0 and n = 5 then n.bit_length() printed 0, both with no notice, where python3 prints 3; n = 5.0 then n.bit_length() printed 0, where python3 raises AttributeError. Measured on 52ddd0da with QA's parity suite, which counted these two shapes among its six silent cases; the third was the variable-held repeat count in fw-mpy-repeat-count-expression-prefix-match. A wrong value with nothing said on a program python3 accepts is the class this ledger treats as worse than a wrong sentence.",
+      "severity": "high",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Done. bit_length is modelled as abs(n).toString(2).length, with 0 for zero; any other method on a number is refused with a sentence naming the method instead of a quiet 0; a float receiver gets python3's AttributeError. The transpiler's count note no longer covers a number method, since a method is dispatched now - it is only for a bare attribute such as n.real, whose value the type model cannot see.",
+      "added": "2026-12-08",
+      "closedReason": "Cases in mpyNumberMethods.test.ts pin 0, 5, 255, 256 and -5 as python3's bit lengths and the AttributeError for a float; mpyNoticeCauses.test.ts, whose specimen was len([0] * n.bit_length()), flipped from a notice pin to a value pin as its own comment asked. Parity after the fix: 3 silent, from 6."
+    },
+    {
+      "id": "fw-mpy-method-placeholder-return-not-modelled",
+      "area": "firmware",
+      "summary": "Five methods answer with a placeholder behind a not-modelled notice, so the value looks like an answer: list.copy() returns None, and str.zfill, str.title, str.capitalize and str.encode return 0. Measured on 52ddd0da by QA's parity suite (its file, src/__tests__/pySurfaceParity.test.ts, on branch p0/py-surface-parity). The notice names the shortfall, but None reads as a real result from copy() and 0 reads as a number where a string belongs, so a reader who trusts the value is misled by a value rather than by a sentence. One defect with five instances, recorded once: this row is the id QA's parity suite holds for all five.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Each of the five is a fold - copy() is the list itself, zfill pads, title and capitalize case-fold, encode is the bytes value - so implement them to python3's semantics rather than refusing, and where a form is genuinely unmodelled, refuse with a sentence that names the method. Pin the sentence and the value in the same case per method, because a notice-only assertion lets the value drift and a value-only assertion lets the notice vanish.",
+      "added": "2026-12-08"
+    },
+    {
+      "id": "fw-mpy-name-error-sentence-for-non-name-failures",
+      "area": "firmware",
+      "summary": "The sentence \"the simulator has no assignment for this name\" is printed for three failures that are not name errors: next(x), a builtin the simulator does not model; print(d) where d was bound on a line skipped for holding a dict literal; and 5.bit_length(), a float literal followed by an attribute read as a name. Two of the three are valid python3 - next(x) and the dict case - so the sentence tells the reader their program is wrong when the simulator is, which is the inverse of the mislabels found in the dispatch tables on the same day. The third is a program python3 rejects, where the sentence is only noise. Measured on 52ddd0da.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Give each site its own sentence: a builtin that is not modelled says so by name, a read of a name bound on a skipped dict line says the value came from a dict literal the simulator did not model, and a float literal followed by an attribute is a syntax error in python3 (its own row, fw-mpy-float-literal-attribute-read-as-a-name). Pin one case per site, each asserting the sentence and the value together.",
       "added": "2026-12-08"
     }
   ]
