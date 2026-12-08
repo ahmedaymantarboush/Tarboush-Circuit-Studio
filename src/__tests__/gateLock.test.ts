@@ -76,11 +76,14 @@ describe('the gate refuses to run beside another gate on the same tree', () => {
       expect(held, 'the first gate took the lock with its own pid and start time').toBe(true);
 
       const second = repo.run('noop');
-      // the shape pin: the second gate was a working gate invocation - it is the lock, not a bad selection, that stopped it
-      expect(second.stdout).not.toContain('=== gate: noop ===');
+      // The positive precondition comes first: the second gate started, reached the lock and was refused by it, naming the holder. An
+      // absence assertion without a precondition can pass by never happening, which is the one way a contended box turns a test falsely
+      // green. Measured: pointing run() at a script that does not exist fails this case here, at the status, before the absence below.
       expect(second.status).toBe(4);
       expect(second.stderr).toMatch(/another gate is running/i);
       expect(second.stderr).toContain(String(child.pid));
+      // and only then the shape pin: it did not run, so it was the lock, not a bad selection, that stopped it
+      expect(second.stdout).not.toContain('=== gate: noop ===');
       // a refused gate must not take the holder's lock away, and must not rewrite it either
       expect(fs.readFileSync(repo.lock, 'utf8').trim().split(/\s+/)[0]).toBe(String(child.pid));
     } finally {
@@ -142,9 +145,10 @@ describe('exactly one gate holds the lock, even when they all find the same stal
       // a live gate is mid-steal: the token names a process that is running, with no start time recorded
       fs.writeFileSync(`${repo.lock}.steal`, `${process.pid} - -\n`);
       const r = repo.run('noop');
-      expect(r.stdout).not.toContain('=== gate: noop ==='); // the shape pin: it did not run, so the lock was not taken
+      // positive precondition first: it ran and was refused with 4, and the stale lock is still there - then the absence
       expect(r.status).toBe(4);
-      expect(fs.readFileSync(repo.lock, 'utf8')).toBe(stale); // and the stale lock is still there, not deleted under the stealer
+      expect(fs.readFileSync(repo.lock, 'utf8')).toBe(stale); // the stale lock is still there, not deleted under the stealer
+      expect(r.stdout).not.toContain('=== gate: noop ==='); // the shape pin: it did not run, so the lock was not taken
     } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
   }, 20000);
 
@@ -191,10 +195,11 @@ describe('exactly one gate holds the lock, even when they all find the same stal
       expect(r).toMatchObject({ ok: false, unreadable: true });
       expect(fs.readFileSync(repo.lock, 'utf8')).toBe(''); // neither overwritten nor removed
       const g = repo.run('noop');
-      expect(g.stdout).not.toContain('=== gate: noop ==='); // the shape pin: it did not run
+      // positive precondition first: it ran, refused with 4 and said why - then the absence
       expect(g.status).toBe(4);
       expect(g.stdout + g.stderr).toContain('cannot be read');
       expect(fs.readFileSync(repo.lock, 'utf8')).toBe('');
+      expect(g.stdout).not.toContain('=== gate: noop ==='); // the shape pin: it did not run
     } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
   }, 20000);
 
@@ -210,6 +215,8 @@ describe('exactly one gate holds the lock, even when they all find the same stal
       const rec = fs.readFileSync(token, 'utf8').trim().split(/\s+/);
       expect(Number(rec[0])).toBe(process.pid);
       expect(rec[1]).not.toBe('-'); // /proc is there on this platform, so the start time is recorded and not the fallback
+      // the precondition is above: the first take succeeded and the token names this process. The refusal below is an absence that would
+      // also hold if the second call never ran, so the token's unchanged content is asserted with it.
       expect(takeStealToken(token, deadPid()).took).toBe(false);
       expect(fs.readFileSync(token, 'utf8').trim().split(/\s+/)[0]).toBe(String(process.pid)); // untouched by the refused attempt
     } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
