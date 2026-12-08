@@ -348,3 +348,86 @@ describe('the tree check drops the lock and nothing else', () => {
     expect(withoutLockLines(status, '.cache/gate.lock').split('\n')).toEqual(['?? src/foo/.cache/', '?? src/ok.ts']);
   });
 });
+
+describe('the section is held by the token at the moment of the write, and the claim is judged after it is taken', () => {
+  // The owner's check before the write is the line the module says makes renaming a live token safe. Without a case that drops the token
+  // between the hook and the write, deleting that check leaves every other test green - which is what B found.
+  it('refuses the write when its token is gone by the time the write happens', async () => {
+    const { takeOverStaleLock } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const judged = { pid: deadPid(), start: null, boot: null };
+      fs.writeFileSync(repo.lock, `${judged.pid}\n`);
+      const r = takeOverStaleLock(repo.lock, judged, process.pid, {
+        beforeWrite: () => { fs.unlinkSync(`${repo.lock}.steal`); }, // another gate renamed the token away mid-section
+      });
+      expect(r.took).toBe(false);
+      expect(r.blockedBy).toBe('token');
+      expect(fs.existsSync(repo.lock)).toBe(false); // nothing was written: the gate did not hold the section any more
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  });
+
+  // Judging the record at the shared path and then taking it is the read-then-act this commit removes. The claim's contents are changed
+  // after the rename, so a module that judged a copy read before the rename takes a lock it never judged.
+  it('judges the record it claimed, not a copy read before the rename', async () => {
+    const { takeOverStaleLock } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const judged = { pid: 999999, start: null, boot: null };
+      fs.writeFileSync(repo.lock, '999999 - -\n');
+      const r = takeOverStaleLock(repo.lock, judged, process.pid, {
+        afterClaim: (claim: string) => { fs.writeFileSync(claim, '4242 - -\n'); },
+      });
+      expect(r.took).toBe(false); // the claimed record is not the one that was judged stale
+      expect(r.blockedBy).toBe('changed');
+      expect(fs.readFileSync(repo.lock, 'utf8')).toBe('4242 - -\n'); // and it went back untouched
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  });
+
+  // B's ground: putting a claim back must not replace a record another gate wrote in the meantime. rename(2) replaces the destination
+  // and never returns EEXIST, so a rename here deletes the fresh record of the gate that has just taken the lock; link fails EEXIST and
+  // this gate drops its copy instead.
+  it('does not replace a record another gate wrote while the claim was out', async () => {
+    const { takeOverStaleLock } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const judged = { pid: 999999, start: null, boot: null };
+      fs.writeFileSync(repo.lock, '999999 - -\n');
+      const fresh = `${process.pid} 111 boot-x\n`; // a second gate's fresh record, written in the window
+      let claimPath: string | null = null;
+      const r = takeOverStaleLock(repo.lock, judged, process.pid, {
+        afterClaim: (claim: string) => { claimPath = claim; fs.writeFileSync(claim, '4242 - -\n'); fs.writeFileSync(repo.lock, fresh); },
+      });
+      expect(r.took).toBe(false);
+      expect(fs.readFileSync(repo.lock, 'utf8'), "another gate's fresh record was replaced by the put-back").toBe(fresh);
+      expect(fs.existsSync(claimPath as unknown as string)).toBe(false); // this gate's copy is dropped, not left behind
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  });
+
+  // The token is linked into place from a complete draft, so it is never observed empty. wx is openat(O_CREAT|O_EXCL) then a write, and
+  // the token exists empty between those two syscalls; this case pins the draft-then-link order by looking at the instant between them.
+  it('builds the token in a draft and links it into place, so the token never exists empty', async () => {
+    const { takeStealToken } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const token = `${repo.lock}.steal`;
+      let seen: { draftExists: boolean; tokenExists: boolean; draftComplete: boolean } | null = null;
+      const r = takeStealToken(token, process.pid, {
+        afterTokenDraft: (draft: string, tok: string) => {
+          seen = { draftExists: fs.existsSync(draft), tokenExists: fs.existsSync(tok), draftComplete: fs.readFileSync(draft, 'utf8').trim().split(/\s+/)[0] === String(process.pid) };
+        },
+      });
+      expect(seen, 'the draft-then-link path ran').not.toBeNull();
+      const at = seen as unknown as { draftExists: boolean; tokenExists: boolean; draftComplete: boolean };
+      expect(at.draftComplete).toBe(true);
+      expect(at.draftExists).toBe(true);
+      expect(at.tokenExists, 'the token existed before it was linked, which is the empty-token window').toBe(false);
+      expect(r.took).toBe(true);
+      expect(fs.readFileSync(token, 'utf8').trim().split(/\s+/)[0]).toBe(String(process.pid));
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  });
+});

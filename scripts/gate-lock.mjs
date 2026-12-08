@@ -101,7 +101,7 @@ const sameRecord = (a, b) => a !== null && b !== null && a.pid !== null && b.pid
  */
 export const takeOverStaleLock = (file, judged, pid, hooks = {}) => {
   const token = `${file}.steal`;
-  const taken = takeStealToken(token, pid);
+  const taken = takeStealToken(token, pid, hooks);
   if (!taken.took) return { took: false, blockedBy: taken.unreadableToken === null ? 'token' : 'token-unreadable' };
   try {
     // The owner's own token check, immediately before it removes or writes anything: if another gate renamed this token away, this gate
@@ -113,9 +113,12 @@ export const takeOverStaleLock = (file, judged, pid, hooks = {}) => {
     // record of the gate that had just taken the lock. No gate now unlinks a path it did not rename away a moment earlier.
     const claim = claimPathFor(file, pid);
     try { renameSync(file, claim); } catch (e) { if (e?.code === 'ENOENT') return { took: false, blockedBy: 'changed' }; throw e; }
+    hooks.afterClaim?.(claim);
     if (!sameRecord(readLock(claim), judged)) {
-      // it is not the record that was judged stale: put it back, and if the path has been taken again meanwhile, drop this copy
-      try { renameSync(claim, file); } catch { try { unlinkSync(claim); } catch {} }
+      // It is not the record that was judged stale: put it back with a link, and drop this copy when the path has been taken again.
+      // A rename here would replace the record of a gate that has taken the lock in the meantime, which is exactly the deletion the
+      // claim is supposed to make impossible - the put-back has to be the operation that cannot overwrite.
+      linkOrDrop(claim, file);
       return { took: false, blockedBy: 'changed' };
     }
     try { unlinkSync(claim); } catch {}
@@ -155,12 +158,25 @@ const claimPathFor = (token, pid) => `${token}.${pid}.claim`;
  * exists empty between those two syscalls; a link has no such moment. A token created this way is either absent or complete, so the
  * empty-token wedge cannot be created by this module at all - only a token left by an older version or by hand can be unreadable.
  */
-const createToken = (token, pid) => {
+const createToken = (token, pid, hooks = {}) => {
   const draft = tokenDraftPathFor(token, pid);
   writeFileSync(draft, recordFor(pid));
+  hooks.afterTokenDraft?.(draft, token);
   try { linkSync(draft, token); return true; }
   catch (e) { if (e?.code !== 'EEXIST') throw e; return false; }
   finally { try { unlinkSync(draft); } catch { /* the draft is this gate's own */ } }
+};
+
+/**
+ * Put a claimed record back at `target` only if nothing is there: link fails EEXIST when the path has been taken again, and this gate's
+ * copy is then dropped. Never rename - rename replaces the destination and cannot tell the difference between an empty path and another
+ * gate's fresh record.
+ */
+const linkOrDrop = (claim, target) => {
+  let linked = false;
+  try { linkSync(claim, target); linked = true; } catch { /* EEXIST: the path is another gate's now */ }
+  try { unlinkSync(claim); } catch {}
+  return linked;
 };
 
 /**
@@ -181,8 +197,11 @@ const claimToken = (token, pid) => {
   const judged = readLock(claim);
   if (judged === null || judged.pid === null) return { state: 'unreadable', claim };
   if (staleReason(judged) === null) {
-    try { renameSync(claim, token); return { state: 'live', claim: null }; }
-    catch { try { unlinkSync(claim); } catch {} return { state: 'live-lost', claim: null }; }
+    // Put it back with a link, not a rename: link fails EEXIST when another gate has created a token in the meantime, and then this
+    // copy is dropped. rename(2) replaces whatever is at the destination and never returns EEXIST, so a rename here would overwrite the
+    // other gate's token - the removal this whole design exists to avoid, done by the operation meant to undo a wrong claim.
+    if (!linkOrDrop(claim, token)) return { state: 'live-lost', claim: null };
+    return { state: 'live', claim: null };
   }
   try { unlinkSync(claim); } catch {}
   return { state: 'stale', claim: null };
@@ -194,16 +213,16 @@ const claimToken = (token, pid) => {
  * it. The budget is named rather than inlined because a gate descheduled for longer than it would otherwise turn a slow machine into a
  * refusal whose text blames another gate for the wait.
  */
-export const takeStealToken = (token, pid) => {
+export const takeStealToken = (token, pid, hooks = {}) => {
   const until = Date.now() + WAIT_BUDGET_MS;
   let sawUnreadable = false;
   while (Date.now() <= until) {
-    if (createToken(token, pid)) return { took: true, unreadableToken: null };
+    if (createToken(token, pid, hooks)) return { took: true, unreadableToken: null };
     const claim = claimToken(token, pid);
     if (claim.state === 'unreadable') {
       // put it back and wait: a token that is unreadable this instant may be one an older version is still finishing
       sawUnreadable = true;
-      try { renameSync(claim.claim, token); } catch { try { unlinkSync(claim.claim); } catch {} }
+      linkOrDrop(claim.claim, token);
       sleepMs(WAIT_STEP_MS);
     } else if (claim.state === 'live' || claim.state === 'live-lost') {
       sleepMs(WAIT_STEP_MS);
