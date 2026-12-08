@@ -31,6 +31,13 @@ describe('a forward read of a def-only name is refused, as python3 refuses it', 
     expect(r.out).not.toContain('after');
     expect(r.text).not.toContain(PRINT_NOTE);
   });
+  it('del of the name above its def is a read, so it is refused as python3 refuses it', () => {
+    // python3: NameError at the del, so neither the print nor the def is reached. A del needs the name bound, which is why it is a
+    // read and not a mention.
+    const r = run("del g\nprint('after')\ndef g():\n    return 1");
+    expect(r.out).toContain(NAME_ERROR);
+    expect(r.out).not.toContain('after');
+  });
   it('a bare read above its def is refused too', () => {
     const r = run("x = g\ndef g():\n    return 1\nprint('after')");
     expect(r.out).toContain(NAME_ERROR);

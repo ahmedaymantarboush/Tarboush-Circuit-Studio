@@ -3177,7 +3177,7 @@ function transpileMicroPythonToCLike(src: string): string {
       return out;
     };
     // A name can appear on a line without being read, and python3 raises NameError for a read and for nothing else.
-    const BINDING_BEFORE = /(?:\bfor|\bas|\bimport|\bglobal|\bnonlocal|\bdel|\bclass|\bdef)\s+$/;
+    const BINDING_BEFORE = /(?:\bfor|\bas|\bimport|\bglobal|\bnonlocal|\bclass|\bdef)\s+$/;
     const mentionOnly = (b: string, at: number, name: string): boolean => {
       if (/^\s*=(?!=)/.test(b.slice(at + name.length))) return true; // keyword argument name, or an assignment target
       return BINDING_BEFORE.test(b.slice(0, at));
