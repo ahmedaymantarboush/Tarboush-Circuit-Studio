@@ -75,6 +75,8 @@ What the engine part's checkout protection covers, and what it does not (Securit
 
 A part prints `GATE PART PASSED: <part>`. Only the full `npm run gate` prints `GATE PASSED`. Land only when all four parts (or the full gate) are green on the same commit.
 
+One gate per tree: `scripts/gate.mjs` takes `.cache/gate.lock` before it reads the tree and refuses to start (exit 4, naming the pid that holds it) while another gate holds it, because two gates on one checkout share the working tree and the test run and a red from that is not readable as code. The lock records the holder's pid with that process's start time and the boot it was written in, and counts as live only when all three still match, so a lock from an earlier boot, or a pid that now belongs to another process, is taken over and named rather than honoured. Removal of a stale lock happens only while holding `.cache/gate.lock.steal`, so two gates that find the same stale lock cannot both delete and both run. What it does not cover: where `/proc` does not exist (macOS, Windows) the start time and boot id are unavailable and the check falls back to pid-alive, so a reused pid is not caught there; and a gate killed with SIGKILL cannot release its lock, which is why the takeover path exists rather than a lock that blocks the tree forever.
+
 The full gate runs, in order, and stops at the first failure:
 
 | Step | What it checks | Command alone |

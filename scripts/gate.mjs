@@ -210,11 +210,14 @@ for (const [name, cmd, args, env] of steps) {
   if (r.status !== 0 && !name.startsWith('engine tests: ')) break;
 }
 const treeAfter = porcelain();
-// The gate's own lock is not a file the tests changed: it exists because this gate is running, and a checkout that does not ignore
-// .cache/ would otherwise have the gate report itself as leaving a stray file. It is dropped from both sides, so the comparison stays
-// symmetric.
+// The gate's own lock is not a file the tests changed: it exists because this gate is running. It is dropped from both sides of the
+// comparison, so the comparison stays symmetric. Both forms git prints are matched, measured in a checkout without a .gitignore:
+// `git status --porcelain -uall` (what this compares) names the lock file, "?? .cache/gate.lock"; a plain `git status --porcelain`
+// collapses it to the directory, "?? .cache/"; and a checkout that tracks the lock shows it as " M .cache/gate.lock". Matching the
+// lock's directory as well as its path keeps this true if the status command is ever changed to the collapsed form.
 const lockRel = pathRelative(pkgRoot, lockPath).split(sep).join('/');
-const withoutLock = (status) => status.split('\n').filter((l) => !l.endsWith(lockRel)).join('\n');
+const lockDirRel = pathRelative(pkgRoot, dirname(lockPath)).split(sep).join('/') + '/';
+const withoutLock = (status) => status.split('\n').filter((l) => !l.endsWith(lockRel) && !l.endsWith(lockDirRel)).join('\n');
 const beforeStatus = treeBefore === null ? null : withoutLock(treeBefore);
 const afterStatus = treeAfter === null ? null : withoutLock(treeAfter);
 if (beforeStatus !== null && afterStatus !== null && beforeStatus !== afterStatus && results.every((r) => r.ok)) {
