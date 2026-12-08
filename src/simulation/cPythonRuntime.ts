@@ -3178,8 +3178,20 @@ function transpileMicroPythonToCLike(src: string): string {
           if (iterFrom < 0) iterFrom = i + (m.index ?? 0) + m[0].length;
         }
         if (names.size === 0) continue;
-        const nextFor = iterFrom < 0 ? null : /\bfor\b/.exec(b.slice(iterFrom, end + 1));
-        out.push({ from: i, to: end + 1, names, iterFrom, iterTo: nextFor ? iterFrom + (nextFor.index ?? 0) : end + 1 });
+        // The first iterable ends at the next `for` or `if` at this region's own depth: python3 binds the target before it evaluates
+        // the filter, so a filter clause is inside the comprehension's scope, while a nested comprehension's `if` belongs to the inner
+        // region and must not cut this one short.
+        let iterTo = end + 1;
+        if (iterFrom >= 0) {
+          let depth = 0;
+          for (let k = iterFrom; k <= end; k++) {
+            const ch = b[k];
+            if ('([{'.includes(ch)) depth++;
+            else if (')]}'.includes(ch)) { if (depth === 0) break; depth--; }
+            else if (depth === 0 && (b.startsWith('for', k) || b.startsWith('if', k)) && !/[\w.]/.test(b[k - 1] ?? '')) { iterTo = k; break; }
+          }
+        }
+        out.push({ from: i, to: end + 1, names, iterFrom, iterTo });
       }
       return out;
     };
