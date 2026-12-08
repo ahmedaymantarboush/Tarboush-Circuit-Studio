@@ -332,6 +332,21 @@ class PyBytes {
   slice(from: number, to?: number): PyBytes { return new PyBytes(this.data.slice(from, to)); }
   toString(): string { return pyBytesRepr(this.data); }
 }
+/** A range value: start, stop and step, as python keeps them. It has a length and an index but no items of its own, so
+ * list(), sum() and a for loop read it through length/at instead of a materialised array. toString is python3's repr, so a
+ * site that formats the value without knowing about it prints range(0, 3) rather than [object Object]. */
+class PyRange {
+  constructor(public readonly start: number, public readonly stop: number, public readonly step: number) {}
+  get length(): number { return this.step > 0 ? Math.max(0, Math.ceil((this.stop - this.start) / this.step)) : Math.max(0, Math.ceil((this.start - this.stop) / -this.step)); }
+  at(i: number): number { return this.start + (i < 0 ? i + this.length : i) * this.step; }
+  /** python's membership: a whole number inside the range and on a step boundary; anything else is not in it. */
+  has(x: any): boolean {
+    if (typeof x !== 'number' || !Number.isInteger(x)) return false;
+    if (this.step > 0 ? x < this.start || x >= this.stop : x > this.start || x <= this.stop) return false;
+    return (x - this.start) % this.step === 0;
+  }
+  toString(): string { return this.step === 1 ? `range(${this.start}, ${this.stop})` : `range(${this.start}, ${this.stop}, ${this.step})`; }
+}
 /** python's repr of a bytes value: printable ASCII stays, the quote and the backslash are escaped, the rest is \\xNN. The quote
  * python shows is the one that needs no escaping, so b"it's" prints b"it's". */
 function pyBytesRepr(data: string): string {
@@ -7610,6 +7625,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
         if (isPyList(obj) && Number.isInteger(idx) && idx < 0 && idx >= -obj.length) return obj[obj.length + idx];
         if (isPyList(obj) && Number.isInteger(idx) && (idx < 0 || idx >= obj.length)) return this.pyErr('IndexError', 'list index out of range');
+        if (obj instanceof PyRange && Number.isInteger(idx)) {
+          // python indexes a range like a sequence of its values, negative indexes from the end, and raises IndexError outside
+          const k = idx < 0 ? idx + obj.length : idx;
+          if (k < 0 || k >= obj.length) return this.pyErr('IndexError', 'range object index out of range');
+          return obj.at(k);
+        }
         if (Array.isArray(obj) && (idx < 0 || idx >= obj.length) && Number.isInteger(idx)) {
           return this.libcFail('array index read', 'an index outside the array is undefined behaviour in C (real hardware reads whatever is next to the array); 0 was used', 0);
         }
@@ -8384,6 +8405,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (typeof x === 'number' || typeof x === 'boolean') return this.pyErr('TypeError', "'in <string>' requires string as left operand, not " + (typeof x === 'boolean' ? 'bool' : Number.isInteger(x) ? 'int' : 'float'));
           return this.pyb(String(c).includes(String(x)));
         }
+        if (c instanceof PyRange) return this.pyb(c.has(x));
         if (Array.isArray(c)) { const eq = (u: any, v: any): boolean => { if (Array.isArray(u) && Array.isArray(v)) return u.length === v.length && u.every((e, i) => eq(e, v[i])); if (Array.isArray(u) || Array.isArray(v)) return false; if (u instanceof PyBytes || v instanceof PyBytes) return u instanceof PyBytes && v instanceof PyBytes && u.data === v.data; const k = (w: any) => (w instanceof CChar ? w.num() : typeof w === 'boolean' ? Number(w) : w); return k(u) === k(v); }; return this.pyb(c.some((e) => eq(e, x))); }
         return this.libcFail('in', 'the right side is not a list or a string; 0 was returned', 0);
       }
@@ -8501,6 +8523,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (typeof v === 'string' && /[\uD800-\uDFFF]/.test(v)) return this.libcFail('len', 'len() of a text that holds a character above 0xffff counts UTF-16 units here, not code points; 0 was returned', 0);
         if (typeof v === 'string' || Array.isArray(v)) return v.length;
         if (v instanceof PyBytes) return v.length;
+        if (v instanceof PyRange) return v.length;
         if (v instanceof CChar) return 1; // a one-character str is a char here
         return this.libcFail('len', 'only lists and strings are supported; 0 was returned', 0);
       }
@@ -8508,7 +8531,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // What python can iterate, as a list of items: a list or a tuple as itself, text as one-character strings (a CChar, as a
       // one-character literal is here), bytes as the integer codes python gives (b"ab" iterates 97, 98). A range or a generator is
       // not a value in this runtime yet, so it has no items and the caller says so.
-      const pyItems = (v: any): any[] | undefined => (isPyList(v) ? v : Array.isArray(v) ? v : v instanceof PyBytes ? Array.from(v.data).map((ch: string) => ch.charCodeAt(0)) : typeof v === 'string' ? [...v].map((ch) => new CChar(ch.codePointAt(0)!)) : undefined);
+      const pyItems = (v: any): any[] | undefined => (isPyList(v) ? v : Array.isArray(v) ? v : v instanceof PyBytes ? Array.from(v.data).map((ch: string) => ch.charCodeAt(0)) : v instanceof PyRange ? (v.length > 100000 ? undefined : Array.from({ length: v.length }, (_x, k) => v.at(k))) : typeof v === 'string' ? [...v].map((ch) => new CChar(ch.codePointAt(0)!)) : undefined);
+      if (name === 'range') {
+        // python3's range(): one to three whole-number arguments, stop only when there is one, and a step of 0 is a ValueError.
+        if (args.length < 1 || args.length > 3) return this.pyErr('TypeError', `range expected at most 3 arguments, got ${args.length}`);
+        if (!args.every((v: any) => typeof v === 'number' && Number.isInteger(v))) return this.pyErr('TypeError', "'float' object cannot be interpreted as an integer");
+        const [r1, r2, r3] = args as number[];
+        const start = args.length === 1 ? 0 : r1;
+        const stop = args.length === 1 ? r1 : r2;
+        const step = args.length === 3 ? r3 : 1;
+        if (step === 0) return this.pyErr('ValueError', 'range() arg 3 must not be zero');
+        return new PyRange(start, stop, step);
+      }
       if (name === 'sum') {
         const items = pyItems(args[0]);
         if (!items) return this.libcFail('sum', 'sum() of this value is not modelled (a range or a generator is not a value yet); 0 was returned', 0);

@@ -60,7 +60,6 @@ const RIGHT: Array<{ name: string; src: string; out: string[] }> = [
 
 const LOUD: Array<{ name: string; src: string }> = [
  { name: "sum_tuple", src: "print(sum((1, 2)))" },
- { name: "sum_range", src: "print(sum(range(4)))" },
  { name: "any_tuple", src: "print(any((0, 0, 3)))" },
  { name: "divmod_int", src: "print(divmod(7, 2))" },
  { name: "divmod_neg", src: "print(divmod(-7, 2))" },
@@ -77,16 +76,11 @@ const LOUD: Array<{ name: string; src: string }> = [
  { name: "isinstance_list", src: "print(isinstance([], list))" },
  { name: "isinstance_tuple_of", src: "print(isinstance(1, (int, float)))" },
  { name: "repr_float", src: "print(repr(1.5))" },
- { name: "list_range", src: "print(list(range(3)))" },
  { name: "list_tuple", src: "print(list((1, 2)))" },
  { name: "tuple_list", src: "print(tuple([1, 2]))" },
  { name: "tuple_str", src: "print(tuple(\"ab\"))" },
  { name: "tuple_empty", src: "print(tuple())" },
  { name: "sorted_reverse", src: "print(sorted([3, 1], reverse=True))" },
- { name: "range_value", src: "r = range(3)\nprint(r)" },
- { name: "range_len", src: "r = range(3)\nprint(len(r))" },
- { name: "range_step", src: "print(list(range(2, 10, 3)))" },
- { name: "range_sub", src: "r = range(5)\nprint(r[2])" },
  { name: "s_reverse", src: "print(sorted([3, 1], reverse=True))" },
  { name: "s_loop", src: "for v in sorted([3, 1]):\n    print(v)" },
  { name: "divmod_zero", src: "print(divmod(7, 0))" },
@@ -96,6 +90,8 @@ const LOUD: Array<{ name: string; src: string }> = [
 
 const RAISES: Array<{ name: string; src: string; exc: string }> = [
  { name: "ord_long", src: "print(ord(\"ab\"))", exc: "TypeError" },
+ { name: "range_float", src: "print(range(1.5))", exc: "TypeError" },
+ { name: "range_step_zero", src: "print(range(0, 5, 0))", exc: "ValueError" },
 ];
 
 describe('builtins print the python3 value, with no notice', () => {
@@ -191,6 +187,43 @@ for (const b of BOARDS) for (const src of ['print(sorted([3, 1], reverse=True))'
     const r = run(src, b);
     expect(r.notices.join('|')).toMatch(/sorted\(\) with more than one argument is not read here/);
     expect(r.notices.join('|')).not.toMatch(/keyword|not implemented/);
+  });
+}
+
+// range() is a value now: python3's start, stop and step, with a length, an index, membership, iteration and python3's
+// repr. Every expected value below was produced by running python3 3.10.12 on the same program.
+const RANGE_VALUES: Array<{ name: string; src: string; out: string[] }> = [
+ { name: 'print(range(3)) is range(0, 3)', src: 'print(range(3))', out: ['range(0, 3)'] },
+ { name: 'range(1, 4)', src: 'print(range(1, 4))', out: ['range(1, 4)'] },
+ { name: 'range(0, 10, 3) keeps its step in the repr', src: 'print(range(0, 10, 3))', out: ['range(0, 10, 3)'] },
+ { name: 'range(0) is empty, not absent', src: 'print(range(0))', out: ['range(0, 0)'] },
+ { name: 'len(range(3)) is 3', src: 'print(len(range(3)))', out: ['3'] },
+ { name: 'range(3)[1] is 1', src: 'print(range(3)[1])', out: ['1'] },
+ { name: 'range(5)[-1] is 4', src: 'print(range(5)[-1])', out: ['4'] },
+ { name: '3 in range(5)', src: 'print(3 in range(5))', out: ['True'] },
+ { name: '3 in a range held in a name', src: 'r = range(5)\nprint(3 in r)', out: ['True'] },
+ { name: '4 in range(0, 10, 3) is False, off the step', src: 'r = range(0, 10, 3)\nprint(4 in r)', out: ['False'] },
+ { name: 'list(range(3)) is [0, 1, 2]', src: 'print(list(range(3)))', out: ['[0, 1, 2]'] },
+ { name: 'sum(range(4)) is 6', src: 'print(sum(range(4)))', out: ['6'] },
+ { name: 'any(range(2)) is True', src: 'print(any(range(2)))', out: ['True'] },
+ { name: 'list(range(2, 10, 3)) is [2, 5, 8]', src: 'print(list(range(2, 10, 3)))', out: ['[2, 5, 8]'] },
+ { name: 'a descending range lists backwards', src: 'print(list(range(10, 0, -2)))', out: ['[10, 8, 6, 4, 2]'] },
+ { name: 'for v in range(3)', src: 'for v in range(3):\n    print(v)', out: ['0', '1', '2'] },
+ { name: 'for v in a range held in a name', src: 'r = range(3)\nfor v in r:\n    print(v)', out: ['0', '1', '2'] },
+ { name: 'a long range has a length without being built', src: 'print(len(range(1000000)))', out: ['1000000'] },
+];
+for (const b of BOARDS) for (const c of RANGE_VALUES) {
+  it('range value: ' + c.name + ' on ' + b + ' (python3: ' + c.out.join(' / ') + ')', () => {
+    const r = run(c.src, b);
+    expect(r.out).toEqual(c.out);
+    expect(r.notices.join('|')).not.toMatch(/not modelled|not implemented|could not run|did not model this fully/);
+  });
+}
+
+// A range too long to materialise is loud rather than quietly short: sum() and list() walk it, and 100000 items is the cap.
+for (const b of BOARDS) {
+  it('range value: sum(range(200000)) is loud, never a quiet partial sum, on ' + b, () => {
+    expect(run('print(sum(range(200000)))', b).notices.join('|')).toMatch(/not modelled/);
   });
 }
 
