@@ -8460,6 +8460,72 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (v instanceof CChar) return 1; // a one-character str is a char here
         return this.libcFail('len', 'only lists and strings are supported; 0 was returned', 0);
       }
+      // ---- the cheap builtins: python3's value for the shapes below, a notice for every other shape ----
+      // What python can iterate, as a list of items: a list or a tuple as itself, text as one-character strings (a CChar, as a
+      // one-character literal is here), bytes as the integer codes python gives (b"ab" iterates 97, 98). A range or a generator is
+      // not a value in this runtime yet, so it has no items and the caller says so.
+      const pyItems = (v: any): any[] | undefined => (isPyList(v) ? v : Array.isArray(v) ? v : v instanceof PyBytes ? Array.from(v.data).map((ch: string) => ch.charCodeAt(0)) : typeof v === 'string' ? [...v].map((ch) => new CChar(ch.codePointAt(0)!)) : undefined);
+      if (name === 'sum') {
+        const items = pyItems(args[0]);
+        if (!items) return this.libcFail('sum', 'sum() of this value is not modelled (a range or a generator is not a value yet); 0 was returned', 0);
+        let acc: any = args.length > 1 ? args[1] : 0;
+        if (typeof acc !== 'number') return this.libcFail('sum', 'sum() whose start value is not a number is not modelled; 0 was returned', 0);
+        for (const it of items) {
+          if (typeof it !== 'number' && typeof it !== 'boolean') return this.libcFail('sum', 'sum() over items that are not all numbers is not modelled; 0 was returned', 0);
+          acc = (acc as number) + Number(it);
+        }
+        return acc;
+      }
+      if (name === 'any' || name === 'all') {
+        const items = pyItems(args[0]);
+        if (!items) return this.libcFail(name, `${name}() of this value is not modelled; 0 was returned`, 0);
+        const flags = items.map((x) => this.truthy(x));
+        return this.pyb(name === 'any' ? flags.some((x) => x) : flags.every((x) => x));
+      }
+      if (name === 'chr') {
+        const c = args[0];
+        if (typeof c !== 'number' || !Number.isInteger(c)) return this.pyErr('TypeError', `'${typeof c === 'string' ? 'str' : 'float'}' object cannot be interpreted as an integer`);
+        if (c < 0 || c > 0x10ffff) return this.pyErr('ValueError', 'chr() arg not in range(0x110000)');
+        if (c > 0xffff) return this.libcFail('chr', 'chr() above 0xffff (a character outside the basic plane) is not modelled; an empty text was returned', '');
+        return new CChar(c); // one character, which is what a one-character literal is here; CChar.toString is the character itself
+      }
+      if (name === 'ord') {
+        const c = args[0];
+        if (c instanceof CChar) return c.code; // the code point, not num(): ord("é") is 233, never -23
+        if (typeof c === 'string') {
+          const n = [...c].length;
+          if (n !== 1) return this.pyErr('TypeError', `ord() expected a character, but string of length ${n} found`);
+          return c.codePointAt(0)!;
+        }
+        return this.pyErr('TypeError', 'ord() expected a character');
+      }
+      if (name === 'hex' || name === 'bin' || name === 'oct') {
+        const v = args[0];
+        if (typeof v !== 'number' || !Number.isInteger(v)) return this.pyErr('TypeError', `'${typeof v === 'number' ? 'float' : typeof v === 'string' ? 'str' : 'NoneType'}' object cannot be interpreted as an integer`);
+        if (!Number.isSafeInteger(v)) return this.libcFail(name, `${name}() of an integer beyond 2**53 is not modelled; an empty text was returned`, '');
+        const radix = name === 'hex' ? 16 : name === 'bin' ? 2 : 8;
+        const pre = name === 'hex' ? '0x' : name === 'bin' ? '0b' : '0o';
+        return (v < 0 ? '-' : '') + pre + Math.abs(v).toString(radix);
+      }
+      // divmod() and tuple() both need a tuple value, which this runtime does not have yet (its own open row): a tuple literal is
+      // unmodelled and a plain array is not a tuple, so neither can return python's value here and both say so.
+      if (name === 'divmod') return this.libcFail('divmod', 'divmod() needs a tuple value, which the simulator does not model yet (a tuple literal is its own open row); 0 was returned', 0);
+      if (name === 'tuple') return this.libcFail('tuple', 'tuple() needs a tuple value, which the simulator does not model yet (a tuple literal is its own open row); 0 was returned', 0);
+      if (name === 'list') {
+        const empty = mkList([]);
+        if (args.length === 0) return empty;
+        const items = pyItems(args[0]);
+        if (!items) return this.libcFail(name, 'list() of this value is not modelled; an empty list was returned', empty);
+        if (items.length > MAX_PY_LIST) return this.listFull(name, empty);
+        return mkList(items.slice());
+      }
+      if (name === 'repr') {
+        const v = args[0];
+        if (typeof v === 'number') return this.isFloatArg(argNodes?.[0], scope) ? this.libcFail('repr', 'repr() of a float is not modelled: its text is the open float-value row, so it is not claimed here; an empty text was returned', '') : mpyNumText(v);
+        if (typeof v === 'boolean') return v ? 'True' : 'False';
+        if (typeof v === 'string' || isPyList(v) || v === undefined || v instanceof PyBytes || v instanceof CChar) return pyRepr(v);
+        return this.libcFail('repr', 'repr() of this value is not modelled; an empty text was returned', '');
+      }
     }
     const ext = this.invokeCoreExtras(name, args);
     if (ext !== undefined) return ext;
