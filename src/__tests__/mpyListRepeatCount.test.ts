@@ -123,8 +123,9 @@ describe('a list repeats only by a whole number', () => {
   });
   it('a string repeated by a float still truncates (recorded limit)', () => {
     // python3 raises TypeError for "ab" * 1.5 and prints nothing; the string repeat path still truncates with Math.trunc. This is
-    // the string remainder of fw-mpy-float-repeat-count-truncated-silently, the umbrella row the list half of this commit closes;
-    // pinned here so it cannot change unnoticed.
+    // the string remainder of fw-mpy-float-repeat-count-truncated-silently, the umbrella row the list half of this commit closes,
+    // and it has its own row now - fw-mpy-string-repeat-float-not-checked, which carries the nextStep for fixing it - so the
+    // comment points at the row rather than standing in for one. Pinned here so it cannot change unnoticed.
     const r = run('print("ab" * 1.5)');
     expect(r.out).toEqual(['ab']);
     expect(r.text).toBe('');

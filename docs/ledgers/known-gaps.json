@@ -2612,6 +2612,17 @@
       "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
       "nextStep": "A subscript or a chained attribute as a count is its own expression kind and needs its own review rather than a wider regex: the count group has to become an expression parser (balanced brackets, subscripts, chained attributes) or the rewrite has to give up on such lines and let the runtime evaluate them, which changes what a refusal can promise. The pinned case in mpyListRepeatCount.test.ts records the wrong answer as a known limit; when this is fixed the case changes with it.",
       "added": "2026-12-08"
+    },
+    {
+      "id": "fw-mpy-string-repeat-float-not-checked",
+      "area": "firmware",
+      "summary": "A string repeated by a float still truncates the count: python3 raises TypeError for `\"ab\" * 1.5` and prints nothing, and the simulator prints \"ab\" with no notice, because the string repeat path takes Math.max(0, Math.trunc(val)) with no whole-number check. The bytes repeat and the list repeat refuse the same count. Present on develop 2dc4bfa2 and still present on p0/notice-list-repeat-r2 (its cPythonRuntime.ts:8095 in the string `*=` branch, and the value-position string repeat beside it): the r2 branch fixes the list half, not this one, so a reader should not assume the branch closed it.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
+      "nextStep": "Add the whole-number refusal to the string repeat in pyAug and to the string repeat path in listOp, mirroring the list sentences, and change the pinned case in mpyListRepeatCount.test.ts (the 'a string repeated by a float still truncates' case at :124 on r2) to expect the refusal.",
+      "added": "2026-12-08"
     }
   ]
 }
