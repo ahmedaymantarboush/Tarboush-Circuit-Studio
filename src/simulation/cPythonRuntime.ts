@@ -8270,7 +8270,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     if (op === '+' && l instanceof PyTuple) return this.pyErr('TypeError', `can only concatenate tuple (not "${pyValueTypeName(r)}") to tuple`);
     // whichever side holds the tuple, python3 names the other operand: 1.5 * t and 'x' * t are the multiply-sequence sentence too
-    if (op === '*' && (l instanceof PyTuple || r instanceof PyTuple)) return this.pyErr('TypeError', `can't multiply sequence by non-int of type '${pyValueTypeName(l instanceof PyTuple || l instanceof CChar || typeof l === 'string' ? r : l)}'`);
+    if (op === '*' && (l instanceof PyTuple || r instanceof PyTuple)) return this.pyErr('TypeError', `can't multiply sequence by non-int of type '${pyValueTypeName(l instanceof PyTuple || l instanceof CChar || typeof l === 'string' || l instanceof PyBytes ? r : l)}'`);
     const opName = op === '@' ? '//' : op === '$' ? '** or pow()' : op;
     return ['<', '<=', '>', '>='].includes(op)
       ? this.pyErr('TypeError', `'${op}' not supported between instances of '${pyValueTypeName(l)}' and '${pyValueTypeName(r)}'`)
@@ -8508,7 +8508,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // is loud instead of being reduced over character codes (min(tuple('ba')) printed 97 where python3 prints a)
         const tNum = (e: any) => typeof e === 'number' || typeof e === 'boolean';
         if (!tItems.every(tNum)) return this.libcFail(name, `${name}() of a tuple whose items are not all numbers is not modelled; 0 was returned`, 0);
-        const tNums = tItems.map((e: any) => Number(e));
         return tItems.reduce((a: any, b: any) => (name === 'max' ? Number(b) > Number(a) : Number(b) < Number(a)) ? b : a); // the operand itself, so a bool stays a bool
       }
       // min(b"ab", b"cd") is b'ab' in python, a value this model does not produce, so it says so rather than claiming a TypeError

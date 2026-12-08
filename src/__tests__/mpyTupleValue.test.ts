@@ -114,6 +114,7 @@ const ERRORS: Array<[string, string, RegExp]> = [
   ['index_float_bound', 't = tuple([1, 2])\nprint(t.index(2, 1.0))', /^TypeError: slice indices must be integers or have an __index__ method$/],
   ['repeat_float_on_the_left', 't = tuple([1, 2])\nprint(1.5 * t)', /^TypeError: can't multiply sequence by non-int of type 'float'$/],
   ['repeat_text_on_the_left', "t = tuple([1, 2])\nprint('x' * t)", /^TypeError: can't multiply sequence by non-int of type 'tuple'$/],
+  ['repeat_bytes_on_the_left', "t = tuple([1, 2])\nprint(b'x' * t)", /^TypeError: can't multiply sequence by non-int of type 'tuple'$/],
   ['index_method_missing', 't = tuple([1, 2])\nprint(t.index(9))', /^ValueError: tuple\.index\(x\): x not in tuple$/],
   ['append_is_not_a_tuple_method', 't = tuple([1, 2])\nt.append(1)', /^AttributeError: 'tuple' object has no attribute 'append'$/],
   ['divmod_by_zero', 'print(divmod(7, 0))', /^ZeroDivisionError: integer division or modulo by zero$/],
@@ -172,5 +173,22 @@ describe('a float item inside a container still prints without the .0 (fw-mpy-fl
   for (const b of BOARDS) {
     it(`tuple([1.0]) shows (1,) on ${b}`, () => expect(run('print(tuple([1.0]))', b).out).toEqual(['(1,)']));
     it(`[1.0] shows [1] on ${b}`, () => expect(run('print([1.0])', b).out).toEqual(['[1]']));
+  }
+});
+
+// Two shapes measured on 8b960e4a6 and left open, each owned by the row named. Pinned so that closing either one updates the row and
+// this case together, and so that a silent wrong value cannot become a silent right one without a record.
+describe('the float model gap, reached through a tuple (fw-mpy-tuple-value-slice)', () => {
+  for (const b of BOARDS) {
+    it(`min(tuple([1.0, 2])) shows 1 where python3 shows 1.0 (${b})`, () => {
+      const r = run('print(min(tuple([1.0, 2])))', b);
+      expect(r.out).toEqual(['1']);
+      expect(r.notices).toBe('');
+    });
+    it(`a whole-valued float in a variable is accepted as an index bound (${b})`, () => {
+      const r = run('t = tuple([1, 2])\nx = 1.0\nprint(t.index(2, x))', b);
+      expect(r.out).toEqual(['1']);
+      expect(r.notices).toBe('');
+    });
   }
 });
