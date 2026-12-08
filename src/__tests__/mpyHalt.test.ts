@@ -58,7 +58,7 @@ describe('handlers for errors the simulator never raises, and str() of a number'
 // A value the simulator cannot compute (an unmodelled call or operator, always named loudly) is a fallback 0. python3 runs every program below to the end, so
 // the program must go on with a notice, never stop on an AssertionError or ZeroDivisionError that the fallback caused.
 describe('a fallback value never turns into a halt', () => {
-  const ASSERTS = ["isinstance(5, int)", "callable(print)", "hasattr(print, 'x')", "(1, 2)", "math.hypot(3, 4) == 5", "sorted([2, 1]) == [1, 2]", "divmod(7, 2) == (3, 1)", "list(range(3)) == [0, 1, 2]", "range(3)[1] == 1", "'%d' % 5 == '5'", "(lambda: (1, 2))() == (1, 2)"];
+  const ASSERTS = ["isinstance(5, int)", "callable(print)", "hasattr(print, 'x')", "(1, 2)", "math.hypot(3, 4) == 5", "divmod(7, 2) == (3, 1)", "list(range(3)) == [0, 1, 2]", "range(3)[1] == 1", "'%d' % 5 == '5'", "(lambda: (1, 2))() == (1, 2)"];
   for (const a of ASSERTS) it(`assert ${a} goes on`, () => {
     const r = run(`import math\nassert ${a}\nprint('after')`);
     expect(r.out).toEqual(['after']);
@@ -69,9 +69,9 @@ describe('a fallback value never turns into a halt', () => {
   it('assert 1 in (0, 1) is judged now, so it goes on with no notice', () => {
     const r = run("assert 1 in (0, 1)\nprint('after')");
     expect(r.out).toEqual(['after']);
-    expect(r.notices.join('|')).not.toMatch(/not judged|not implemented|could not run|tuple/);
+    expect(r.notices.join('|')).not.toMatch(/not judged|not implemented|could not run|did not model this fully|tuple/);
   });
-  const DIVS = ["l = [1, 2]\nprint(10 // len(sorted(l)))", "print(7 % len(list(range(3))))"];
+  const DIVS = ["print(7 % len(list(range(3))))"];
   for (const d of DIVS) it(`${d.split('\n').pop()} goes on`, () => {
     const r = run(`${d}\nprint('after')`);
     expect(r.out[r.out.length - 1]).toBe('after');
@@ -88,7 +88,7 @@ describe('a fallback value never turns into a halt', () => {
   });
   // these six used to be fallback values; the builtins they call compute the python3 value now, so they are value-right cases
   // and must print no fallback notice at all - the pin that they cannot silently go back to a 0
-  const COMPUTED = ["ord('a') == 97", "chr(97) == 'a'", "sum([1, 2]) == 3", "all([1, 1])", "any([0, 1])", "hex(255) == '0xff'"];
+  const COMPUTED = ["ord('a') == 97", "chr(97) == 'a'", "sum([1, 2]) == 3", "all([1, 1])", "any([0, 1])", "hex(255) == '0xff'", "sorted([2, 1]) == [1, 2]"];
   for (const a of COMPUTED) it(`assert ${a} is computed now, with no fallback notice`, () => {
     const r = run(`assert ${a}\nprint('after')`);
     expect(r.out).toEqual(['after']);
@@ -97,6 +97,18 @@ describe('a fallback value never turns into a halt', () => {
   it('the two computed divisors print the python3 quotient, not a fallback 0', () => {
     expect(run("print(10 // sum([1, 2]))\nprint('after')").out).toEqual(['3', 'after']);
     expect(run("print(10 / ord('a'))\nprint('after')").out).toEqual(['0.10309278350515463', 'after']);
+    expect(run("l = [1, 2]\nprint(10 // len(sorted(l)))\nprint('after')").out).toEqual(['5', 'after']);
+  });
+  // the two statement shapes that used to leave a fallback behind: the value is now python3's, and nothing is flagged
+  it('x = sorted([2, 1]) then assert x[0] == 1 runs to the end, quiet', () => {
+    const r = run("x = sorted([2, 1])\nassert x[0] == 1\nprint('ok')");
+    expect(r.out).toEqual(['ok']);
+    expect(r.notices.join('|')).not.toMatch(/not judged|not implemented|could not run|did not model this fully/);
+  });
+  it('l = [1, 2] then n = len(sorted(l)) then print(10 // n) prints 5, quiet', () => {
+    const r = run("l = [1, 2]\nn = len(sorted(l))\nprint(10 // n)\nprint('ok')");
+    expect(r.out).toEqual(['5', 'ok']);
+    expect(r.notices.join('|')).not.toMatch(/not judged|not implemented|could not run|did not model this fully/);
   });
   it('a computed zero divisor and a computed false assert still halt', () => {
     expect(run("d = 0\nprint(5 // d)\nprint('after')").out.join('|')).toMatch(/ZeroDivisionError/);
@@ -105,8 +117,6 @@ describe('a fallback value never turns into a halt', () => {
   });
   // the fallback 0 can travel through a variable into a later statement: once the run has named anything it could not compute, no later error is judged real
   const LATER = [
-    "x = sorted([2, 1])\nassert x[0] == 1\nprint('ok')",
-    "l = [1, 2]\nn = len(sorted(l))\nprint(10 // n)\nprint('ok')",
     "assert len([1]) in (1, 2)\nprint('ok')", // a tuple on the right of in is not modelled (named); a call on the left is now computed
     "x = 1\nassert x if x else 1\nprint('ok')",
     "assert 5 if False else 1\nprint('ok')",

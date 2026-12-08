@@ -2072,8 +2072,26 @@ const mpyFloatText = (n: number): string => {
 
 /** MicroPython spells a non-finite float inf, -inf and nan (JS: Infinity, -Infinity, NaN), and a finite float as its repr (mpyFloatText). Every number-to-text path for MicroPython goes through this. */
 const mpyNumText = (n: number, isFloat = false): string => (Number.isNaN(n) ? 'nan' : n === Infinity ? 'inf' : n === -Infinity ? '-inf' : isFloat || !Number.isInteger(n) ? mpyFloatText(n) : String(n));
+/** python3's repr of a text: single quotes unless the text holds a single quote and no double quote, with a backslash
+ * before the quote character, a backslash, a newline, a carriage return, a tab and every other control character.
+ * Printable text is left as it is, which is what python3 does for non-ASCII too. */
+const pyStrRepr = (s: string): string => {
+  const q = s.includes("'") && !s.includes('"') ? '"' : "'";
+  let out = '';
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    if (ch === '\\') out += '\\\\';
+    else if (ch === q) out += '\\' + q;
+    else if (ch === '\n') out += '\\n';
+    else if (ch === '\r') out += '\\r';
+    else if (ch === '\t') out += '\\t';
+    else if (c < 0x20 || c === 0x7f) out += '\\x' + c.toString(16).padStart(2, '0');
+    else out += ch;
+  }
+  return q + out + q;
+};
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
-  if (typeof v === 'string') return `'${v}'`;
+  if (typeof v === 'string') return pyStrRepr(v);
   if (v && typeof v === 'object' && typeof (v as any).__pyRepr === 'function') return (v as any).__pyRepr();
   if (isPyList(v)) {
     if (seen.includes(v)) return '[...]';
@@ -2088,7 +2106,7 @@ const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string 
     seen.pop();
     return out + ']';
   }
-  return v === undefined ? 'None' : v instanceof CChar ? `'${String(v)}'` : typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? mpyNumText(v) : String(v);
+  return v === undefined ? 'None' : v instanceof CChar ? pyStrRepr(String(v)) : typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? mpyNumText(v) : String(v);
 };
 
 /** Every form python3's grammar allows for a float literal: digits with a point, an exponent, either with a sign or
@@ -8470,10 +8488,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (!items) return this.libcFail('sum', 'sum() of this value is not modelled (a range or a generator is not a value yet); 0 was returned', 0);
         let acc: any = args.length > 1 ? args[1] : 0;
         if (typeof acc !== 'number') return this.libcFail('sum', 'sum() whose start value is not a number is not modelled; 0 was returned', 0);
+        let fractional = !Number.isInteger(acc);
         for (const it of items) {
           if (typeof it !== 'number' && typeof it !== 'boolean') return this.libcFail('sum', 'sum() over items that are not all numbers is not modelled; 0 was returned', 0);
+          if (typeof it === 'number' && !Number.isInteger(it)) fractional = true;
           acc = (acc as number) + Number(it);
         }
+        // a fractional addend makes python's result a float, and a whole-number float is shown here without the ".0" python prints:
+        // that is the float-value row, so it is named rather than passed off as an int
+        if (fractional && Number.isInteger(acc)) this.notify('float-print', 'sum() of a list with a fractional addend is a float, and a float that is a whole number is shown without the ".0" MicroPython prints (the simulator keeps no int/float types); the value itself is right');
         return acc;
       }
       if (name === 'any' || name === 'all') {
@@ -8530,9 +8553,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (name === 'repr') {
         const v = args[0];
-        if (typeof v === 'number') return this.isFloatArg(argNodes?.[0], scope) ? this.libcFail('repr', 'repr() of a float is not modelled: its text is the open float-value row, so it is not claimed here; an empty text was returned', '') : mpyNumText(v);
         if (typeof v === 'boolean') return v ? 'True' : 'False';
-        if (typeof v === 'string' || isPyList(v) || v === undefined || v instanceof PyBytes || v instanceof CChar) return pyRepr(v);
+        if (typeof v === 'number') {
+          const node = argNodes?.[0];
+          // a bool reaches a builtin as the number 1 and this runtime keeps no bool flag, so 0 and 1 are not known to be ints here
+          if ((v === 0 || v === 1) && !(node?.kind === 'num' && !this.isFloatArg(node, scope))) return this.libcFail('repr', 'repr() of 0 or 1: a bool arrives at a builtin as the number 1 and this runtime keeps no bool flag, so an int and a bool cannot be told apart at this point (the float and bool value rows); an empty text was returned', '');
+          return this.isFloatArg(node, scope) ? this.libcFail('repr', 'repr() of a float is not modelled: its text is the open float-value row, so it is not claimed here; an empty text was returned', '') : mpyNumText(v);
+        }
+        if (typeof v === 'string' || v instanceof CChar) return pyStrRepr(v instanceof CChar ? String(v) : v);
+        if (isPyList(v) || v === undefined || v instanceof PyBytes) return pyRepr(v);
         return this.libcFail('repr', 'repr() of this value is not modelled; an empty text was returned', '');
       }
     }
