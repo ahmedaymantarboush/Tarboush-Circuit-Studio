@@ -159,7 +159,8 @@ for (const b of BOARDS) {
 const KNOWN_LIMITS: Array<{ name: string; src: string; out: string[]; why: string }> = [
  { name: 'sum([n]) with n = 5.0 prints 5, python3 prints 5.0', src: 'n = 5.0\nprint(sum([n]))', out: ['5'], why: 'an addend that is an integer-valued float is indistinguishable from an int' },
  { name: 'hex(2.0) prints 0x2, python3 raises TypeError', src: 'print(hex(2.0))', out: ['0x2'], why: 'Number.isInteger(2.0) is true, so the int path is taken' },
- { name: 'chr(65.0) prints A, python3 raises TypeError', src: 'print(chr(65.0))', out: ['A'], why: 'same: an integer-valued float looks like an int' }
+ { name: 'chr(65.0) prints A, python3 raises TypeError', src: 'print(chr(65.0))', out: ['A'], why: 'same: an integer-valued float looks like an int' },
+ { name: 'range(5)[2.0] prints 2, python3 raises TypeError', src: 'print(range(5)[2.0])', out: ['2'], why: 'an index that is an integer-valued float is indistinguishable from an int, so the range index check cannot see it' }
 ];
 for (const b of BOARDS) for (const c of KNOWN_LIMITS) {
   it('known limit: ' + c.name + ' on ' + b + ' (' + c.why + ')', () => expect(run(c.src, b).out).toEqual(c.out));
@@ -328,6 +329,12 @@ const RANGE_OPS: Array<{ name: string; src: string; out: string[] }> = [
  { name: 'sorted(range(3)) walks it', src: 'print(sorted(range(3)))', out: ['[0, 1, 2]'] },
  { name: 'a bool index is a whole number to python', src: 'print(range(3)[True])', out: ['1'] },
  { name: 'range(3) in a list of lists is False', src: 'print(range(3) in [[0, 1, 2]])', out: ['False'] },
+ { name: 'range(3) in [range(3)] is True by value', src: 'print(range(3) in [range(3)])', out: ['True'] },
+ { name: 'list.index finds a range by value', src: 'print([range(3)].index(range(3)))', out: ['0'] },
+ { name: 'list.count counts a range by value', src: 'print([range(3)].count(range(3)))', out: ['1'] },
+ { name: 'list.remove removes a range by value', src: 'l = [range(3), 5]\nl.remove(range(3))\nprint(len(l))', out: ['1'] },
+ { name: 'a list of ranges compares by value', src: 'print([range(3)] == [range(3)])', out: ['True'] },
+ { name: 'a range is not in a list holding a list of a range', src: 'print(range(3) in [[range(3)]])', out: ['False'] },
 ];
 for (const b of BOARDS) for (const c of RANGE_OPS) {
   it('range is not a number: ' + c.name + ' on ' + b + ' (python3: ' + c.out.join(' / ') + ')', () => {
@@ -355,6 +362,15 @@ const RANGE_RAISES: Array<{ name: string; src: string; exc: string; text: RegExp
  { name: 'unary minus on a range literal', src: 'print(-range(3))', exc: 'TypeError', text: /bad operand type for unary -: 'range'/ },
  { name: 'unary plus on a range literal', src: 'print(+range(3))', exc: 'TypeError', text: /bad operand type for unary \+: 'range'/ },
  { name: 'invert on a range literal', src: 'print(~range(3))', exc: 'TypeError', text: /bad operand type for unary ~: 'range'/ },
+ { name: 'range(3) // 2 names // in the sentence', src: 'print(range(3) // 2)', exc: 'TypeError', text: /unsupported operand type\(s\) for \/\/: 'range' and 'int'/ },
+ { name: 'range(3) ** 2 names ** or pow()', src: 'print(range(3) ** 2)', exc: 'TypeError', text: /unsupported operand type\(s\) for \*\* or pow\(\): 'range' and 'int'/ },
+ { name: '2 ** range(3) names ** or pow()', src: 'print(2 ** range(3))', exc: 'TypeError', text: /unsupported operand type\(s\) for \*\* or pow\(\): 'int' and 'range'/ },
+ { name: 'range(5)[None] names NoneType', src: 'print(range(5)[None])', exc: 'TypeError', text: /range indices must be integers or slices, not NoneType/ },
+ { name: "range(5)['a'] names str", src: "print(range(5)['a'])", exc: 'TypeError', text: /range indices must be integers or slices, not str/ },
+ { name: 'min(range(3), 9) compares int then range', src: 'print(min(range(3), 9))', exc: 'TypeError', text: /'<' not supported between instances of 'int' and 'range'/ },
+ { name: 'min(9, range(3)) compares range then int', src: 'print(min(9, range(3)))', exc: 'TypeError', text: /'<' not supported between instances of 'range' and 'int'/ },
+ { name: 'max(range(3), 9) compares int then range', src: 'print(max(range(3), 9))', exc: 'TypeError', text: /'>' not supported between instances of 'int' and 'range'/ },
+ { name: 'max(9, range(3)) compares range then int', src: 'print(max(9, range(3)))', exc: 'TypeError', text: /'>' not supported between instances of 'range' and 'int'/ },
 ];
 for (const b of BOARDS) for (const c of RANGE_RAISES) {
   it('range refuses what python3 refuses: ' + c.name + ' on ' + b, () => {

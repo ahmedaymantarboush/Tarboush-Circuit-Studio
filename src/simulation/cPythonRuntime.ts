@@ -7425,10 +7425,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // this guard the numeric fall-through below gives a quiet NaN for + - * / // % ** and a wrong True for < > <= >=.
         if (this.languageMode === 'micropython' && (l instanceof PyRange || r instanceof PyRange) && expr.op !== '==' && expr.op !== '!=') {
           // python3 has two sentences for this: ordering says "'<' not supported between instances of ...", arithmetic says
-          // "unsupported operand type(s) for +: ...". Both were measured, so each operator gets its own.
+          // "unsupported operand type(s) for +: ...". Both were measured, so each operator gets its own. The transpiler writes
+          // // as @ and ** as $, and python3 spells those two out in the sentence: "for //: ..." and "for ** or pow(): ...",
+          // so the internal token never reaches the reader.
+          const opName = expr.op === '@' ? '//' : expr.op === '$' ? '** or pow()' : expr.op;
           return ['<', '<=', '>', '>='].includes(expr.op)
             ? this.pyErr('TypeError', `'${expr.op}' not supported between instances of '${pyValueTypeName(l)}' and '${pyValueTypeName(r)}'`)
-            : this.pyErr('TypeError', `unsupported operand type(s) for ${expr.op}: '${pyValueTypeName(l)}' and '${pyValueTypeName(r)}'`);
+            : this.pyErr('TypeError', `unsupported operand type(s) for ${opName}: '${pyValueTypeName(l)}' and '${pyValueTypeName(r)}'`);
         }
         if (['<', '<=', '>', '>=', '==', '!='].includes(expr.op)) {
           // usual arithmetic conversions: a signed operand compared with an unsigned one is converted to unsigned
@@ -7623,7 +7626,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       case 'index': {
         const obj = this.evalExpr(expr.obj, scope);
-        const idx = Number(this.evalExpr(expr.idx, scope));
+        // every other index path wants a number, but the range TypeError names the operand's own type, so the operand is kept
+        // beside the coercion: range(5)[None] says NoneType and range(5)['a'] says str, where the coerced number said float.
+        const rawIdx = this.evalExpr(expr.idx, scope);
+        const idx = Number(rawIdx);
         if (obj instanceof PyBytes && this.languageMode === 'micropython') {
           // python indexes bytes to the byte value, not to a one-character string
           if (!Number.isInteger(idx)) return this.libcFail('bytes index', 'a bytes index must be a whole number (TypeError in MicroPython); 0 was used', 0);
@@ -7652,7 +7658,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (obj instanceof PyRange) {
           // python indexes a range like a sequence of its values, negative indexes from the end, and raises IndexError outside;
           // a non-integer index is a TypeError, and the fall-through below would return a quiet 0 for it
-          if (!Number.isInteger(idx)) return this.pyErr('TypeError', `range indices must be integers or slices, not ${pyValueTypeName(idx)}`);
+          // only an int is an index, and a bool is one: a text index is a TypeError in python3, and it must not be read as its
+          // character code, which would land on a plausible in-range value instead of raising
+          const intLike = typeof rawIdx === 'boolean' || (typeof rawIdx === 'number' && Number.isInteger(rawIdx));
+          if (!intLike) return this.pyErr('TypeError', `range indices must be integers or slices, not ${pyValueTypeName(rawIdx)}`);
           const k = idx < 0 ? idx + obj.length : idx;
           if (k < 0 || k >= obj.length) return this.pyErr('IndexError', 'range object index out of range');
           return obj.at(k);
@@ -8248,8 +8257,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
   private invokeList(l: any[], method: string, args: any[]): any {
     const nb = (v: any) => (v instanceof CChar ? v.num() : typeof v === 'boolean' ? Number(v) : v);
-    // two bytes values are equal by content, so a list of bytes answers in, index, count and remove the way python does
-    const eq = (a: any, b: any) => (a instanceof PyBytes || b instanceof PyBytes ? a instanceof PyBytes && b instanceof PyBytes && a.data === b.data : nb(a) === nb(b));
+    // two bytes values are equal by content, so a list of bytes answers in, index, count and remove the way python does; a
+    // range is equal by value too, so a list holding one answers index, count and remove instead of comparing identity
+    const eq = (a: any, b: any) => (a instanceof PyBytes || b instanceof PyBytes ? a instanceof PyBytes && b instanceof PyBytes && a.data === b.data : a instanceof PyRange || b instanceof PyRange ? charEq(a, b) : nb(a) === nb(b));
     switch (method) {
       case 'append': if (l.length >= MAX_PY_LIST) return this.listFull('append', undefined); l.push(args[0]); return undefined;
       case 'extend': if (Array.isArray(args[0])) { const add = args[0].slice(); if (l.length + add.length > MAX_PY_LIST) return this.listFull('extend', undefined); for (const e of add) l.push(e); return undefined; }
@@ -8339,6 +8349,20 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const g = args[0] as PyRange;
         if (!g.length) return this.pyErr('ValueError', `${name}() arg is an empty sequence`);
         return name === 'max' ? (g.step > 0 ? g.at(g.length - 1) : g.start) : (g.step > 0 ? g.start : g.at(g.length - 1));
+      }
+      // min(range(3), 9) and min(9, range(3)) are TypeErrors in python3, and without this the operands went through Number()
+      // and printed NaN. python3 keeps the best so far and compares each next item against it, so the pair in the sentence is
+      // the item and then the best: min(range(3), 9) says 'int' and 'range', min(9, range(3)) says 'range' and 'int'. min
+      // compares with < and max with >, and each names its own operator.
+      if ((name === 'max' || name === 'min') && args.length >= 2 && args.some((a) => a instanceof PyRange)) {
+        const cmp = name === 'max' ? '>' : '<';
+        let best = args[0];
+        for (let i = 1; i < args.length; i++) {
+          const item = args[i];
+          if (item instanceof PyRange || best instanceof PyRange) return this.pyErr('TypeError', `'${cmp}' not supported between instances of '${pyValueTypeName(item)}' and '${pyValueTypeName(best)}'`);
+          if (cmp === '>' ? Number(item) > Number(best) : Number(item) < Number(best)) best = item;
+        }
+        return best;
       }
       // min(b"ab", b"cd") is b'ab' in python, a value this model does not produce, so it says so rather than claiming a TypeError
       if ((name === 'max' || name === 'min') && args.some((a) => a instanceof PyBytes)) return this.libcFail(name, `${name}() over a bytes value and another operand is not modelled; 0 was returned`, 0);
@@ -8441,7 +8465,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return this.pyb(String(c).includes(String(x)));
         }
         if (c instanceof PyRange) return this.pyb(c.has(x));
-        if (Array.isArray(c)) { const eq = (u: any, v: any): boolean => { if (Array.isArray(u) && Array.isArray(v)) return u.length === v.length && u.every((e, i) => eq(e, v[i])); if (Array.isArray(u) || Array.isArray(v)) return false; if (u instanceof PyBytes || v instanceof PyBytes) return u instanceof PyBytes && v instanceof PyBytes && u.data === v.data; const k = (w: any) => (w instanceof CChar ? w.num() : typeof w === 'boolean' ? Number(w) : w); return k(u) === k(v); }; return this.pyb(c.some((e) => eq(e, x))); }
+        if (Array.isArray(c)) { const eq = (u: any, v: any): boolean => { if (Array.isArray(u) && Array.isArray(v)) return u.length === v.length && u.every((e, i) => eq(e, v[i])); if (Array.isArray(u) || Array.isArray(v)) return false; if (u instanceof PyBytes || v instanceof PyBytes) return u instanceof PyBytes && v instanceof PyBytes && u.data === v.data; if (u instanceof PyRange || v instanceof PyRange) return charEq(u, v); const k = (w: any) => (w instanceof CChar ? w.num() : typeof w === 'boolean' ? Number(w) : w); return k(u) === k(v); }; return this.pyb(c.some((e) => eq(e, x))); }
         return this.libcFail('in', 'the right side is not a list or a string; 0 was returned', 0);
       }
       if (name === '__inr') {
