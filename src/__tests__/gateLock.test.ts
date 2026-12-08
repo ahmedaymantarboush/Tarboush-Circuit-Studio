@@ -130,6 +130,52 @@ describe('the lock does not outlive the gate that took it', () => {
   }, 20000);
 });
 
+describe('exactly one gate holds the lock, even when they all find the same stale lock', () => {
+  // The deterministic half: removal of a stale lock requires the steal token, so a gate that cannot take the token removes nothing.
+  // Without that, two gates that judged the same stale lock both unlink, and the second deletes the fresh lock the first just wrote.
+  it('a gate that cannot take the steal token does not remove the lock, and does not take it', () => {
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const stale = `${deadPid()}\n`;
+      fs.writeFileSync(repo.lock, stale);
+      // a live gate is mid-steal: the token names a process that is running, with no start time recorded
+      fs.writeFileSync(`${repo.lock}.steal`, `${process.pid} - -\n`);
+      const r = repo.run('noop');
+      expect(r.stdout).not.toContain('=== gate: noop ==='); // the shape pin: it did not run, so the lock was not taken
+      expect(r.status).toBe(4);
+      expect(fs.readFileSync(repo.lock, 'utf8')).toBe(stale); // and the stale lock is still there, not deleted under the stealer
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+
+  // The integration half, in the shape the reviewer measured: many gates at once on one stale lock.
+  it('twenty-four gates racing one stale lock produce one holder, not several', async () => {
+    const repo = makeRepo();
+    try {
+      const racer = path.join(repo.dir, 'race.mjs');
+      const mod = pathToFileURL(path.join(realRoot, 'scripts', 'gate-lock.mjs')).href;
+      // A holder stays alive while the others try. An exited holder is a legitimately stale lock rather than a second holder, so a
+      // racer that exited at once would make every later winner look correct.
+      fs.writeFileSync(racer, [
+        `import { acquireGateLock } from ${JSON.stringify(mod)};`,
+        `const r = acquireGateLock({ path: process.argv[2] });`,
+        `if (!r.ok) { process.stdout.write('no'); process.exit(0); }`,
+        `process.stdout.write('ok');`,
+        `setTimeout(() => process.exit(0), 1200);`,
+        '',
+      ].join('\n'));
+      for (let round = 0; round < 3; round++) {
+        fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+        fs.writeFileSync(repo.lock, `${deadPid()}\n`);
+        const kids = Array.from({ length: 24 }, () => spawn(process.execPath, [racer, repo.lock], { stdio: ['ignore', 'pipe', 'ignore'] }));
+        const outs = await Promise.all(kids.map((k) => new Promise<string>((res) => { let o = ''; k.stdout?.on('data', (d) => { o += d; }); k.on('close', () => res(o)); })));
+        expect(outs, `round ${round + 1}`).toHaveLength(24);
+        expect(outs.filter((o) => o === 'ok'), `round ${round + 1}`).toHaveLength(1);
+      }
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 40000);
+});
+
 describe('a live pid is not proof that the lock belongs to a live gate', () => {
   it('a lock whose pid is running but whose start time is another process is taken over, not honoured', () => {
     const repo = makeRepo();

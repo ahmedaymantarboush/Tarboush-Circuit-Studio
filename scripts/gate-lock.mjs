@@ -62,6 +62,25 @@ const staleReason = (rec) => {
 
 const mine = (rec, pid) => rec !== null && rec.pid === pid && (rec.start === null || rec.start === startTimeOf(pid)) && (rec.boot === null || rec.boot === bootId());
 
+/** Two lock records are the same record when all three fields match; null never equals anything. */
+const sameRecord = (a, b) => a !== null && b !== null && a.pid === b.pid && a.start === b.start && a.boot === b.boot;
+
+/**
+ * Take the steal token beside the lock, so only one gate removes a stale lock at a time. A token left by a gate that died mid-steal is
+ * not live and is removed the same way a stale lock is, so a crash cannot wedge every later gate on this tree.
+ */
+const takeStealToken = (token, pid) => {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      writeFileSync(token, `${pid} ${startTimeOf(pid) ?? '-'} ${bootId() ?? '-'}\n`, { flag: 'wx' });
+      return true;
+    } catch (e) { if (e?.code !== 'EEXIST') throw e; }
+    if (staleReason(readLock(token)) === null) return false; // a live stealer holds it
+    try { unlinkSync(token); } catch {}
+  }
+  return false;
+};
+
 /** Remove the lock, but only when it carries this process's pid (and start time, where it was recorded). */
 export function releaseGateLock({ path: file, pid = process.pid }) {
   if (!mine(readLock(file), pid)) return false;
@@ -85,9 +104,18 @@ export function acquireGateLock({ path: file, pid = process.pid }) {
     if (mine(rec, pid)) return { ok: true, stale };
     const reason = staleReason(rec);
     if (reason === null) return { ok: false, holder: rec.pid };
-    // Not live: removed and the write retried, and if another gate wins that retry the next read finds it live and refuses.
-    stale = { pid: rec?.pid ?? null, reason };
-    try { unlinkSync(file); } catch {}
+    // Not live, so it may be removed - but not by unlinking on the strength of a read that is already old. Two gates can read the
+    // same stale lock, and if both unlink, the loser deletes the fresh lock the winner has just written and both run believing they
+    // hold it (measured: 24 processes on one stale lock gave 1, 6, 2, 4 and 3 holders in five rounds). Removal happens only while
+    // holding the steal token, and only if the lock still carries the record that was judged stale; then the token is dropped and the
+    // wx write retried. A gate that cannot get the token does not remove anything: it retries and finds either the winner's live lock
+    // (and refuses) or no lock (and races for the wx create, which only one can win).
+    const judged = rec;
+    if (takeStealToken(`${file}.steal`, pid)) {
+      try {
+        if (sameRecord(readLock(file), judged)) { stale = { pid: judged?.pid ?? null, reason }; try { unlinkSync(file); } catch {} }
+      } finally { try { unlinkSync(`${file}.steal`); } catch {} }
+    }
   }
   return { ok: false, holder: readLock(file)?.pid ?? null };
 }
