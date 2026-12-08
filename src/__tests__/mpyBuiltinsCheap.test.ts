@@ -1,0 +1,124 @@
+// MicroPython builtins: sum, any, all, chr, ord, hex, bin, oct, list, repr, sorted. Every expected value below was
+// produced by running python3 (3.10.12) on the same program, not written by hand; the loud list is every shape these
+// builtins do not model, which must keep a notice rather than return a quiet value.
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+function run(body: string, boardKind: string) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.py', content: `${body}\n` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < 6; i++) e.step(20);
+  const out = ((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter((l) => l !== '');
+  const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.detail ?? x.summary));
+  return { out, notices };
+}
+const BOARDS = ['esp32-s3', 'rp2040-pico'];
+
+const RIGHT: Array<{ name: string; src: string; out: string[] }> = [
+ { name: "sum_list", src: "print(sum([1, 2, 3]))", out: ["6"] },
+ { name: "sum_start", src: "print(sum([1, 2], 10))", out: ["13"] },
+ { name: "sum_empty", src: "print(sum([]))", out: ["0"] },
+ { name: "sum_float", src: "print(sum([0.5, 0.25]))", out: ["0.75"] },
+ { name: "sum_var", src: "xs = [1, 2]\nprint(sum(xs))", out: ["3"] },
+ { name: "any_true", src: "print(any([0, 1]))", out: ["True"] },
+ { name: "any_empty", src: "print(any([]))", out: ["False"] },
+ { name: "all_true", src: "print(all([1, 2]))", out: ["True"] },
+ { name: "all_empty", src: "print(all([]))", out: ["True"] },
+ { name: "all_false", src: "print(all([1, 0]))", out: ["False"] },
+ { name: "chr_65", src: "print(chr(65))", out: ["A"] },
+ { name: "chr_hex", src: "print(chr(0x263a))", out: ["\u263a"] },
+ { name: "chr_ord", src: "print(ord(chr(97)))", out: ["97"] },
+ { name: "ord_A", src: "print(ord(\"A\"))", out: ["65"] },
+ { name: "hex_255", src: "print(hex(255))", out: ["0xff"] },
+ { name: "hex_neg", src: "print(hex(-1))", out: ["-0x1"] },
+ { name: "hex_zero", src: "print(hex(0))", out: ["0x0"] },
+ { name: "bin_5", src: "print(bin(5))", out: ["0b101"] },
+ { name: "bin_bool", src: "print(bin(True))", out: ["0b1"] },
+ { name: "oct_8", src: "print(oct(8))", out: ["0o10"] },
+ { name: "repr_int", src: "print(repr(1))", out: ["1"] },
+ { name: "repr_str", src: "print(repr(\"a\"))", out: ["'a'"] },
+ { name: "repr_list", src: "print(repr([1, \"a\"]))", out: ["[1, 'a']"] },
+ { name: "list_str", src: "print(list(\"ab\"))", out: ["['a', 'b']"] },
+ { name: "list_empty", src: "print(list())", out: ["[]"] },
+ { name: "sorted_ints", src: "print(sorted([3, 1, 2]))", out: ["[1, 2, 3]"] },
+ { name: "sorted_strs", src: "print(sorted([\"b\", \"a\"]))", out: ["['a', 'b']"] },
+ { name: "sorted_empty", src: "print(sorted([]))", out: ["[]"] },
+ { name: "range_membership", src: "print(3 in range(5))", out: ["True"] },
+ { name: "s_ints", src: "print(sorted([3, 1, 2]))", out: ["[1, 2, 3]"] },
+ { name: "s_strs", src: "print(sorted([\"b\", \"a\"]))", out: ["['a', 'b']"] },
+ { name: "s_empty", src: "print(sorted([]))", out: ["[]"] },
+ { name: "s_text", src: "print(sorted(\"ba\"))", out: ["['a', 'b']"] },
+ { name: "s_var", src: "xs = [3, 1]\nprint(sorted(xs))\nprint(xs)", out: ["[1, 3]", "[3, 1]"] },
+ { name: "s_neg", src: "print(sorted([0, -2, 5]))", out: ["[-2, 0, 5]"] },
+ { name: "s_float", src: "print(sorted([2.5, 1.5]))", out: ["[1.5, 2.5]"] },
+ { name: "s_bool", src: "print(sorted([True, False]))", out: ["[False, True]"] },
+ { name: "s_len", src: "print(len(sorted([3, 1, 2])))", out: ["3"] },
+ { name: "s_sub", src: "print(sorted([3, 1])[0])", out: ["1"] },
+ { name: "s_assign", src: "y = sorted([3, 1])\nprint(y)", out: ["[1, 3]"] },
+];
+
+const LOUD: Array<{ name: string; src: string }> = [
+ { name: "sum_tuple", src: "print(sum((1, 2)))" },
+ { name: "sum_range", src: "print(sum(range(4)))" },
+ { name: "any_tuple", src: "print(any((0, 0, 3)))" },
+ { name: "divmod_int", src: "print(divmod(7, 2))" },
+ { name: "divmod_neg", src: "print(divmod(-7, 2))" },
+ { name: "divmod_float", src: "print(divmod(7.5, 2))" },
+ { name: "type_int", src: "print(type(1))" },
+ { name: "type_is", src: "print(type(1) is int)" },
+ { name: "type_str", src: "print(type(\"a\"))" },
+ { name: "type_float", src: "print(type(1.0))" },
+ { name: "type_list", src: "print(type([]))" },
+ { name: "isinstance_int", src: "print(isinstance(1, int))" },
+ { name: "isinstance_bool", src: "print(isinstance(True, int))" },
+ { name: "isinstance_float", src: "print(isinstance(1.5, float))" },
+ { name: "isinstance_str", src: "print(isinstance(\"a\", str))" },
+ { name: "isinstance_list", src: "print(isinstance([], list))" },
+ { name: "isinstance_tuple_of", src: "print(isinstance(1, (int, float)))" },
+ { name: "repr_float", src: "print(repr(1.5))" },
+ { name: "list_range", src: "print(list(range(3)))" },
+ { name: "list_tuple", src: "print(list((1, 2)))" },
+ { name: "tuple_list", src: "print(tuple([1, 2]))" },
+ { name: "tuple_str", src: "print(tuple(\"ab\"))" },
+ { name: "tuple_empty", src: "print(tuple())" },
+ { name: "sorted_reverse", src: "print(sorted([3, 1], reverse=True))" },
+ { name: "range_value", src: "r = range(3)\nprint(r)" },
+ { name: "range_len", src: "r = range(3)\nprint(len(r))" },
+ { name: "range_step", src: "print(list(range(2, 10, 3)))" },
+ { name: "range_sub", src: "r = range(5)\nprint(r[2])" },
+ { name: "s_reverse", src: "print(sorted([3, 1], reverse=True))" },
+ { name: "s_loop", src: "for v in sorted([3, 1]):\n    print(v)" },
+ { name: "divmod_zero", src: "print(divmod(7, 0))" },
+ { name: "s_key", src: "print(sorted([3, 1], key=len))" },
+ { name: "s_mixed", src: "print(sorted([1, \"a\"]))" },
+];
+
+const RAISES: Array<{ name: string; src: string; exc: string }> = [
+ { name: "ord_long", src: "print(ord(\"ab\"))", exc: "TypeError" },
+];
+
+describe('builtins print the python3 value, with no notice', () => {
+  for (const b of BOARDS) for (const c of RIGHT) {
+    it(c.name + ' on ' + b + ' (python3: ' + c.out.join(' / ') + ')', () => {
+      const r = run(c.src, b);
+      expect(r.out).toEqual(c.out);
+      expect(r.notices.join('|')).not.toMatch(/not modelled|not implemented|could not run|did not model this fully|not judged/);
+    });
+  }
+});
+
+describe('shapes these builtins do not model stay loud', () => {
+  for (const b of BOARDS) for (const c of LOUD) {
+    it(c.name + ' on ' + b + ': loud, never a quiet value', () => expect(run(c.src, b).notices.join('|')).not.toBe(''));
+  }
+});
+
+describe('a shape python3 rejects stops the program the same way', () => {
+  for (const b of BOARDS) for (const c of RAISES) {
+    it(c.name + ' on ' + b + ': ' + c.exc, () => {
+      const r = run(c.src, b);
+      expect(r.out.join('|')).toMatch(new RegExp(c.exc));
+    });
+  }
+});
