@@ -94,12 +94,12 @@ describe('a list repeats only by a whole number', () => {
     expect(r.out).toEqual(['0']);
     expect(r.text.split('\n').filter((l) => l !== '').length).toBe(1);
   });
-  it('known limit: a count expression is matched by its first token', () => {
-    // the count group takes a name, a member or a call, so `n[0]` is read as the count `n` and the rest of the line stays; the
-    // value is wrong rather than missing, which is why it is recorded as a limit and not folded into the count rule. Ledger row
-    // fw-mpy-repeat-count-expression-prefix-match, pinned here so the wrong answer cannot change unnoticed.
-    expect(run('n = [2]\nprint([1] * n[0])').out).toEqual(['1']); // python3: [1, 1]
-    // and a second attribute is not seen at all: one dot in the count group, no note, the right value by luck
+  it('a count expression takes its subscript with it (was a known limit)', () => {
+    // Until this commit the count group took a name, a member or a call, so `n[0]` was read as the count `n` and the `[0]` left
+    // behind indexed the repeated list: [1] * n[0] printed 1 where python3 prints [1, 1]. Ledger row
+    // fw-mpy-repeat-count-expression-prefix-match, closed here; the case stays so the answer cannot drift back.
+    expect(run('n = [2]\nprint([1] * n[0])').out).toEqual(['[1, 1]']);
+    // a count that is a member chain still repeats by the value it evaluates to
     expect(run('n = 2\nprint([1] * n.real.real)').out).toEqual(['[1, 1]']);
   });
   it('a body whose parentheses nest two deep prints 0.0, not 0', () => {

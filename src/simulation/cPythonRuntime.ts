@@ -2132,7 +2132,7 @@ export function isFloatLiteralCount(expr: string): boolean {
  *  the print is formatted as a float and shows 0.0 where the sentence promises 0. That is a recorded limit, not a reason to
  *  widen the pattern: widening it turns a pattern into a parser, and the path is a program error either way (python3 raises
  *  TypeError and prints nothing). The case in mpyListRepeatCount.test.ts pins the 0.0. */
-const REPEAT_CALL = /__list\(((?:[^()]|\([^()]*\))*)\)\s*\*\s*([+-]?(?:\((?:[^()]|\([^()]*\))*\)|[0-9A-Za-z_.]+(?:\([^()]*\))?))(?![0-9A-Za-z_(.])/g;
+const REPEAT_CALL = /__list\(((?:[^()]|\([^()]*\))*)\)\s*\*\s*([+-]?(?:\((?:[^()]|\([^()]*\))*\)|[0-9A-Za-z_.]+(?:\([^()]*\))?(?:\[[^\[\]]*\])?))(?![0-9A-Za-z_(.])/g;
 
 /** The count text of the first repeat on this line that is a float literal, or null. The rewrite and the exponent-form note
  *  both ask this question, so a line the rewrite does not refuse keeps its note and a line it refuses loses it. */
@@ -3849,13 +3849,16 @@ function transpileMicroPythonToCLike(src: string): string {
           // `[1] * [2]` is already two __list calls by the time this runs: the right-hand one is not a count, and taking it as
           // one would turn a list-by-list repeat into a list-length repeat instead of leaving it to the runtime's refusal.
           if (/^__list(re[pc])?\(/.test(raw.trim())) return m;
-          // A count read from a number attribute (`n.real`) or a number method (`n.bit_length()`) cannot be refused here or at
+          // A count read from a number attribute (`n.real`) cannot be refused here or at
+          // runtime. A number METHOD is a different case now: bit_length is modelled and anything else on a number is
+          // refused with a sentence in invokeMethod, so a method call is not this note's business - the note is only for a
+          // bare attribute, whose value the type model cannot see.
           // runtime: the simulator keeps no int/float types, so it does not know whether that attribute is a whole number -
           // `n.real` is an int when n is an int and a float when n is a float or complex - and refusing would over-refuse the
           // working program. The honest answer is the value plus the note that the type was never modelled, which is what the
           // shortfall note below says. Before this pattern existed, the note came from the pattern matching `n` alone and
           // leaving `.real` behind, so the note described an attribute access on a list rather than the unmodelled count.
-          if (/^[+-]?[A-Za-z_]\w*\.[A-Za-z_]\w*(?:\([^()]*\))?$/.test(raw.trim())) emit('__note("a repeat count read from a number attribute or method (n.real, n.bit_length()) is not modelled: the simulator keeps no int/float types, so it cannot tell whether the count is a whole number, and the value printed here may differ from python3; the simulator did not model this fully");');
+          if (/^[+-]?[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(raw.trim())) emit('__note("a repeat count read from a number attribute (n.real) is not modelled: the simulator keeps no int/float types, so it cannot tell whether the count is a whole number, and the value printed here may differ from python3; the simulator did not model this fully");');
           return `__listrep(__list(${body}), ${raw})`;
         });
       }
@@ -10033,6 +10036,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.languageMode === 'micropython' && (obj === 0 || obj === undefined) && _objNode.kind === 'id' && _objNode.name === 'math' && this.importedNames.has('math') && !this.functions.has('math')) {
       const r = this.mpyMathCall(method, args);
       if (r.ok) return r.v;
+    }
+    if (this.languageMode === 'micropython' && (typeof obj === 'number' || typeof obj === 'boolean') && method !== 'toString') {
+      // A number receiver used to fall through to the branch below and answer 0 with no notice, so (5).bit_length() printed 0
+      // where python3 prints 3. bit_length is a fold, so it is modelled; anything else on a number is refused rather than
+      // answered with a quiet 0. A float has no bit_length in python3: it is an AttributeError, which is the program's error.
+      if (method === 'bit_length') {
+        const n = Number(obj);
+        if (!Number.isInteger(n)) return this.pyErr('AttributeError', `'float' object has no attribute 'bit_length'`);
+        return n === 0 ? 0 : Math.abs(n).toString(2).length;
+      }
+      return this.libcFail(`number.${method}`, `the number method ${method}() is not modelled; 0 was returned`, 0);
     }
     if (!obj || typeof obj !== 'object') {
       // a method call on an object the simulator does not know (a library class it does not model): loud, never a quiet 0
