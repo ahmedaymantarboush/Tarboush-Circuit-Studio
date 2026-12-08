@@ -94,13 +94,28 @@ describe('a list repeats only by a whole number', () => {
     expect(r.out).toEqual(['0']);
     expect(r.text.split('\n').filter((l) => l !== '').length).toBe(1);
   });
-  it('a count expression takes its subscript with it (was a known limit)', () => {
+  it('a count expression takes ONE subscript with it, and that is the whole of the fix', () => {
     // Until this commit the count group took a name, a member or a call, so `n[0]` was read as the count `n` and the `[0]` left
-    // behind indexed the repeated list: [1] * n[0] printed 1 where python3 prints [1, 1]. Ledger row
-    // fw-mpy-repeat-count-expression-prefix-match, closed here; the case stays so the answer cannot drift back.
+    // behind indexed the repeated list: [1] * n[0] printed 1 where python3 prints [1, 1]. The group takes one subscript now, and
+    // ledger row fw-mpy-repeat-count-expression-prefix-match stays OPEN: the two shapes below are still silent.
     expect(run('n = [2]\nprint([1] * n[0])').out).toEqual(['[1, 1]']);
-    // a count that is a member chain still repeats by the value it evaluates to
-    expect(run('n = 2\nprint([1] * n.real.real)').out).toEqual(['[1, 1]']);
+  });
+  it('known limit: a subscript two deep is still read as the count and indexed', () => {
+    // The count group takes exactly one `[...]`, so `n[0][0]` is read as the count `n[0]` and the second subscript indexes the
+    // repeated list. python3 prints [1, 1]; measured on 97ef5e11 with a fresh engine per case, both forms print 1 with no notice.
+    const print = run('n = [[2]]\nprint([1] * n[0][0])');
+    expect(print.out).toEqual(['1']);
+    expect(print.text).toBe('');
+    const assign = run('n = [[2]]\nx = [1] * n[0][0]\nprint(x)');
+    expect(assign.out).toEqual(['1']);
+    expect(assign.text).toBe('');
+  });
+  it('known limit: a chained attribute count gets no note', () => {
+    // The value is python3's by luck - the count evaluates to 2 - but the count note's regex covers one dot, so `n.real.real`
+    // takes neither the note nor the refusal. Pinned so the missing note cannot change unnoticed in either direction.
+    const r = run('n = 2\nprint([1] * n.real.real)');
+    expect(r.out).toEqual(['[1, 1]']);
+    expect(r.text).toBe('');
   });
   it('a body whose parentheses nest two deep prints 0.0, not 0', () => {
     // The rewrite's body group takes one parenthesised level, so these bodies miss it and fall to repeatList. The refusal is
