@@ -20,7 +20,7 @@
 // unlinked it, and the unlink then deletes the winner's fresh record - so the section is what is relied on, not the re-read. A lock
 // file that is empty or names no pid is what another gate's create-then-write looks like from outside: it is waited out and then
 // refused, never judged stale and never removed, because a record with no pid gives a removal nothing to check itself against.
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 /** Where the lock for a gate running in `root` lives. `.cache/` is ignored by git, so a lock in flight is not a stray file. */
@@ -72,6 +72,12 @@ const mine = (rec, pid) => rec !== null && rec.pid === pid && (rec.start === nul
 /** The record a gate writes for itself: its pid, that process's start time, and the boot it is in. */
 const recordFor = (pid) => `${pid} ${startTimeOf(pid) ?? '-'} ${bootId() ?? '-'}\n`;
 
+/** How long a gate waits for another gate's section, or for an unreadable record, before it refuses. Named so the budget is a stated
+ *  number rather than an inline attempt count: a machine slow enough to exceed it turns into a refusal, and the refusal should be read
+ *  as this gate giving up after WAIT_BUDGET_MS, not as another gate running. */
+const WAIT_BUDGET_MS = 80;
+const WAIT_STEP_MS = 2;
+
 /** A synchronous pause, used to wait out another gate's takeover section instead of removing anything while it runs. */
 const sleepMs = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* no SharedArrayBuffer: no pause */ } };
 
@@ -105,13 +111,21 @@ export const removeIfSame = (file, judged) => {
  * section has to do is refuse that write, and no interleaving is needed to ask the question.
  */
 export const takeOverStaleLock = (file, judged, pid, hooks = {}) => {
-  if (!takeStealToken(`${file}.steal`, pid)) return { took: false, blockedBy: 'token' };
+  const token = `${file}.steal`;
+  const taken = takeStealToken(token, pid);
+  if (!taken.took) return { took: false, blockedBy: taken.unreadableToken === null ? 'token' : 'token-unreadable' };
   try {
+    // The owner's own token check, immediately before it removes or writes anything. If another gate renamed this token away - which
+    // it may do, because a claim is a rename and cannot know the owner is alive until it judges the record - this gate no longer holds
+    // the section and must not write. That check is what makes a rename of a live token safe, so it is not a formality: without it the
+    // claimer's rename would leave two gates believing they hold the section.
+    if (!mine(readLock(token), pid)) return { took: false, blockedBy: 'token' };
     if (!removeIfSame(file, judged)) return { took: false, blockedBy: 'changed' };
     hooks.beforeWrite?.();
+    if (!mine(readLock(token), pid)) return { took: false, blockedBy: 'token' };
     try { writeFileSync(file, recordFor(pid), { flag: 'wx' }); } catch (e) { if (e?.code === 'EEXIST') return { took: false, blockedBy: 'changed' }; throw e; }
     return { took: true, blockedBy: null };
-  } finally { releaseStealToken(`${file}.steal`, pid); }
+  } finally { releaseStealToken(token, pid); }
 };
 
 /**
@@ -132,17 +146,78 @@ export const releaseStealToken = (token, pid) => {
  * asking while that owner is alive is refused. The double-token this prevents could not be instrumented from outside, and a fix for a
  * mechanism nobody can measure is a guess.
  */
-export const takeStealToken = (token, pid) => {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      writeFileSync(token, `${pid} ${startTimeOf(pid) ?? '-'} ${bootId() ?? '-'}\n`, { flag: 'wx' });
-      return true;
-    } catch (e) { if (e?.code !== 'EEXIST') throw e; }
-    const judged = readLock(token);
-    if (staleReason(judged) === null) return false; // a live stealer holds it
-    removeIfSame(token, judged); // same rule as the lock: remove it only while it still carries the record judged stale
+/** Where a gate builds a complete token record before linking it into place, and where it claims a token already there. Both are
+ *  paths of its own pid, so neither can collide with another gate's. */
+const tokenDraftPathFor = (token, pid) => `${token}.${pid}.draft`;
+const claimPathFor = (token, pid) => `${token}.${pid}.claim`;
+
+/**
+ * Create the token with one atomic operation: the record is written in full to a path of this gate's own and then linked into place,
+ * which succeeds or fails EEXIST in a single syscall. writeFileSync with wx is openat(O_CREAT|O_EXCL) followed by a write, so the token
+ * exists empty between those two syscalls; a link has no such moment. A token created this way is either absent or complete, so the
+ * empty-token wedge cannot be created by this module at all - only a token left by an older version or by hand can be unreadable.
+ */
+const createToken = (token, pid) => {
+  const draft = tokenDraftPathFor(token, pid);
+  writeFileSync(draft, recordFor(pid));
+  try { linkSync(draft, token); return true; }
+  catch (e) { if (e?.code !== 'EEXIST') throw e; return false; }
+  finally { try { unlinkSync(draft); } catch { /* the draft is this gate's own */ } }
+};
+
+/**
+ * Claim a token that is already there by renaming it to a path of this gate's own. rename is one syscall and succeeds for exactly one
+ * gate; every other gate gets ENOENT. The record is judged only after the rename, never before: reading the shared path, judging it and
+ * then removing it is the read-then-unlink this file exists to avoid, and the token is the thing being taken, so there is no section
+ * above it to hide in.
+ *
+ * Renaming a live token away is safe, and this is the part a reader will suspect. The owner checks that the token still names it
+ * immediately before it removes or writes anything, so an owner whose token was renamed away aborts before writing. The claimer
+ * judges the record it now owns, sees a live owner, and puts it back; if another gate has created a token in the meantime the
+ * rename back fails EEXIST, and the claimer drops its copy and starts over rather than retrying in place - it never writes anything
+ * on the strength of a live token it took.
+ */
+const claimToken = (token, pid) => {
+  const claim = claimPathFor(token, pid);
+  try { renameSync(token, claim); } catch (e) { if (e?.code === 'ENOENT') return { state: 'gone', claim: null }; throw e; }
+  const judged = readLock(claim);
+  if (judged === null || judged.pid === null) return { state: 'unreadable', claim };
+  if (staleReason(judged) === null) {
+    try { renameSync(claim, token); return { state: 'live', claim: null }; }
+    catch { try { unlinkSync(claim); } catch {} return { state: 'live-lost', claim: null }; }
   }
-  return false;
+  try { unlinkSync(claim); } catch {}
+  return { state: 'stale', claim: null };
+};
+
+/**
+ * Take the steal token, or say why not. `unreadableToken` is the token path when a token that cannot be read was found: it is waited out
+ * for the same budget as the lock, then removed and named, because a token nothing owns cannot become readable and waiting will not clear
+ * it. The budget is named rather than inlined because a gate descheduled for longer than it would otherwise turn a slow machine into a
+ * refusal whose text blames another gate for the wait.
+ */
+export const takeStealToken = (token, pid) => {
+  const until = Date.now() + WAIT_BUDGET_MS;
+  let sawUnreadable = false;
+  while (Date.now() <= until) {
+    if (createToken(token, pid)) return { took: true, unreadableToken: null };
+    const claim = claimToken(token, pid);
+    if (claim.state === 'unreadable') {
+      // put it back and wait: a token that is unreadable this instant may be one an older version is still finishing
+      sawUnreadable = true;
+      try { renameSync(claim.claim, token); } catch { try { unlinkSync(claim.claim); } catch {} }
+      sleepMs(WAIT_STEP_MS);
+    } else if (claim.state === 'live' || claim.state === 'live-lost') {
+      sleepMs(WAIT_STEP_MS);
+    }
+    // 'gone' and 'stale' leave the path free: the next pass creates this gate's own token
+  }
+  if (sawUnreadable) {
+    const final = claimToken(token, pid);
+    if (final.state === 'unreadable') { try { unlinkSync(final.claim); } catch {} }
+    return { took: false, unreadableToken: token };
+  }
+  return { took: false, unreadableToken: null };
 };
 
 /** Remove the lock, but only when it carries this process's pid (and start time, where it was recorded). */
@@ -174,12 +249,18 @@ export function acquireGateLock({ path: file, pid = process.pid }) {
   const token = `${file}.steal`;
   let stale = null;
   let blockedByToken = false;
+  let unreadableToken = false;
   let unreadable = 0;
   // Every attempt checks the token first: while a gate is inside its takeover section no other gate creates, removes or writes the
   // lock, so the section cannot be split by a write from outside it. The section is microseconds, so it is waited out rather than
   // refused. A live holder is still refused at once, which is what keeps a second gate from starting.
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if (attempt > 0) sleepMs(2);
+  const until = Date.now() + WAIT_BUDGET_MS;
+  while (Date.now() <= until) {
+    const tokenRecord = readLock(token);
+    // An unreadable token is what a crashed create of an older version leaves: nothing owns it, so it blocks nothing, but it also cannot
+    // become readable. It is waited out for the same budget as everything else here, then removed and named, and this run refuses - the
+    // next gate gets the tree. Treating it as absent instead would let this gate into the section beside a token it never took.
+    if (tokenRecord !== null && tokenRecord.pid === null) { unreadableToken = true; sleepMs(WAIT_STEP_MS); continue; }
     if (tokenHeldByOther(token, pid)) { blockedByToken = true; continue; }
     // wx: create or fail, so two gates can never both believe they created it.
     try {
@@ -201,9 +282,17 @@ export function acquireGateLock({ path: file, pid = process.pid }) {
     const takeover = takeOverStaleLock(file, judged, pid);
     if (takeover.took) return { ok: true, stale: { pid: judged.pid, reason } };
     if (takeover.blockedBy === 'token') blockedByToken = true;
+    if (takeover.blockedBy === 'token-unreadable') unreadableToken = true;
+    sleepMs(WAIT_STEP_MS);
   }
   // A refusal has to say which of the three it is: a live gate holds the lock, the lock is stale and another gate holds the token, or
   // the lock cannot be read at all. The pid alone cannot tell them apart, and on the second one it is a dead pid.
+  if (unreadableToken) {
+    // Clear the wedge on the way out: claim it, and since it is unreadable nothing owns it, so it is dropped rather than left for the
+    // next gate to wait on.
+    const final = claimToken(token, pid);
+    if (final.state === 'unreadable') { try { unlinkSync(final.claim); } catch {} }
+  }
   const left = readLock(file);
   const leftReason = left === null ? null : staleReason(left);
   return {
@@ -212,11 +301,15 @@ export function acquireGateLock({ path: file, pid = process.pid }) {
     stale: leftReason === null ? null : { pid: left?.pid ?? null, reason: leftReason },
     blockedBy: blockedByToken ? 'token' : null,
     unreadable: unreadable > 0,
+    unreadableToken,
   };
 }
 
 /** The refusal text for a gate that could not take the lock, saying what is true about the lock and why it was not removed. */
 export const lockRefusal = ({ lockPath, result }) => {
+  if (result.unreadableToken === true) {
+    return `gate: the steal token beside the lock cannot be read: ${lockPath}.steal is empty or names no pid. Nothing owns it, so waiting will not clear it: this run removed it and did not take the lock. Run this again.`;
+  }
   if (result.unreadable === true && result.holder === null) {
     return `gate: the lock on this tree cannot be read: ${lockPath} is empty or names no pid. Another gate may be writing it, and this run did not remove it, because a record with no pid is not evidence that its owner is gone. Wait a moment and run this again; if the file stays empty, delete it and run this again.`;
   }

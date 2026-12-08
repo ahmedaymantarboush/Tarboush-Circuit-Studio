@@ -163,7 +163,12 @@ describe('exactly one gate holds the lock, even when they all find the same stal
       fs.writeFileSync(repo.lock, `${judged.pid}\n`);
       let second: { ok: boolean } | null = null;
       const r = takeOverStaleLock(repo.lock, judged, process.pid, {
-        beforeWrite: () => { second = acquireGateLock({ path: repo.lock, pid: deadPid() }); },
+        beforeWrite: () => {
+          // The whole section, not its front half: if the token has been dropped by the time the write happens, this gate no longer
+          // holds the section, and the test says so here rather than staying green because the drop came after the hook.
+          expect(fs.readFileSync(`${repo.lock}.steal`, 'utf8').trim().split(/\s+/)[0], 'the section still holds its token at the write').toBe(String(process.pid));
+          second = acquireGateLock({ path: repo.lock, pid: deadPid() });
+        },
       });
       expect(second, 'the hook ran inside the section').not.toBeNull();
       expect((second as { ok: boolean } | null)?.ok, 'a write from outside the section was admitted while the section held the token').toBe(false);
@@ -201,11 +206,11 @@ describe('exactly one gate holds the lock, even when they all find the same stal
     try {
       fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
       const token = `${repo.lock}.steal`;
-      expect(takeStealToken(token, process.pid)).toBe(true);
+      expect(takeStealToken(token, process.pid).took).toBe(true);
       const rec = fs.readFileSync(token, 'utf8').trim().split(/\s+/);
       expect(Number(rec[0])).toBe(process.pid);
       expect(rec[1]).not.toBe('-'); // /proc is there on this platform, so the start time is recorded and not the fallback
-      expect(takeStealToken(token, deadPid())).toBe(false);
+      expect(takeStealToken(token, deadPid()).took).toBe(false);
       expect(fs.readFileSync(token, 'utf8').trim().split(/\s+/)[0]).toBe(String(process.pid)); // untouched by the refused attempt
     } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
   });
@@ -294,5 +299,53 @@ describe('a lock is only released by the gate that holds it', () => {
       expect(releaseGateLock({ path: lock, pid: process.pid })).toBe(true);
       expect(fs.existsSync(lock)).toBe(false);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('the steal token cannot be observed empty, and an empty one does not wedge the tree', () => {
+  // wx is openat(O_CREAT|O_EXCL) followed by a write, so a crash between the two leaves an empty token that nothing owns. It used to
+  // wedge the tree: every later gate refused with "another gate holds the steal token", naming a gate that does not exist and never
+  // will. The token is now created by linking a complete record into place, so this module cannot produce that state; what this case
+  // pins is recovery from one left by anything else. The assertion is that the tree comes back, not that the first call refuses.
+  it('an empty token is cleared by the run that finds it, and the next gate takes the tree', async () => {
+    const { acquireGateLock } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      fs.writeFileSync(`${repo.lock}.steal`, '');
+      const first = acquireGateLock({ path: repo.lock, pid: process.pid });
+      expect(first).toMatchObject({ ok: false, unreadableToken: true });
+      expect(fs.existsSync(`${repo.lock}.steal`)).toBe(false); // nothing owned it, so it is gone rather than left to be waited on
+      const second = acquireGateLock({ path: repo.lock, pid: process.pid });
+      expect(second.ok, 'a later gate could not take the tree after the unreadable token was cleared').toBe(true);
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+});
+
+describe('a removal checks itself against a record that names a pid', () => {
+  // The non-null-pid rule in sameRecord, deterministically: the 24-racer that used to be the only thing covering it is a smoke test
+  // whose green is not evidence, and two records with no pid used to compare equal, so a removal could delete a file it had no
+  // evidence about.
+  it('a judged record with no pid matches nothing, so nothing is removed', async () => {
+    const { removeIfSame } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gl-nopid-'));
+    const f = path.join(dir, 'gate.lock');
+    try {
+      fs.writeFileSync(f, '');
+      expect(removeIfSame(f, { pid: null, start: null, boot: null })).toBe(false);
+      expect(fs.existsSync(f)).toBe(true);
+      fs.writeFileSync(f, '4242 - -\n');
+      expect(removeIfSame(f, { pid: null, start: null, boot: null })).toBe(false);
+      expect(fs.readFileSync(f, 'utf8')).toBe('4242 - -\n');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('the tree check drops the lock and nothing else', () => {
+  // The user of withoutLockLines, which was exported and used nowhere.
+  it('keeps a stray .cache directory elsewhere in the tree and drops the lock at the root', async () => {
+    const { withoutLockLines } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const status = ['?? .cache/', ' M .cache/gate.lock', '?? src/foo/.cache/', '?? src/ok.ts'].join('\n');
+    expect(withoutLockLines(status, '.cache/gate.lock').split('\n')).toEqual(['?? src/foo/.cache/', '?? src/ok.ts']);
   });
 });
