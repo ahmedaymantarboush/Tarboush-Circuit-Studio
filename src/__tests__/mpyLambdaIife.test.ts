@@ -20,7 +20,11 @@ describe('a lambda with no parameter, and a lambda called in place', () => {
   it('(lambda: 3)()', () => OK('print((lambda: 3)())', ['3']));
   it('two in one expression', () => OK('print((lambda: 1)() + (lambda: 2)())', ['3']));
   it('one parameter, called in place', () => OK('x = (lambda a: a + 1)(4)\nprint(x)', ['5']));
-  it('two parameters, called in place: the value is right (the line also gets a tuple notice, a known false notice)', () => expect(run('print((lambda a, b: a * b)(2, 5))').out).toEqual(['10']));
+  it('two parameters, called in place: the value is right and the line carries no tuple notice', () => {
+    const r = run('print((lambda a, b: a * b)(2, 5))');
+    expect(r.out).toEqual(['10']);
+    expect(r.notices).not.toMatch(/tuple/); // the false tuple notice this line used to carry is gone, and this pins its absence
+  });
   it('in a def, no outer variable', () => OK('def f():\n    return (lambda: 4)()\nprint(f())', ['4']));
   it('text holding lambda: is printed', () => OK('print("lambda: x", 1)', ['lambda: x 1']));
   it('a name that ends in lambda is not a lambda', () => OK('mylambda = 3\nprint(mylambda)', ['3']));

@@ -68,11 +68,11 @@ describe('a name the program binds itself wins over the import', () => {
   it('a lambda parameter named pi is the parameter', () =>
     expect(run('from math import pi\nf = lambda pi: pi * 2\nprint(f(3))')).toEqual({ out: ['6'], notices: [] }));
   it('a lambda parameter named pi among other parameters is the parameter', () => {
-    // the tuple note on this line is its own row; what this pins is that pi is the parameter, and that the note's summary names
-    // the line rather than a channel label that reads as a function the program never called
+    // the false tuple note this line used to carry is gone with the literal slice's lambda guard: a lambda's parameter comma is
+    // not a tuple. What this pins is that pi is the parameter, and that nothing names a function the program never called.
     const r = run('from math import pi\nf = lambda a, pi: a + pi\nprint(f(1, 2))');
     expect(r.out).toEqual(['3']);
-    expect(r.notices.join('|')).toMatch(/a tuple \(a, b = \.\.\./);
+    expect(r.notices.join('|')).not.toMatch(/a tuple \(a, b = \.\.\./);
     expect(r.notices.join('|')).not.toMatch(/Python limit/);
   });
   // the comprehension itself is not modelled (its own row: the notice says so and the result is wrong on base too), so this pins only

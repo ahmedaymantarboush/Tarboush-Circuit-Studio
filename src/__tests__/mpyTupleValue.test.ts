@@ -225,3 +225,20 @@ describe('a tuple literal is a value (the literal slice)', () => {
     }
   }
 });
+
+// The two lambda positions, each pinned so that dropping its guard fails a case: a group holding a lambda is not a tuple, and a
+// lambda returned from a def is not a tuple either.
+describe('a lambda is never wrapped as a tuple', () => {
+  for (const b of BOARDS) {
+    it(`a group holding a lambda keeps its notice (${b})`, () => {
+      const r = run('t = (1, lambda a, b: a)\nprint(t)', b);
+      // with the colon guard removed this becomes __tuple(1, lambda a, b: a) and goes quiet on a wrong value
+      expect(r.notices).toMatch(/__lambda0|not modelled/);
+    });
+    it(`a lambda returned from a def is not a tuple (${b})`, () => {
+      const r = run('def f():\n    return lambda a, b: a\nprint(f()(1, 2))', b);
+      // python3 prints 1; the call of a returned lambda is its own open limit, but the tuple wrap is gone and nothing calls it a tuple
+      expect(r.notices).not.toMatch(/tuple .* is not modelled/);
+    });
+  }
+});

@@ -2305,11 +2305,18 @@ export function rewriteTuples(line: string): string {
   // a bare top-level comma on the right of a single-name assignment or after return is a tuple too (`t = 1, 2`,
   // `return a, b`). An unpacking target is left alone above, so `a, b = 1, 2` keeps the path it already has.
   const topCommaAt = (t: string): number => { const tm = mask(t); for (let k = 0, dd = 0; k < tm.length; k++) { const c = tm[k]; if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ',' && dd === 0) return k; } return -1; };
+  // a bare comma is a tuple only where it is not a lambda's parameter list or another top-level colon:
+  // `add = lambda a, b: a + b` and `return lambda a, b: a` are lambdas, not tuples
+  const lambdaish = (t: string): boolean => {
+    if (/^\s*lambda\b/.test(t)) return true;
+    const tm = mask(t);
+    for (let k = 0, dd = 0; k < tm.length; k++) { const c = tm[k]; if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ':' && dd === 0) return true; }
+    return false;
+  };
   const rm = /^(\s*return\s+)(.*)$/.exec(out);
-  if (rm && topCommaAt(rm[2]) >= 0) return `${rm[1]}__tuple(${rm[2].trim()})`;
+  if (rm && !lambdaish(rm[2]) && topCommaAt(rm[2]) >= 0) return `${rm[1]}__tuple(${rm[2].trim()})`;
   const am = /^(\s*[A-Za-z_]\w*\s*=(?!=)\s*)(.*)$/.exec(out);
-  // `add = lambda a, b: a + b` holds a comma in the lambda's parameter list, which is not a tuple
-  if (am && !/^lambda\b/.test(am[2].trim()) && topCommaAt(am[2]) >= 0) return `${am[1]}__tuple(${am[2].trim()})`;
+  if (am && !lambdaish(am[2]) && topCommaAt(am[2]) >= 0) return `${am[1]}__tuple(${am[2].trim()})`;
   return out;
 }
 
@@ -3932,7 +3939,9 @@ function transpileMicroPythonToCLike(src: string): string {
       const rmT = /^return\s+(.*)$/.exec(tupleCode);
       // every clause reads the converted text, so a literal that became __tuple(...) raises no note; an unpacking target,
       // a for loop over a tuple and a tuple in a form this slice does not model keep theirs
-      const tupleNote = (tam && (tam[1].includes(',') || topComma(tam[2], 0))) || (pa && (topComma(pa.lhs, 0) || topComma(pa.rhs, 0))) || (rmT && topComma(rmT[1], 0)) || parenTuple;
+      // a lambda's parameter comma is not a tuple, in the value note as in the rewrite
+      const lam = (t: string): boolean => { if (/^\s*lambda\b/.test(t)) return true; let dd = 0; for (const c of t) { if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ':' && dd === 0) return true; } return false; };
+      const tupleNote = (tam && !lam(tam[2].trim()) && (tam[1].includes(',') || topComma(tam[2], 0))) || (pa && (topComma(pa.lhs, 0) || (!lam(pa.rhs.trim()) && topComma(pa.rhs, 0)))) || (rmT && !lam(rmT[1].trim()) && topComma(rmT[1], 0)) || parenTuple;
       if (tupleNote && !(seqConsumed && !tupleGroup(inSrcCode))) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
     }
     // a comprehension or generator is not modelled
