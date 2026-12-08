@@ -10037,7 +10037,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const r = this.mpyMathCall(method, args);
       if (r.ok) return r.v;
     }
-    if (this.languageMode === 'micropython' && (typeof obj === 'number' || typeof obj === 'boolean') && method !== 'toString') {
+    // A receiver of 0 or undefined whose name is a module or object the simulator does not model is that object, not the
+    // number 0: os.uname() and m.sqrt() must keep their own notices, so they are excluded here and fall through below.
+    const unmodelledReceiver = _objNode.kind === 'id' && (obj === undefined || obj === null || obj === 0) && this.isUnmodelledObject(_objNode.name, _scope);
+    if (this.languageMode === 'micropython' && (typeof obj === 'number' || typeof obj === 'boolean') && method !== 'toString' && !unmodelledReceiver) {
       // A number receiver used to fall through to the branch below and answer 0 with no notice, so (5).bit_length() printed 0
       // where python3 prints 3. bit_length is a fold, so it is modelled; anything else on a number is refused rather than
       // answered with a quiet 0. A float has no bit_length in python3: it is an AttributeError, which is the program's error.
