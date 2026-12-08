@@ -2259,9 +2259,57 @@ function rewriteLists(line: string): { text: string; slice: boolean } {
  *  trailing comma that makes a one-item tuple. A call's argument list, a subscript, a group with no comma, a for loop's
  *  `in (...)` and anything left of an `=` that already holds a comma or a group (unpacking) are left as they are, so those
  *  forms keep the loud note they had. Outside strings. */
+/** Guard mutations: every guard in the tuple rewrite can be switched off by name, so the case that holds it can be shown to
+ *  fail when it is gone. Nothing sets this in a run; only a test does, and it clears it again. */
+export const GUARD_MUTATIONS = ['tuple-for-line', 'tuple-unpacking-target', 'tuple-call-arg', 'tuple-colon',
+  'tuple-group-comma', 'tuple-empty-group', 'tuple-bare-comma', 'tuple-lambda-wrap', 'tuple-note'] as const;
+let disabledGuards: ReadonlySet<string> = new Set();
+/** Switch guard mutations on or off by name; a test uses this to show its pin bites. */
+export function setGuardMutations(names: readonly string[]): void { disabledGuards = new Set(names); }
+const guardOn = (n: string): boolean => !disabledGuards.has(n);
+
+/** Mask the text inside string literals, so a comma or a colon in a string is not read as syntax. */
+function tupleMask(t: string): string {
+  let o = '';
+  for (let k = 0, q = ''; k < t.length; k++) {
+    const c = t[k];
+    if (q) { o += '\u0001'; if (c === '\\' && k + 1 < t.length) { o += '\u0001'; k++; } else if (c === q) q = ''; }
+    else if (c === '"' || c === "'") { q = c; o += '\u0001'; }
+    else o += c;
+  }
+  return o;
+}
+/** The index of the first top-level `,` (or -1). */
+function tupleTopComma(t: string): number {
+  const m = tupleMask(t);
+  for (let k = 0, d = 0; k < m.length; k++) { const c = m[k]; if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--; else if (c === ',' && d === 0) return k; }
+  return -1;
+}
+/** The index of the first top-level `:` (or -1). */
+function tupleTopColon(t: string): number {
+  const m = tupleMask(t);
+  for (let k = 0, d = 0; k < m.length; k++) { const c = m[k]; if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--; else if (c === ':' && d === 0) return k; }
+  return -1;
+}
+/** True when this text is a lambda and nothing else: it starts with `lambda` (or holds a top-level colon with no top-level
+ *  comma before it) and its body holds no top-level comma. A tuple that merely CONTAINS a lambda is not this: `1, lambda a,
+ *  b: a` has a comma before its colon and `lambda: 1, 2` has one after it, and both keep the loud tuple note. */
+function tupleIsLambdaOnly(t: string): boolean {
+  const tt = t.trim();
+  const starts = /^lambda\b/.test(tt);
+  const colon = tupleTopColon(tt);
+  if (!starts && (colon < 0 || tupleTopComma(tt.slice(0, colon)) >= 0)) return false;
+  if (colon < 0) return starts;
+  return tupleTopComma(tt.slice(colon + 1)) < 0;
+}
+
+/** Rewrite a tuple literal to __tuple(...): a parenthesised group whose own top level holds a comma, an empty group, and the
+ *  trailing comma that makes a one-item tuple. A call's argument list, a subscript, a group with no comma, a for loop's
+ *  `in (...)` and anything left of an `=` that already holds a comma or a group (unpacking) are left as they are, so those
+ *  forms keep the loud note they had. A lambda is never a tuple: neither its parameter comma nor a group holding it. */
 export function rewriteTuples(line: string): string {
   const hasGroup = line.includes('(');
-  const mask = (t: string): string => { let o = ''; for (let k = 0, q = ''; k < t.length; k++) { const c = t[k]; if (q) { o += '\u0001'; if (c === '\\' && k + 1 < t.length) { o += '\u0001'; k++; } else if (c === q) q = ''; } else if (c === '"' || c === "'") { q = c; o += '\u0001'; } else o += c; } return o; };
+  const mask = tupleMask;
   // a word before `(` that is a keyword opens a group, not a call; every other word (a function, __list, __tuple) opens a call
   const KEYWORDS = /^(in|not|and|or|is|return|if|elif|while|assert|else|yield|lambda|for|del)$/;
   const conv = (src: string): string => {
@@ -2273,23 +2321,25 @@ export function rewriteTuples(line: string): string {
       let d = 0, j = i;
       for (; j < src.length; j++) { if (m[j] === '(') d++; else if (m[j] === ')' && --d === 0) break; }
       if (j >= src.length) { out += src.slice(i); break; }
-      const inner = src.slice(i + 1, j), im = mask(inner);
-      let comma = false;
-      for (let k = 0, dd = 0; k < im.length; k++) { const c = im[k]; if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ',' && dd === 0) { comma = true; break; } }
+      const inner = src.slice(i + 1, j);
+      const comma = tupleTopComma(inner) >= 0;
       const before = out.replace(/\s+$/, '');
       const wm = /([A-Za-z_]\w*)$/.exec(before);
-      const afterValue = /[\w\])"']$/.test(before) && !KEYWORDS.test(wm ? wm[1] : '');
-      // a lambda's parameter list holds a comma that is not a tuple: `(lambda a, b: a * b)(2, 5)` is a call of a lambda
-      let topColon = false;
-      for (let k = 0, dd = 0; k < im.length; k++) { const c = im[k]; if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ':' && dd === 0) { topColon = true; break; } }
+      const afterValue = guardOn('tuple-call-arg') && /[\w\])"']$/.test(before) && !KEYWORDS.test(wm ? wm[1] : '');
+      // a group holding a lambda, or another top-level colon, is not a tuple this can wrap: `(lambda a, b: a * b)(2, 5)`
+      const colon = guardOn('tuple-colon') && tupleTopColon(inner) >= 0;
+      // a group starting with `lambda` also holds a top-level colon, so the colon guard covers it: measured by switching each
+      // guard off on its own, and the lambda-prefix and trailing-comma guards each changed nothing, so neither is a guard.
+      // The C parser takes a trailing comma in a call, so `__tuple(1,)` needs no strip.
       const body = conv(inner).trim().replace(/,$/, '');
-      out += !afterValue && !topColon && !/^\s*lambda\b/.test(inner) && (comma || inner.trim() === '') ? `__tuple(${body})` : '(' + conv(inner) + ')';
+      const isTuple = (guardOn('tuple-group-comma') ? comma : true) || (guardOn('tuple-empty-group') && inner.trim() === '');
+      out += !afterValue && !colon && isTuple ? `__tuple(${body})` : '(' + conv(inner) + ')';
       i = j + 1;
     }
     return out;
   };
   const lm = mask(line);
-  if (/^\s*for\b/.test(line)) return line; // a for loop over a tuple stays loud, as the ledger says
+  if (guardOn('tuple-for-line') && /^\s*for\b/.test(line)) return line; // a for loop over a tuple stays loud, as the ledger says
   let d = 0;
   for (let k = 0; k < lm.length; k++) {
     const c = lm[k];
@@ -2297,26 +2347,24 @@ export function rewriteTuples(line: string): string {
     else if (')]}'.includes(c)) d--;
     else if (c === '=' && d === 0 && lm[k + 1] !== '=' && !'=!<>+-*/%&|^'.includes(lm[k - 1] || '')) {
       // an unpacking target (`a, b = ...`, `(a, b) = ...`) is not a value: leave the line alone so it keeps its note
-      if (/[(),]/.test(mask(line.slice(0, k)))) return line;
+      if (guardOn('tuple-unpacking-target') && /[(),]/.test(mask(line.slice(0, k)))) return line;
       break;
     }
   }
   const out = hasGroup ? conv(line) : line;
   // a bare top-level comma on the right of a single-name assignment or after return is a tuple too (`t = 1, 2`,
-  // `return a, b`). An unpacking target is left alone above, so `a, b = 1, 2` keeps the path it already has.
-  const topCommaAt = (t: string): number => { const tm = mask(t); for (let k = 0, dd = 0; k < tm.length; k++) { const c = tm[k]; if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ',' && dd === 0) return k; } return -1; };
-  // a bare comma is a tuple only where it is not a lambda's parameter list or another top-level colon:
-  // `add = lambda a, b: a + b` and `return lambda a, b: a` are lambdas, not tuples
-  const lambdaish = (t: string): boolean => {
-    if (/^\s*lambda\b/.test(t)) return true;
-    const tm = mask(t);
-    for (let k = 0, dd = 0; k < tm.length; k++) { const c = tm[k]; if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ':' && dd === 0) return true; }
-    return false;
-  };
+  // `return a, b`). An unpacking target is left alone above, so `a, b = 1, 2` keeps the path it already has. A lambda is
+  // not a tuple: `add = lambda a, b: a + b` and `return lambda a, b: a` stay as they are, and a tuple that contains a lambda
+  // (`return 1, lambda a, b: a`) is not wrapped either, because its commas cannot be told apart once it is a call's arguments.
+  // That line keeps the loud tuple note instead, which is what the note block below decides.
+  // the lambda exclusion is its own guard: with it switched off, `return 1, lambda a, b: a` is wrapped and the line goes quiet,
+  // which is the direction that must never happen and is exactly what this guard's mutation shows
+  const canWrap = (t: string): boolean => guardOn('tuple-bare-comma') && tupleTopComma(t) >= 0
+    && (!guardOn('tuple-lambda-wrap') || (!tupleIsLambdaOnly(t) && tupleTopColon(t) < 0));
   const rm = /^(\s*return\s+)(.*)$/.exec(out);
-  if (rm && !lambdaish(rm[2]) && topCommaAt(rm[2]) >= 0) return `${rm[1]}__tuple(${rm[2].trim()})`;
+  if (rm && canWrap(rm[2])) return `${rm[1]}__tuple(${rm[2].trim()})`;
   const am = /^(\s*[A-Za-z_]\w*\s*=(?!=)\s*)(.*)$/.exec(out);
-  if (am && !lambdaish(am[2]) && topCommaAt(am[2]) >= 0) return `${am[1]}__tuple(${am[2].trim()})`;
+  if (am && canWrap(am[2])) return `${am[1]}__tuple(${am[2].trim()})`;
   return out;
 }
 
@@ -3915,34 +3963,34 @@ function transpileMicroPythonToCLike(src: string): string {
       const rm = /^return\s+(.*)$/.exec(code);
       const rhs = am ? am[2].trim() : rm ? rm[1].trim() : '';
       // a parenthesised group with a top-level comma that is not a call's argument list or a subscript is a tuple, wherever it sits (`assert (1, 2)`, `x in (1, 2)`, `print((1, 2))`)
-      const tupleGroup = (t: string): boolean => {
-        // a group holding a top-level colon is a lambda's parameter list, not a tuple
-        const stack: Array<{ group: boolean; comma: boolean; colon: boolean }> = [];
+      const tupleCode = rewriteTuples(code);
+      const tupleGroup = (t: string): string | null => {
+        const stack: Array<{ group: boolean; comma: boolean; at: number }> = [];
         for (let k = 0; k < t.length; k++) {
           const ch = t[k];
           if (ch === '(') {
             let q = k - 1; while (q >= 0 && t[q] === ' ') q--;
             let word = ''; { let w = q; while (w >= 0 && /\w/.test(t[w])) w--; word = t.slice(w + 1, q + 1); }
             const afterValue = q >= 0 && (/[\])]/.test(t[q]) || (/\w/.test(t[q]) && !/^(in|not|and|or|is|return|if|elif|while|assert|else|yield|lambda)$/.test(word)));
-            stack.push({ group: !afterValue, comma: false, colon: false });
-          } else if (ch === '[' || ch === '{') stack.push({ group: false, comma: false, colon: false });
-          else if (ch === ')' || ch === ']' || ch === '}') { const top = stack.pop(); if (top && top.group && top.comma && !top.colon) return true; }
+            stack.push({ group: !afterValue, comma: false, at: k });
+          } else if (ch === '[' || ch === '{') stack.push({ group: false, comma: false, at: k });
+          else if (ch === ')' || ch === ']' || ch === '}') { const top = stack.pop(); if (top && top.group && top.comma) return t.slice(top.at + 1, k); }
           else if (ch === ',' && stack.length) stack[stack.length - 1].comma = true;
-          else if (ch === ':' && stack.length) stack[stack.length - 1].colon = true;
         }
-        return false;
+        return null;
       };
-      const tupleCode = rewriteTuples(code);
-      const parenTuple = tupleGroup(tupleCode);
+      const tupleGroupInner = tupleGroup(tupleCode);
+      // a group holding a lambda is not a tuple, but a group holding a lambda AND other items is: `(1, lambda a, b: a)`
+      const parenTuple = tupleGroupInner !== null && !tupleIsLambdaOnly(tupleGroupInner);
       const pa = splitPlainAssign(tupleCode);
       const tam = /^([^=()[\]{}]*?)=(?!=)(.*)$/.exec(tupleCode);
       const rmT = /^return\s+(.*)$/.exec(tupleCode);
       // every clause reads the converted text, so a literal that became __tuple(...) raises no note; an unpacking target,
       // a for loop over a tuple and a tuple in a form this slice does not model keep theirs
       // a lambda's parameter comma is not a tuple, in the value note as in the rewrite
-      const lam = (t: string): boolean => { if (/^\s*lambda\b/.test(t)) return true; let dd = 0; for (const c of t) { if ('([{'.includes(c)) dd++; else if (')]}'.includes(c)) dd--; else if (c === ':' && dd === 0) return true; } return false; };
+      const lam = tupleIsLambdaOnly;
       const tupleNote = (tam && !lam(tam[2].trim()) && (tam[1].includes(',') || topComma(tam[2], 0))) || (pa && (topComma(pa.lhs, 0) || (!lam(pa.rhs.trim()) && topComma(pa.rhs, 0)))) || (rmT && !lam(rmT[1].trim()) && topComma(rmT[1], 0)) || parenTuple;
-      if (tupleNote && !(seqConsumed && !tupleGroup(inSrcCode))) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
+      if (tupleNote && guardOn('tuple-note') && !(seqConsumed && tupleGroupInner === null)) emit('__note("a tuple (a, b = ... , (1, 2) or return a, b) is not modelled; its values are wrong");');
     }
     // a comprehension or generator is not modelled
     if (!/^for\b/.test(trimmed)) {

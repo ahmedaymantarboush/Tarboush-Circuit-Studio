@@ -3,6 +3,7 @@
 // the gap quietly disappearing or by a new shape answering a plausible wrong value.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
+import { GUARD_MUTATIONS, setGuardMutations } from '../simulation/cPythonRuntime';
 
 function run(body: string, boardKind: string) {
   const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 't', activeBoardId: 'b',
@@ -226,19 +227,44 @@ describe('a tuple literal is a value (the literal slice)', () => {
   }
 });
 
-// The two lambda positions, each pinned so that dropping its guard fails a case: a group holding a lambda is not a tuple, and a
-// lambda returned from a def is not a tuple either.
-describe('a lambda is never wrapped as a tuple', () => {
-  for (const b of BOARDS) {
-    it(`a group holding a lambda keeps its notice (${b})`, () => {
-      const r = run('t = (1, lambda a, b: a)\nprint(t)', b);
-      // with the colon guard removed this becomes __tuple(1, lambda a, b: a) and goes quiet on a wrong value
-      expect(r.notices).toMatch(/__lambda0|not modelled/);
+// Every guard in the tuple rewrite is held by a case that fails when the guard is switched off. The switch is in the
+// rewrite itself (setGuardMutations); a guard whose mutation changes nothing here is a vacuous pin, and the last case in this
+// block fails if a guard is added to the rewrite without a case of its own.
+describe('every guard in the tuple rewrite is held by a case that fails without it', () => {
+  // guard, program, the value with every guard on (null: only the difference is asserted)
+  const HELD: Array<[string, string, string[] | null]> = [
+    ['tuple-for-line', 'for i in (1, 2):\n    print(i)', ['1', '2']],
+    ['tuple-unpacking-target', '(a, b) = (1, 2)\nprint(a, b)', null],
+    ['tuple-call-arg', 'print(max(1, 2))', ['2']],
+    ['tuple-colon', 't = (1, lambda a, b: a)\nprint(t)', ['1']],
+    ['tuple-group-comma', 'print((1))', ['1']],
+    ['tuple-empty-group', 'print(())', ['()']],
+    ['tuple-bare-comma', 't = 1, 2\nprint(t)', ['(1, 2)']],
+    ['tuple-lambda-wrap', 'def f():\n    return 1, lambda a, b: a\nprint(f())', ['1']],
+    ['tuple-note', 'def f():\n    return 1, lambda a, b: a\nprint(f())', ['1']],
+  ];
+  const snap = (src: string) => { const r = run(src, 'esp32-s3'); return JSON.stringify([r.out, r.notices]); };
+  for (const [guard, src, want] of HELD) {
+    it(`${guard} is held: its case changes when the guard is switched off`, () => {
+      const before = run(src, 'esp32-s3');
+      if (want) expect(before.out).toEqual(want);
+      const withGuard = snap(src);
+      setGuardMutations([guard]);
+      let mutated: string;
+      try { mutated = snap(src); } finally { setGuardMutations([]); }
+      expect(mutated).not.toEqual(withGuard);
     });
-    it(`a lambda returned from a def is not a tuple (${b})`, () => {
-      const r = run('def f():\n    return lambda a, b: a\nprint(f()(1, 2))', b);
-      // python3 prints 1; the call of a returned lambda is its own open limit, but the tuple wrap is gone and nothing calls it a tuple
-      expect(r.notices).not.toMatch(/tuple .* is not modelled/);
+  }
+  it('every guard in the rewrite has a case in this block', () => {
+    const covered = new Set(HELD.map(([g]) => g));
+    for (const g of GUARD_MUTATIONS) expect(covered.has(g)).toBe(true);
+  });
+  for (const b of BOARDS) {
+    it(`a tuple containing a lambda keeps the loud note (${b})`, () => {
+      const r = run('def f():\n    return 1, lambda a, b: a\nprint(f())', b);
+      expect(r.notices).toMatch(/tuple .* is not modelled/);
+      const g = run('def f():\n    return (1, lambda a, b: a)\nprint(f())', b);
+      expect(g.notices).toMatch(/tuple .* is not modelled/);
     });
   }
 });
