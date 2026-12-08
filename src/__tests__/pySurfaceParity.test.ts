@@ -238,17 +238,33 @@ for code in programs:
 print(json.dumps(out))
 `;
 
+// The oracle is a real python3, so this suite needs one on the machine that runs it. Two names are
+// tried because `python3` is the Linux name and `python` is the Windows and some macOS name. When
+// neither runs, the failure names the interpreter rather than the code: a red for a missing python
+// must not read like a regression.
+function oracleCommand(): { cmd: string; version: string } {
+  const tried: string[] = [];
+  for (const cmd of ['python3', 'python']) {
+    const probe = spawnSync(cmd, ['--version'], { encoding: 'utf8', timeout: 20_000 });
+    if (probe.error || probe.status !== 0) { tried.push(`${cmd}: ${probe.error?.message ?? probe.stderr?.trim() ?? `exit ${probe.status}`}`); continue; }
+    return { cmd, version: (probe.stdout || probe.stderr).trim() };
+  }
+  throw new Error(`this suite compares against a real python and none is installed (${tried.join('; ')}). Install python3 (for example: apt-get install python3) on the machine that runs the tests.`);
+}
+
+const ORACLE = oracleCommand();
+
 function python3Results(): { ok: boolean; out: string }[] {
-  const proc = spawnSync('python3', ['-c', PY_ORACLE], {
+  const proc = spawnSync(ORACLE.cmd, ['-c', PY_ORACLE], {
     input: JSON.stringify(CASES.map((c) => c.code)),
     encoding: 'utf8',
     timeout: 60_000,
   });
   if (proc.error || proc.status !== 0) {
-    throw new Error(`the python3 oracle did not run: ${proc.error?.message ?? proc.stderr}`);
+    throw new Error(`the python oracle (${ORACLE.cmd} ${ORACLE.version}) did not run: ${proc.error?.message ?? proc.stderr}`);
   }
   const parsed = JSON.parse(proc.stdout) as { ok: boolean; out: string }[];
-  if (parsed.length !== CASES.length) throw new Error(`python3 answered ${parsed.length} of ${CASES.length} cases`);
+  if (parsed.length !== CASES.length) throw new Error(`python answered ${parsed.length} of ${CASES.length} cases`);
   return parsed;
 }
 
@@ -316,7 +332,7 @@ describe('MicroPython first-hour surface agrees with python3', () => {
 
   it('reports the surface counts', () => {
     const silent = DISAGREE.filter((r) => r.notices.length === 0).length;
-    console.log(`parity: ${CASES.length} cases, ${CASES.length - DISAGREE.length} agree, ${DISAGREE.length - silent} disagree with a notice, ${silent} disagree in silence`);
+    console.log(`parity: oracle ${ORACLE.cmd} ${ORACLE.version}; ${CASES.length} cases, ${CASES.length - DISAGREE.length} agree, ${DISAGREE.length - silent} disagree with a notice, ${silent} disagree in silence`);
     expect(CASES.length).toBe(123);
   });
 });
