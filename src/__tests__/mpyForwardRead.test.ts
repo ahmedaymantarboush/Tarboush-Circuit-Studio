@@ -109,6 +109,16 @@ describe('a comprehension target binds the name for its own body', () => {
     expect(r.out).toContain('after');
     expect(refused(r.out)).toBe(false);
   });
+  it('a comprehension filter clause is inside the comprehension scope, so it is accepted', () => {
+    const r = run("[g for g in range(3) if g]\ndef g():\n    return 1\nprint('after')");
+    expect(r.out).toContain('after');
+    expect(refused(r.out)).toBe(false);
+  });
+  it('a filter clause before a second for clause is accepted', () => {
+    const r = run("[g for g in range(2) if g for h in range(1)]\ndef g():\n    return 1\ndef h():\n    return 1\nprint('after')");
+    expect(r.out).toContain('after');
+    expect(refused(r.out)).toBe(false);
+  });
   it("a comprehension's first iterable is a read of the name, so it is refused", () => {
     // python3: NameError: name 'g' is not defined. The target binds g for the body, not for the iterable that produces it.
     const r = run("[g for g in g]\ndef g():\n    return 1\nprint('after')");
