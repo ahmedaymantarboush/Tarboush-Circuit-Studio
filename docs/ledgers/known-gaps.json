@@ -2590,6 +2590,17 @@
       "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
       "nextStep": "Track the names the transpiler has seen bound to a list literal and refuse a float literal count on an augmented repeat of one, then change the pinned case in mpyListRepeatCount.test.ts to expect the refusal.",
       "added": "2026-12-07"
+    },
+    {
+      "id": "fw-mpy-repeat-count-expression-prefix-match",
+      "area": "firmware",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "summary": "A repeat count that is an expression is matched by its first token rather than as a whole expression, so the rest of the expression stays on the line and the answer is wrong: with `n = [2]`, `print([1] * n[0])` prints `1` where python3 prints `[1, 1]`, with no notice. Measured on p0/notice-list-repeat-r2. The count group takes a name, one member access or one call, so a subscript is not a count at all and the rewrite leaves `n[0]` behind as if it were a separate expression. The same shape is silent the other way: `n = 2` then `print([1] * n.real.real)` prints `[1, 1]` with no note, because the group holds one dot and the second attribute is left on the line - the value is right by luck there, not because the count was read. Both are pre-existing, not introduced by the float-count work, and both are the same defect the exponent note had: a pattern that covers one shape under a claim that covers all.",
+      "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
+      "nextStep": "A subscript or a chained attribute as a count is its own expression kind and needs its own review rather than a wider regex: the count group has to become an expression parser (balanced brackets, subscripts, chained attributes) or the rewrite has to give up on such lines and let the runtime evaluate them, which changes what a refusal can promise. The pinned case in mpyListRepeatCount.test.ts records the wrong answer as a known limit; when this is fixed the case changes with it.",
+      "added": "2026-12-08"
     }
   ]
 }
