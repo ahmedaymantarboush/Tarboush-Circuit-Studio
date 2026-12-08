@@ -18,7 +18,10 @@ function run(body: string) {
   return { out, text };
 }
 
-const NAME_ERROR = "NameError: name 'g' is not defined";
+// The message for the name a program is expected to raise for. A single constant naming g is only right for a case that raises for g:
+// the case that raises for h once read as not-refused against it, so the name is an argument now.
+const nameError = (name = 'g') => `NameError: name '${name}' is not defined`;
+const NAME_ERROR = nameError();
 const PRINT_NOTE = 'printing a function object is not modelled; it prints 0, python3 prints <function ...>';
 
 describe('a forward read of a def-only name is refused, as python3 refuses it', () => {
@@ -56,7 +59,7 @@ describe('a forward read of a def-only name is refused, as python3 refuses it', 
 // programs python3 runs. Each shape below is what python3 prints, measured first: the text after the def is reached, and no
 // NameError is raised.
 describe('a deferred read, or a name mentioned rather than read, is not refused', () => {
-  const refused = (out: string[]) => out.join('\n').includes(NAME_ERROR);
+  const refused = (out: string[], name = 'g') => out.join('\n').includes(nameError(name));
   it('a bare read inside a lambda body is deferred, as python3 defers it', () => {
     // python3: prints after
     const r = run("f = lambda: g\nprint('after')\ndef g():\n    return 1");
@@ -93,7 +96,7 @@ describe('a deferred read, or a name mentioned rather than read, is not refused'
 // prints [0, 1, 2]. Measured before this was handled, all three shapes below were refused, which is the same over-refusal as the
 // timer callback one construct over.
 describe('a comprehension target binds the name for its own body', () => {
-  const refused = (out: string[]) => out.join('\n').includes(NAME_ERROR);
+  const refused = (out: string[], name = 'g') => out.join('\n').includes(nameError(name));
   it('a list comprehension above its def', () => {
     const r = run("[g for g in range(3)]\ndef g():\n    return 1\nprint('after')");
     expect(r.out).toContain('after');
@@ -121,8 +124,7 @@ describe('a comprehension target binds the name for its own body', () => {
   });
   it('a filter clause naming a name that is not a target is refused, as python3 refuses it', () => {
     const r = run("[g for g in range(3) if h]\ndef g():\n    return 1\nprint('after')\ndef h():\n    return 1");
-    // The name refused here is h, not g: NAME_ERROR names g, so this case asserts its own message.
-    expect(r.out.join('\n')).toContain("NameError: name 'h' is not defined");
+    expect(refused(r.out, 'h')).toBe(true);
     expect(r.out.join('\n')).not.toContain('after');
   });
   it("a comprehension's first iterable is a read of the name, so it is refused", () => {
