@@ -2440,7 +2440,7 @@
     {
       "id": "fw-mpy-float-repeat-count-truncated-silently",
       "area": "firmware",
-      "summary": "A sequence repeat by a float is truncated silently where python3 raises TypeError. Measured on develop 2b037c54: [1] * 2.5 gives [1, 1] with no notice, and [1] * 2.0 takes the same path, so the rule is 'the count is a float' rather than '2.5 is not whole' - a whole float is equally a TypeError in python3.",
+      "summary": "A sequence repeat by a float is truncated silently where python3 raises TypeError. Measured on develop 2b037c54: [1] * 2.5 gives [1, 1] with no notice, and [1] * 2.0 takes the same path, so the rule is 'the count is a float' rather than '2.5 is not whole' - a whole float is equally a TypeError in python3. The list half is fixed on branch p0/notice-list-repeat-fix: every float literal count python3's grammar allows is refused (2.0, 2., .5, 1e2, 2.0e1, signed, underscored, in parentheses) and a computed float is refused in repeatList, both printing an integer 0 rather than the 0.0 this row warned about, pinned in mpyListRepeatCount.test.ts. The string half remains, folded here from fw-mpy-string-repeat-float-not-checked: python3 raises TypeError for `\"ab\" * 1.5` and prints nothing, and the simulator prints \"ab\" with no notice, because the string repeat path takes Math.max(0, Math.trunc(val)) with no whole-number check.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
@@ -2589,17 +2589,6 @@
       "owner": "firmware",
       "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
       "nextStep": "Track the names the transpiler has seen bound to a list literal and refuse a float literal count on an augmented repeat of one, then change the pinned case in mpyListRepeatCount.test.ts to expect the refusal.",
-      "added": "2026-12-07"
-    },
-    {
-      "id": "fw-mpy-string-repeat-float-not-checked",
-      "area": "firmware",
-      "summary": "A string repeated by a float still truncates the count: python3 raises TypeError for `\"ab\" * 1.5` and prints nothing, and the simulator prints \"ab\" with no notice, because the string repeat path takes Math.max(0, Math.trunc(val)) with no whole-number check. The bytes repeat and the list repeat refuse the same count.",
-      "severity": "medium",
-      "status": "open",
-      "owner": "firmware",
-      "evidence": "src/__tests__/mpyListRepeatCount.test.ts",
-      "nextStep": "Add the whole-number refusal to the string repeat in pyAug and to the string repeat path in listOp, mirroring the list sentences, and change the pinned case in mpyListRepeatCount.test.ts to expect the refusal.",
       "added": "2026-12-07"
     }
   ]
