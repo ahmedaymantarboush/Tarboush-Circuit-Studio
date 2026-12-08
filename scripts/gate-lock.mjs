@@ -133,9 +133,32 @@ export const takeOverStaleLock = (file, judged, pid, hooks = {}) => {
  * Drop a steal token, but only while it is this process's own. A gate whose token was taken over by another gate must not delete the
  * token the taker has just written, or the taker's protection disappears at the moment it starts relying on it.
  */
-export const releaseStealToken = (token, pid) => {
-  if (!mine(readLock(token), pid)) return false;
-  try { unlinkSync(token); return true; } catch { return false; }
+export const releaseStealToken = (token, pid, hooks = {}) => {
+  const first = readLock(token);
+  if (first !== null) {
+    if (!mine(first, pid)) return false;
+    try { unlinkSync(token); return true; } catch { return false; }
+  }
+  // Absent does not mean gone. A second gate claiming this token renames it to a path of its own, judges it, finds this gate alive and
+  // links the record back - so the empty read this release just did can be the middle of that, and returning here left the record
+  // behind, naming a gate that had already released. Every later gate then waited out WAIT_BUDGET_MS and refused until that pid
+  // exited. So the absent path waits out the same budget as every other wait in this file, and removes the record only when what
+  // reappears names this process: a record naming this pid is this gate's own and this gate has released, while a record naming
+  // anyone else belongs to the gate that took the token over and is left alone.
+  //
+  // `hooks.afterAbsent` runs once, on the first empty read, so a test can put the record back at exactly the point the claiming gate
+  // does, instead of racing two processes for a window of microseconds.
+  hooks.afterAbsent?.();
+  const until = Date.now() + WAIT_BUDGET_MS;
+  while (Date.now() <= until) {
+    const rec = readLock(token);
+    if (rec !== null) {
+      if (!mine(rec, pid)) return false;
+      try { unlinkSync(token); return true; } catch { return false; }
+    }
+    sleepMs(WAIT_STEP_MS);
+  }
+  return false;
 };
 
 /**
