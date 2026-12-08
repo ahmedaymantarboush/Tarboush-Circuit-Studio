@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { realRoot } from './helpers/repoFixture';
+import { lockRefusal, releaseGateLock, releaseStealToken, removeIfSame, withoutLockLines } from '../../scripts/gate-lock.mjs';
 
 const COPIED = ['gate.mjs', 'gate-env.mjs', 'gate-lock.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs'];
 
@@ -227,5 +228,81 @@ describe('a lock is only released by the gate that holds it', () => {
       expect(releaseGateLock({ path: lock, pid: process.pid })).toBe(true);
       expect(fs.existsSync(lock)).toBe(false);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('a path two gates can write is removed only while it still carries the record judged stale', () => {
+  const record = (pid: number) => `${pid} - -\n`;
+  it('removes the file while it still carries the judged record', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gl-same-'));
+    const f = path.join(dir, 'gate.lock');
+    fs.writeFileSync(f, record(999999));
+    expect(removeIfSame(f, { pid: 999999, start: null, boot: null })).toBe(true);
+    expect(fs.existsSync(f)).toBe(false);
+  });
+  it('leaves a file that has changed since the read, so a fresh record is never deleted', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gl-same-'));
+    const f = path.join(dir, 'gate.lock');
+    fs.writeFileSync(f, record(4242));
+    expect(removeIfSame(f, { pid: 999999, start: null, boot: null })).toBe(false);
+    expect(fs.readFileSync(f, 'utf8')).toBe(record(4242));
+  });
+});
+
+describe('a gate does not delete a steal token another gate now holds', () => {
+  it('leaves the token when it carries another pid, and removes its own', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gl-token-'));
+    const t = path.join(dir, 'gate.lock.steal');
+    fs.writeFileSync(t, `${process.pid + 100000} - -\n`);
+    expect(releaseStealToken(t, process.pid)).toBe(false);
+    expect(fs.existsSync(t)).toBe(true);
+    fs.writeFileSync(t, `${process.pid} - -\n`);
+    expect(releaseStealToken(t, process.pid)).toBe(true);
+    expect(fs.existsSync(t)).toBe(false);
+  });
+});
+
+describe('a refusal says which state the lock is in', () => {
+  it("a stale lock blocked by another gate's token says so, and does not call the dead pid a running gate", () => {
+    const msg = lockRefusal({
+      lockPath: '/t/.cache/gate.lock',
+      result: { ok: false, holder: 999999, stale: { pid: 999999, reason: 'that process is gone' }, blockedBy: 'token' },
+    });
+    expect(msg).toContain('stale');
+    expect(msg).toContain('no longer running');
+    expect(msg).toContain('that process is gone');
+    expect(msg).toContain('steal token');
+    expect(msg).not.toContain('another gate is running on this tree');
+  });
+  it('a live holder still reads as another gate running', () => {
+    const msg = lockRefusal({ lockPath: '/t/.cache/gate.lock', result: { ok: false, holder: 4242, stale: null, blockedBy: null } });
+    expect(msg).toContain('another gate is running on this tree');
+    expect(msg).toContain('4242');
+  });
+});
+
+describe('the tree check drops the lock and nothing else', () => {
+  it('keeps a stray .cache directory elsewhere in the tree and drops the lock at the root', () => {
+    const status = ['?? .cache/', ' M .cache/gate.lock', '?? src/foo/.cache/', '?? src/ok.ts'].join('\n');
+    expect(withoutLockLines(status, '.cache/gate.lock').split('\n')).toEqual(['?? src/foo/.cache/', '?? src/ok.ts']);
+  });
+});
+
+describe("a gate whose lock was taken over leaves the taker's lock alone", () => {
+  it('releases its own lock, refuses to release another gate\'s, and leaves no lock of its own behind', () => {
+    // The question this pins: if another gate's finally deleted this gate's steal token, what happens to this gate's own lock when it
+    // releases? The release checks the lock, not the token, so it removes its own and never the taker's, and the only lock left on the
+    // tree is a live gate's, which that gate releases. It fails closed and leaves nothing stale of its own.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gl-release-'));
+    const lock = path.join(dir, 'gate.lock');
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)'], { stdio: 'ignore' });
+    try {
+      fs.writeFileSync(lock, `${process.pid} - -\n`);
+      expect(releaseGateLock({ path: lock, pid: process.pid })).toBe(true);
+      expect(fs.existsSync(lock)).toBe(false);
+      fs.writeFileSync(lock, `${child.pid} - -\n`);
+      expect(releaseGateLock({ path: lock, pid: process.pid })).toBe(false);
+      expect(fs.readFileSync(lock, 'utf8')).toBe(`${child.pid} - -\n`);
+    } finally { child.kill(); }
   });
 });

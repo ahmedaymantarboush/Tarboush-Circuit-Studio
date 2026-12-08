@@ -11,7 +11,7 @@ import { fixtureSymlinkProblem, scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
 import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
 import { installStatus, validatePin } from './esp32sim-lib.mjs';
-import { acquireGateLock, lockPathFor, releaseGateLock } from './gate-lock.mjs';
+import { acquireGateLock, lockPathFor, lockRefusal, releaseGateLock, withoutLockLines } from './gate-lock.mjs';
 
 scrubGateEnv(process.env); // before any step: see gate-env.mjs
 // The gate needs the engine-dependent tests to RUN: a test that skips when its dependency is missing still counts as passed.
@@ -47,7 +47,7 @@ const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const lockPath = lockPathFor(pkgRoot);
 const gateLock = acquireGateLock({ path: lockPath });
 if (!gateLock.ok) {
-  console.error(`gate: another gate is running on this tree: ${lockPath} holds pid ${gateLock.holder ?? '(a pid this run cannot read)'}. Two gates share the working tree and the test run, so a red from one is not readable as code. Wait for that gate to finish, then run this again.`);
+  console.error(lockRefusal({ lockPath, result: gateLock }));
   process.exit(4);
 }
 console.log(`gate: lock ${lockPath} pid ${process.pid}`);
@@ -216,8 +216,7 @@ const treeAfter = porcelain();
 // collapses it to the directory, "?? .cache/"; and a checkout that tracks the lock shows it as " M .cache/gate.lock". Matching the
 // lock's directory as well as its path keeps this true if the status command is ever changed to the collapsed form.
 const lockRel = pathRelative(pkgRoot, lockPath).split(sep).join('/');
-const lockDirRel = pathRelative(pkgRoot, dirname(lockPath)).split(sep).join('/') + '/';
-const withoutLock = (status) => status.split('\n').filter((l) => !l.endsWith(lockRel) && !l.endsWith(lockDirRel)).join('\n');
+const withoutLock = (status) => withoutLockLines(status, lockRel);
 const beforeStatus = treeBefore === null ? null : withoutLock(treeBefore);
 const afterStatus = treeAfter === null ? null : withoutLock(treeAfter);
 if (beforeStatus !== null && afterStatus !== null && beforeStatus !== afterStatus && results.every((r) => r.ok)) {

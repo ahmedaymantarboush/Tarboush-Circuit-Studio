@@ -66,6 +66,26 @@ const mine = (rec, pid) => rec !== null && rec.pid === pid && (rec.start === nul
 const sameRecord = (a, b) => a !== null && b !== null && a.pid === b.pid && a.start === b.start && a.boot === b.boot;
 
 /**
+ * Remove `file` only while it still carries the record that was judged stale. Every removal of a path two gates can write goes through
+ * here: the lock in a takeover, and a steal token left by a gate that died mid-steal. Without the re-read, two gates that judged the
+ * same stale record both remove it, and the second removal deletes the fresh record the winner has just written. Exported so the rule
+ * can be pinned directly: the interleaving it prevents cannot be scheduled from a test, so the test hands it the two records instead.
+ */
+export const removeIfSame = (file, judged) => {
+  if (!sameRecord(readLock(file), judged)) return false;
+  try { unlinkSync(file); return true; } catch { return false; }
+};
+
+/**
+ * Drop a steal token, but only while it is this process's own. A gate whose token was taken over by another gate must not delete the
+ * token the taker has just written, or the taker's protection disappears at the moment it starts relying on it.
+ */
+export const releaseStealToken = (token, pid) => {
+  if (!mine(readLock(token), pid)) return false;
+  try { unlinkSync(token); return true; } catch { return false; }
+};
+
+/**
  * Take the steal token beside the lock, so only one gate removes a stale lock at a time. A token left by a gate that died mid-steal is
  * not live and is removed the same way a stale lock is, so a crash cannot wedge every later gate on this tree.
  */
@@ -75,8 +95,9 @@ const takeStealToken = (token, pid) => {
       writeFileSync(token, `${pid} ${startTimeOf(pid) ?? '-'} ${bootId() ?? '-'}\n`, { flag: 'wx' });
       return true;
     } catch (e) { if (e?.code !== 'EEXIST') throw e; }
-    if (staleReason(readLock(token)) === null) return false; // a live stealer holds it
-    try { unlinkSync(token); } catch {}
+    const judged = readLock(token);
+    if (staleReason(judged) === null) return false; // a live stealer holds it
+    removeIfSame(token, judged); // same rule as the lock: remove it only while it still carries the record judged stale
   }
   return false;
 };
@@ -94,6 +115,7 @@ export function releaseGateLock({ path: file, pid = process.pid }) {
 export function acquireGateLock({ path: file, pid = process.pid }) {
   mkdirSync(path.dirname(file), { recursive: true });
   let stale = null;
+  let blockedByToken = false;
   for (let attempt = 0; attempt < 3; attempt++) {
     // wx: create or fail, so two gates can never both believe they created it.
     try {
@@ -111,11 +133,40 @@ export function acquireGateLock({ path: file, pid = process.pid }) {
     // wx write retried. A gate that cannot get the token does not remove anything: it retries and finds either the winner's live lock
     // (and refuses) or no lock (and races for the wx create, which only one can win).
     const judged = rec;
-    if (takeStealToken(`${file}.steal`, pid)) {
+    const gotToken = takeStealToken(`${file}.steal`, pid);
+    if (!gotToken) blockedByToken = true;
+    if (gotToken) {
       try {
         if (sameRecord(readLock(file), judged)) { stale = { pid: judged?.pid ?? null, reason }; try { unlinkSync(file); } catch {} }
-      } finally { try { unlinkSync(`${file}.steal`); } catch {} }
+      } finally { releaseStealToken(`${file}.steal`, pid); }
     }
   }
-  return { ok: false, holder: readLock(file)?.pid ?? null };
+  // A refusal has to say which of the two it is: a live gate holds the lock, or the lock is stale and this run could not remove it
+  // because another gate holds the steal token. The pid alone cannot tell them apart, and on the second one it is a dead pid.
+  const left = readLock(file);
+  const leftReason = left === null ? null : staleReason(left);
+  return {
+    ok: false,
+    holder: left?.pid ?? null,
+    stale: leftReason === null ? null : { pid: left?.pid ?? null, reason: leftReason },
+    blockedBy: blockedByToken ? 'token' : null,
+  };
 }
+
+/** The refusal text for a gate that could not take the lock, saying what is true about the lock and why it was not removed. */
+export const lockRefusal = ({ lockPath, result }) => {
+  if (result.stale !== null && result.blockedBy === 'token') {
+    return `gate: the lock on this tree is stale: ${lockPath} holds pid ${result.stale.pid ?? '(a pid this run cannot read)'}, which is no longer running (${result.stale.reason}), and another gate holds the steal token, so this run did not remove it. Wait for that gate to finish, then run this again.`;
+  }
+  return `gate: another gate is running on this tree: ${lockPath} holds pid ${result.holder ?? '(a pid this run cannot read)'}. Two gates share the working tree and the test run, so a red from one is not readable as code. Wait for that gate to finish, then run this again.`;
+};
+
+/**
+ * Drop the lock file and its directory from a `git status --porcelain -uall` listing. The match is anchored to the whole path field
+ * (the space that ends the two-character status), so `?? .cache/` is dropped and a stray `?? src/foo/.cache/` somewhere else in the
+ * tree is kept and reported.
+ */
+export const withoutLockLines = (status, lockRel) => {
+  const dirRel = lockRel.slice(0, lockRel.lastIndexOf('/') + 1);
+  return status.split('\n').filter((l) => !l.endsWith(' ' + lockRel) && !l.endsWith(' ' + dirRel)).join('\n');
+};
