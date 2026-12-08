@@ -357,6 +357,42 @@ class PyRange {
   }
   toString(): string { return this.step === 1 ? `range(${this.start}, ${this.stop})` : `range(${this.start}, ${this.stop}, ${this.step})`; }
 }
+/** A tuple value: an immutable sequence. It exists so tuple(), divmod() and the reads that need a sequence have something to
+ * hold. The tuple literal is a separate slice: a literal needs the transpiler to stop skipping the statement, which it does
+ * today with a note, so nothing here is reachable from `(1, 2)` yet. */
+class PyTuple {
+  constructor(public readonly items: any[]) {}
+  get length(): number { return this.items.length; }
+  at(i: number): any { return this.items[i < 0 ? i + this.items.length : i]; }
+  /** python's tuple equality is item by item, and a tuple is never equal to a list. */
+  equals(o: any): boolean {
+    if (!(o instanceof PyTuple) || o.items.length !== this.items.length) return false;
+    return this.items.every((v, i) => seqElemEq(v, o.items[i], 0));
+  }
+  toString(): string { return '(' + this.items.map((v) => pyRepr(v)).join(', ') + (this.items.length === 1 ? ',)' : ')'); }
+}
+/** Element equality inside a sequence: lists and tuples compare item by item, everything else through charEq. The depth cap
+ * keeps a self-referential list from recursing forever, the same way listEq's budget does. */
+/** Ordering of two tuples: item by item, shorter-is-smaller when one is a prefix. Numbers and one-character strings compare
+ * directly; anything else returns null, so the caller raises the TypeError python3 raises rather than inventing an order. */
+function pyTupleCmp(a: PyTuple, b: PyTuple): number | null {
+  const n = Math.min(a.items.length, b.items.length);
+  for (let i = 0; i < n; i++) {
+    const x = a.items[i]; const y = b.items[i];
+    if (seqElemEq(x, y, 0)) continue;
+    const xn = typeof x === 'number' ? x : x instanceof CChar ? x.num() : undefined;
+    const yn = typeof y === 'number' ? y : y instanceof CChar ? y.num() : undefined;
+    if (xn !== undefined && yn !== undefined) return xn < yn ? -1 : 1;
+    return null;
+  }
+  return a.items.length - b.items.length;
+}
+function seqElemEq(a: any, b: any, depth: number): boolean {
+  if (depth > 8) return false;
+  if (a instanceof PyTuple || b instanceof PyTuple) return a instanceof PyTuple && b instanceof PyTuple && a.items.length === b.items.length && a.items.every((v, i) => seqElemEq(v, b.items[i], depth + 1));
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => seqElemEq(v, b[i], depth + 1));
+  return charEq(a, b);
+}
 /** python's repr of a bytes value: printable ASCII stays, the quote and the backslash are escaped, the rest is \\xNN. The quote
  * python shows is the one that needs no escaping, so b"it's" prints b"it's". */
 function pyBytesRepr(data: string): string {
@@ -7358,6 +7394,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (this.languageMode === 'micropython' && v instanceof PyRange && (expr.op === '-' || expr.op === '+' || expr.op === '~')) {
           return this.pyErr('TypeError', `bad operand type for unary ${expr.op}: 'range'`);
         }
+        if (this.languageMode === 'micropython' && v instanceof PyTuple && (expr.op === '-' || expr.op === '+' || expr.op === '~')) {
+          return this.pyErr('TypeError', `bad operand type for unary ${expr.op}: 'tuple'`);
+        }
         if (expr.op === '*' && v instanceof CPtr) return v.off >= 0 && v.off < v.arr.length ? v.arr[v.off] : this.libcFail('read through a pointer', 'the pointer is outside its array (undefined behaviour in C; real hardware reads whatever is in memory there); 0 was used', 0);
         if (expr.op === '&' && expr.arg.kind === 'id' && (v === null || typeof v !== 'object' || v instanceof CChar)) {
           // address-of a plain variable = out-parameter reference (read with .get(), write with .set())
@@ -7437,6 +7476,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           // usual arithmetic conversions: a signed operand compared with an unsigned one is converted to unsigned
           const u = this.unsignedOperands(expr, l, r, scope);
           if (u) { l = u[0]; r = u[1]; }
+        }
+        // a tuple is a sequence, and python3 gives it +, * and ordering only; every other operator is a TypeError. Without this
+        // guard the numeric fall-through below gives a quiet NaN for - and ** and a wrong False for `t < 3`. The rules live in
+        // pyTupleOp so the augmented forms (+=, *=) answer the same way.
+        if (this.languageMode === 'micropython' && (l instanceof PyTuple || r instanceof PyTuple) && expr.op !== '==' && expr.op !== '!=') {
+          return this.pyTupleOp(expr.op, l, r);
         }
         // a bool is the int 1 or 0 for every operator (True ** 3, "x" * True) except bool & | ^ bool, which stays a bool
         if (this.languageMode === 'micropython' && (typeof l === 'boolean' || typeof r === 'boolean') && !(typeof l === 'boolean' && typeof r === 'boolean' && (expr.op === '&' || expr.op === '|' || expr.op === '^'))) {
@@ -7573,6 +7618,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           let idx = Number(rawIdx);
           // bytes is immutable in python, so a write into it is a TypeError; it used to be a silent no-op
           if (arr instanceof PyBytes) return this.libcFail('bytes index write', 'a bytes value cannot be changed (bytes is immutable, so MicroPython raises TypeError); the write was dropped', rVal);
+          if (arr instanceof PyTuple) return this.pyErr('TypeError', "'tuple' object does not support item assignment");
           if (arr instanceof CPtr) { idx += arr.off; arr = arr.arr; }
           if (arr && typeof arr === 'object' && (arr as any).__eeprom) {
             const nv = applyOp(this.eepromRead(idx), rVal, floatRhs);
@@ -7674,6 +7720,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         if (isPyList(obj) && Number.isInteger(idx) && idx < 0 && idx >= -obj.length) return obj[obj.length + idx];
         if (isPyList(obj) && Number.isInteger(idx) && (idx < 0 || idx >= obj.length)) return this.pyErr('IndexError', 'list index out of range');
+        if (obj instanceof PyTuple) {
+          // python indexes a tuple like a sequence, raises IndexError outside it, and a non-int index is a TypeError naming the operand
+          const tupleIdxLike = typeof rawIdx === 'boolean' || (typeof rawIdx === 'number' && Number.isInteger(rawIdx));
+          if (!tupleIdxLike) return this.pyErr('TypeError', `tuple indices must be integers or slices, not ${pyValueTypeName(rawIdx)}`);
+          const k = idx < 0 ? idx + obj.length : idx;
+          if (k < 0 || k >= obj.length) return this.pyErr('IndexError', 'tuple index out of range');
+          return obj.at(k);
+        }
         if (obj instanceof PyRange) {
           // python indexes a range like a sequence of its values, negative indexes from the end, and raises IndexError outside;
           // a non-integer index is a TypeError, and the fall-through below would return a quiet 0 for it
@@ -8086,6 +8140,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.languageMode === 'micropython' && v instanceof PyBytes) return v.length > 0;
     if (this.languageMode === 'micropython' && isPyList(v)) return v.length > 0;
     if (this.languageMode === 'micropython' && v instanceof PyRange) return v.length > 0;
+    if (this.languageMode === 'micropython' && v instanceof PyTuple) return v.length > 0;
     return Boolean(v);
   }
   private listOp(op: string, l: any, r: any): any {
@@ -8190,6 +8245,36 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
   /** Augmented assignment (+=, *=, ...) when the target holds a MicroPython list or text: the same limits and loud notices on every target form. Returns the value to store, or undefined for the ordinary path. */
+  /** Every operator a tuple answers, in one place: + joins two tuples, * repeats one by a whole number, ordering compares item
+   * by item, and everything else is the TypeError python3 raises, with python3's own sentence for that operator. The binary
+   * operator and the augmented assignment both come here, so a new shape cannot be right in one and quiet in the other. */
+  private pyTupleOp(op: string, l: any, r: any): any {
+    const isWhole = (x: any) => typeof x === 'boolean' || (typeof x === 'number' && Number.isInteger(x));
+    if (op === '+' && l instanceof PyTuple && r instanceof PyTuple) {
+      const joined = l.items.concat(r.items);
+      if (joined.length > MAX_PY_LIST) return this.libcFail('tuple concat', `the tuple would be longer than ${MAX_PY_LIST} items, which the simulator does not hold; an empty tuple was returned`, new PyTuple([]));
+      return new PyTuple(joined);
+    }
+    if (op === '*' && ((l instanceof PyTuple && isWhole(r)) || (r instanceof PyTuple && isWhole(l)))) {
+      const tup = (l instanceof PyTuple ? l : r) as PyTuple;
+      const n = Math.max(0, Math.trunc(Number(l instanceof PyTuple ? r : l)));
+      if (!Number.isFinite(n) || tup.items.length * n > MAX_PY_LIST) return this.libcFail('tuple repeat', `the tuple would be longer than ${MAX_PY_LIST} items, which the simulator does not hold; an empty tuple was returned`, new PyTuple([]));
+      const out: any[] = [];
+      for (let i = 0; i < n; i++) out.push(...tup.items);
+      return new PyTuple(out);
+    }
+    if (['<', '<=', '>', '>='].includes(op) && l instanceof PyTuple && r instanceof PyTuple) {
+      const c = pyTupleCmp(l, r);
+      if (c === null) return this.pyErr('TypeError', `'${op}' not supported between instances of 'tuple' and 'tuple'`);
+      return this.pyb(op === '<' ? c < 0 : op === '<=' ? c <= 0 : op === '>' ? c > 0 : c >= 0);
+    }
+    if (op === '+' && l instanceof PyTuple) return this.pyErr('TypeError', `can only concatenate tuple (not "${pyValueTypeName(r)}") to tuple`);
+    if (op === '*' && l instanceof PyTuple) return this.pyErr('TypeError', `can't multiply sequence by non-int of type '${pyValueTypeName(r)}'`);
+    const opName = op === '@' ? '//' : op === '$' ? '** or pow()' : op;
+    return ['<', '<=', '>', '>='].includes(op)
+      ? this.pyErr('TypeError', `'${op}' not supported between instances of '${pyValueTypeName(l)}' and '${pyValueTypeName(r)}'`)
+      : this.pyErr('TypeError', `unsupported operand type(s) for ${opName}: '${pyValueTypeName(l)}' and '${pyValueTypeName(r)}'`);
+  }
   private pyAug(op: string, cur: unknown, val: unknown): { v: any } | undefined {
     const textCur = cur instanceof CChar || typeof cur === 'string';
     const textVal = val instanceof CChar || typeof val === 'string';
@@ -8205,6 +8290,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const rr = this.repeatListChecked(cur, val); if (rr) { cur.length = 0; for (const e of rr) cur.push(e); } return { v: cur };
       }
       return { v: this.libcFail('list ' + op, `the operator ${op} on a list is not modelled; the list was left unchanged`, cur) };
+    }
+    if (cur instanceof PyTuple || val instanceof PyTuple) {
+      const tOp = op === '+=' ? '+' : op === '*=' ? '*' : op;
+      return { v: this.pyTupleOp(tOp, cur, val) };
     }
     if (textCur) {
       if (op === '+=' && textVal) {
@@ -8274,6 +8363,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private listFull(what: string, fallback: any): any {
     return this.libcFail('list ' + what, `the list would be longer than ${MAX_PY_LIST} items, which the simulator does not hold (a real board runs out of memory first); nothing was changed`, fallback);
   }
+  /** A tuple has two methods in python3, index and count, and anything else is an AttributeError. Without this arm the call
+   * fell through the object branches to a quiet 0, so t.index(2) printed 0 where python3 prints 1. */
+  private invokeTuple(t: PyTuple, method: string, args: any[]): any {
+    const eq = (a: any, b: any) => seqElemEq(a, b, 0);
+    if (method === 'index') { const k = t.items.findIndex((e) => eq(e, args[0])); if (k < 0) return this.pyErr('ValueError', 'tuple.index(x): x not in tuple'); return k; }
+    if (method === 'count') return t.items.filter((e) => eq(e, args[0])).length;
+    return this.pyErr('AttributeError', `'tuple' object has no attribute '${method}'`);
+  }
   private invokeList(l: any[], method: string, args: any[]): any {
     const nb = (v: any) => (v instanceof CChar ? v.num() : typeof v === 'boolean' ? Number(v) : v);
     // two bytes values are equal by content, so a list of bytes answers in, index, count and remove the way python does; a
@@ -8308,7 +8405,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (name === '__mconst' && this.languageMode === 'micropython') return args[0] === 1 ? Infinity : NaN; // math.inf and math.nan
     if (name === 'str' && this.languageMode === 'micropython' && !this.functions.has('str') && args.length <= 1) {
       const v = args[0];
-      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : v instanceof PyRange ? v.toString() : typeof v === 'number' ? mpyNumText(v) : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
+      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : v instanceof PyTuple ? v.toString() : v instanceof PyRange ? v.toString() : typeof v === 'number' ? mpyNumText(v) : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
     }
     if (Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, name) && this.languageMode === 'micropython' && !this.functions.has(name)) {
       const t = (a: any): string => (typeof a === 'string' ? a : a instanceof CChar ? String.fromCharCode(a.num()) : a === undefined ? 'None' : isPyList(a) ? pyRepr(a) : String(a));
@@ -8354,6 +8451,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (name === 'abs' && args[0] instanceof PyBytes) return this.pyBytesOp('abs');
       // abs(range(3)) is a TypeError in python3, and without this the operand went through Math.abs and printed NaN
       if (name === 'abs' && args[0] instanceof PyRange) return this.pyErr('TypeError', "bad operand type for abs(): 'range'");
+      if (name === 'abs' && args[0] instanceof PyTuple) return this.pyErr('TypeError', "bad operand type for abs(): 'tuple'");
       // min and max of a bytes value are its smallest and largest byte, as python gives (min(b"ab") is 97); anything else with a bytes
       // operand is a TypeError, and without these two lines the operand went through Number() and printed NaN
       if ((name === 'max' || name === 'min') && args.length === 1 && args[0] instanceof PyBytes) {
@@ -8373,15 +8471,22 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // and printed NaN. python3 keeps the best so far and compares each next item against it, so the pair in the sentence is
       // the item and then the best: min(range(3), 9) says 'int' and 'range', min(9, range(3)) says 'range' and 'int'. min
       // compares with < and max with >, and each names its own operator.
-      if ((name === 'max' || name === 'min') && args.length >= 2 && args.some((a) => a instanceof PyRange)) {
+      if ((name === 'max' || name === 'min') && args.length >= 2 && args.some((a) => a instanceof PyRange || a instanceof PyTuple)) {
         const cmp = name === 'max' ? '>' : '<';
         let best = args[0];
         for (let i = 1; i < args.length; i++) {
           const item = args[i];
-          if (item instanceof PyRange || best instanceof PyRange) return this.pyErr('TypeError', `'${cmp}' not supported between instances of '${pyValueTypeName(item)}' and '${pyValueTypeName(best)}'`);
+          if (item instanceof PyRange || best instanceof PyRange || item instanceof PyTuple || best instanceof PyTuple) return this.pyErr('TypeError', `'${cmp}' not supported between instances of '${pyValueTypeName(item)}' and '${pyValueTypeName(best)}'`);
           if (cmp === '>' ? Number(item) > Number(best) : Number(item) < Number(best)) best = item;
         }
         return best;
+      }
+      if ((name === 'max' || name === 'min') && args.length === 1 && args[0] instanceof PyTuple) {
+        const tItems = (args[0] as PyTuple).items;
+        if (!tItems.length) return this.pyErr('ValueError', `${name}() arg is an empty sequence`);
+        const tNums = tItems.map((e: any) => (e instanceof CChar ? e.num() : e));
+        if (!tNums.every((e: any) => typeof e === 'number')) return this.libcFail(name, `${name}() of a tuple that is not all numbers is not modelled; 0 was returned`, 0);
+        return name === 'max' ? tNums.reduce((a: number, b: number) => (b > a ? b : a)) : tNums.reduce((a: number, b: number) => (b < a ? b : a));
       }
       // min(b"ab", b"cd") is b'ab' in python, a value this model does not produce, so it says so rather than claiming a TypeError
       if ((name === 'max' || name === 'min') && args.some((a) => a instanceof PyBytes)) return this.libcFail(name, `${name}() over a bytes value and another operand is not modelled; 0 was returned`, 0);
@@ -8467,7 +8572,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const sep = args[0] === undefined ? ' ' : t0(args[0]);
         const end = args[1] === undefined ? '\n' : t0(args[1]);
         if (sep === undefined || end === undefined) return this.libcFail('print', 'sep and end must be text here; nothing was printed', 0);
-        const shown = args.slice(2).map((a) => (a === undefined || isPyList(a) || typeof a === 'boolean' ? pyRepr(a) : typeof a === 'number' ? mpyNumText(a) : String(a)));
+        const shown = args.slice(2).map((a) => (a === undefined || isPyList(a) || a instanceof PyTuple || typeof a === 'boolean' ? pyRepr(a) : typeof a === 'number' ? mpyNumText(a) : String(a)));
         this.callbacks.onSerialOut(shown.join(sep) + end.replace(/\n/g, '\r\n'));
         return 0;
       }
@@ -8484,6 +8589,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return this.pyb(String(c).includes(String(x)));
         }
         if (c instanceof PyRange) return this.pyb(c.has(x));
+        if (c instanceof PyTuple) return this.pyb(c.items.some((e) => seqElemEq(e, x, 0)));
         if (Array.isArray(c)) { const eq = (u: any, v: any): boolean => { if (Array.isArray(u) && Array.isArray(v)) return u.length === v.length && u.every((e, i) => eq(e, v[i])); if (Array.isArray(u) || Array.isArray(v)) return false; if (u instanceof PyBytes || v instanceof PyBytes) return u instanceof PyBytes && v instanceof PyBytes && u.data === v.data; if (u instanceof PyRange || v instanceof PyRange) return charEq(u, v); const k = (w: any) => (w instanceof CChar ? w.num() : typeof w === 'boolean' ? Number(w) : w); return k(u) === k(v); }; return this.pyb(c.some((e) => eq(e, x))); }
         return this.libcFail('in', 'the right side is not a list or a string; 0 was returned', 0);
       }
@@ -8602,6 +8708,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (typeof v === 'string' || Array.isArray(v)) return v.length;
         if (v instanceof PyBytes) return v.length;
         if (v instanceof PyRange) return v.length;
+        if (v instanceof PyTuple) return v.length;
         if (v instanceof CChar) return 1; // a one-character str is a char here
         return this.libcFail('len', 'only lists and strings are supported; 0 was returned', 0);
       }
@@ -8609,7 +8716,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // What python can iterate, as a list of items: a list or a tuple as itself, text as one-character strings (a CChar, as a
       // one-character literal is here), bytes as the integer codes python gives (b"ab" iterates 97, 98). A range or a generator is
       // not a value in this runtime yet, so it has no items and the caller says so.
-      const pyItems = (v: any): any[] | undefined => (isPyList(v) ? v : Array.isArray(v) ? v : v instanceof PyBytes ? Array.from(v.data).map((ch: string) => ch.charCodeAt(0)) : v instanceof PyRange ? (v.length > 100000 ? undefined : Array.from({ length: v.length }, (_x, k) => v.at(k))) : typeof v === 'string' ? [...v].map((ch) => new CChar(ch.codePointAt(0)!)) : undefined);
+      const pyItems = (v: any): any[] | undefined => (isPyList(v) ? v : Array.isArray(v) ? v : v instanceof PyTuple ? v.items : v instanceof PyBytes ? Array.from(v.data).map((ch: string) => ch.charCodeAt(0)) : v instanceof PyRange ? (v.length > 100000 ? undefined : Array.from({ length: v.length }, (_x, k) => v.at(k))) : typeof v === 'string' ? [...v].map((ch) => new CChar(ch.codePointAt(0)!)) : undefined);
       if (name === 'range') {
         // python3's range(): one to three whole-number arguments, stop only when there is one, and a step of 0 is a ValueError.
         if (args.length < 1) return this.pyErr('TypeError', `range expected at least 1 argument, got ${args.length}`);
@@ -8675,8 +8782,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       // divmod() and tuple() both need a tuple value, which this runtime does not have yet (its own open row): a tuple literal is
       // unmodelled and a plain array is not a tuple, so neither can return python's value here and both say so.
-      if (name === 'divmod') return this.libcFail('divmod', 'divmod() needs a tuple value, which the simulator does not model yet (a tuple literal is its own open row); 0 was returned', 0);
-      if (name === 'tuple') return this.libcFail('tuple', 'tuple() needs a tuple value, which the simulator does not model yet (a tuple literal is its own open row); 0 was returned', 0);
+      if (name === 'divmod') {
+        if (args[0] instanceof PyTuple || args[1] instanceof PyTuple) return this.pyErr('TypeError', `unsupported operand type(s) for divmod(): '${pyValueTypeName(args[0])}' and '${pyValueTypeName(args[1])}'`);
+        const [da, db] = args;
+        if (typeof da !== 'number' || typeof db !== 'number') return this.libcFail('divmod', 'divmod() of a value that is not a number is not modelled; 0 was returned', 0);
+        // a float operand makes the quotient a float, and python3 then prints divmod(7.5, 2) as (3.0, 1.5); this runtime shows a
+        // whole-number float without the ".0" everywhere, so it says so here the way the // operator does
+        const dFloat = !!argNodes && !!scope && (this.isFloatExpr(argNodes[0], scope) || this.isFloatExpr(argNodes[1], scope));
+        if (db === 0) return this.pyErr('ZeroDivisionError', dFloat ? 'float divmod()' : 'integer division or modulo by zero');
+        // python's divmod floors: divmod(-7, 2) is (-4, 1), not (-3, -1)
+        const dq = Math.floor(da / db);
+        if (dFloat && Number.isInteger(dq)) this.libcFail('float-print', 'a float result of divmod() that is a whole number is shown without the ".0" MicroPython prints', 0);
+        return new PyTuple([dq, da - dq * db]);
+      }
+      if (name === 'tuple') {
+        if (args.length === 0) return new PyTuple([]);
+        const tItems2 = pyItems(args[0]);
+        if (tItems2) return new PyTuple(tItems2.slice());
+        return this.libcFail('tuple', 'tuple() of this value is not modelled; an empty tuple was returned', new PyTuple([]));
+      }
       if (name === 'list') {
         const empty = mkList([]);
         if (args.length === 0) return empty;
@@ -8708,6 +8832,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (typeof v === 'string' || v instanceof CChar) return pyStrRepr(v instanceof CChar ? String(v) : v);
         if (isPyList(v) || v === undefined || v instanceof PyBytes) return pyRepr(v);
         if (v instanceof PyRange) return v.toString(); // python3's repr of a range is the same text str gives
+        if (v instanceof PyTuple) return v.toString(); // a tuple's repr is the same text str gives, nested items included
         return this.libcFail('repr', 'repr() of this value is not modelled; an empty text was returned', '');
       }
     }
@@ -10308,6 +10433,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     if ((obj as any).__pyCls !== undefined || (obj as any).__pyClassName !== undefined) return this.pyMethodCall(obj, method, args);
     if (isPyList(obj)) return this.invokeList(obj, method, args);
+    if (obj instanceof PyTuple) return this.invokeTuple(obj, method, args);
     if (method !== 'toString' && hostDenied(obj, method)) return this.libcFail('object method', `calling ${JSON.stringify(method)} is not allowed (it is not a method the simulator models); nothing was called`, 0);
     if (obj.__esp) return this.invokeEsp(method);
 
@@ -10693,6 +10819,7 @@ function toCharValue(v: unknown): unknown {
 /** C equality where a char is involved: char vs char compares bytes; char vs number compares the char's numeric value (signed on AVR: 200 is -56); a one-char string compares by code. */
 /** python3's name for a value, for a TypeError sentence: the message must say 'str' where the value is text, not 'float'. */
 function pyValueTypeName(v: any): string {
+  if (v instanceof PyTuple) return 'tuple';
   if (v instanceof PyRange) return 'range';
   if (v instanceof PyBytes) return 'bytes';
   if (v instanceof CChar || typeof v === 'string') return 'str';
@@ -10704,6 +10831,7 @@ function pyValueTypeName(v: any): string {
 }
 
 function charEq(l: unknown, r: unknown): boolean {
+  if (l instanceof PyTuple || r instanceof PyTuple) return l instanceof PyTuple && r instanceof PyTuple && l.equals(r);
   if (l instanceof PyRange || r instanceof PyRange) return l instanceof PyRange && r instanceof PyRange && l.equals(r);
   if (l instanceof PyBytes || r instanceof PyBytes) return l instanceof PyBytes && r instanceof PyBytes && l.data === r.data;
   if (!(l instanceof CChar) && !(r instanceof CChar)) return l == r;
