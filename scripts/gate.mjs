@@ -11,7 +11,7 @@ import { fixtureSymlinkProblem, scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
 import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
 import { installStatus, validatePin } from './esp32sim-lib.mjs';
-import { acquireGateLock, lockPathFor, releaseGateLock } from './gate-lock.mjs';
+import { acquireGateLock, lockPathFor, lockRefusal, releaseGateLock } from './gate-lock.mjs';
 
 scrubGateEnv(process.env); // before any step: see gate-env.mjs
 // The gate needs the engine-dependent tests to RUN: a test that skips when its dependency is missing still counts as passed.
@@ -47,7 +47,9 @@ const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const lockPath = lockPathFor(pkgRoot);
 const gateLock = acquireGateLock({ path: lockPath });
 if (!gateLock.ok) {
-  console.error(`gate: another gate is running on this tree: ${lockPath} holds pid ${gateLock.holder ?? '(a pid this run cannot read)'}. Two gates share the working tree and the test run, so a red from one is not readable as code. Wait for that gate to finish, then run this again.`);
+  // The text comes from lockRefusal, which says which of the three states the lock is in: a live gate holds it, the lock is stale and
+  // another gate holds the steal token, or the file cannot be read at all. The sentence here used to name a running gate in all three.
+  console.error(lockRefusal({ lockPath, result: gateLock }));
   process.exit(4);
 }
 console.log(`gate: lock ${lockPath} pid ${process.pid}`);

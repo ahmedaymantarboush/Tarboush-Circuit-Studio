@@ -148,7 +148,74 @@ describe('exactly one gate holds the lock, even when they all find the same stal
     } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
   }, 20000);
 
-  // The integration half, in the shape the reviewer measured: many gates at once on one stale lock.
+  // The property the fix is for, sequenced by hand rather than raced. B's trace of the surviving double hold: gate 13895 takes the
+  // token, removes the judged record and writes its own; gate 13897 re-reads the judged record through an open descriptor taken before
+  // that removal, deletes the winner's fresh record, and writes its own - so both run believing they hold the lock. The event to test
+  // is the write from outside the section: it has to be refused while the section runs, and the section's own record has to be the one
+  // left on the tree when it clears. Red on e20272d2, where the section is only the removal and the write happens after the token is
+  // dropped; green here, where the removal and the write are one section.
+  it('a second gate cannot write the lock while the first gate is inside its takeover section', async () => {
+    const { acquireGateLock, takeOverStaleLock } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const judged = { pid: deadPid(), start: null, boot: null };
+      fs.writeFileSync(repo.lock, `${judged.pid}\n`);
+      let second: { ok: boolean } | null = null;
+      const r = takeOverStaleLock(repo.lock, judged, process.pid, {
+        beforeWrite: () => { second = acquireGateLock({ path: repo.lock, pid: deadPid() }); },
+      });
+      expect(second, 'the hook ran inside the section').not.toBeNull();
+      expect((second as { ok: boolean } | null)?.ok, 'a write from outside the section was admitted while the section held the token').toBe(false);
+      expect(r.took).toBe(true);
+      // the record the section wrote is the one on the tree when it clears, not the other gate's
+      expect(Number(fs.readFileSync(repo.lock, 'utf8').trim().split(/\s+/)[0])).toBe(process.pid);
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  });
+
+  // An empty lock file is what another gate's create-then-write looks like from outside, and it is not evidence that its owner is gone.
+  // Judged stale it was taken over, and two records with no pid compare equal, so the removal had nothing to check itself against.
+  // Retried, then refused: the run does not proceed on a tree whose lock it could not read.
+  it('an empty lock file is retried and refused, not taken over', async () => {
+    const { acquireGateLock } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      fs.writeFileSync(repo.lock, '');
+      const r = acquireGateLock({ path: repo.lock, pid: process.pid });
+      expect(r).toMatchObject({ ok: false, unreadable: true });
+      expect(fs.readFileSync(repo.lock, 'utf8')).toBe(''); // neither overwritten nor removed
+      const g = repo.run('noop');
+      expect(g.stdout).not.toContain('=== gate: noop ==='); // the shape pin: it did not run
+      expect(g.status).toBe(4);
+      expect(g.stdout + g.stderr).toContain('cannot be read');
+      expect(fs.readFileSync(repo.lock, 'utf8')).toBe('');
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+
+  // The ingredient behind the lock theft, made measurable instead of inferred: the token is created once, it names the gate that took
+  // it (pid and that process's start time), and a second gate asking while that owner is alive is refused.
+  it('the steal token is created once, names its taker, and refuses a second gate while that owner is alive', async () => {
+    const { takeStealToken } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const token = `${repo.lock}.steal`;
+      expect(takeStealToken(token, process.pid)).toBe(true);
+      const rec = fs.readFileSync(token, 'utf8').trim().split(/\s+/);
+      expect(Number(rec[0])).toBe(process.pid);
+      expect(rec[1]).not.toBe('-'); // /proc is there on this platform, so the start time is recorded and not the fallback
+      expect(takeStealToken(token, deadPid())).toBe(false);
+      expect(fs.readFileSync(token, 'utf8').trim().split(/\s+/)[0]).toBe(String(process.pid)); // untouched by the refused attempt
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  });
+
+  // The integration half: a contention smoke test, and its green is not evidence. B measured this shape with the takeover guard forced
+  // open - green in 1 of 5 runs - and with the unconditional unlink restored, green in 2 of 5, because on a loaded machine the spawns
+  // serialise and the count it asserts never sees the window. The lead's gate failed it on a quiet machine with one gate running and
+  // nothing else on the project, so the double hold needs no second gate: this racer's own 24 children are enough. It stays as a smoke
+  // test that the lock works under contention; the proof of the property is the deterministic case above, and these three rounds are
+  // three samples of a flaky signal, not three proofs.
   it('twenty-four gates racing one stale lock produce one holder, not several', async () => {
     const repo = makeRepo();
     try {
