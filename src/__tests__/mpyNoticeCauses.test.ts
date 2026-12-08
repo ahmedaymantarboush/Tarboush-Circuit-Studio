@@ -40,16 +40,24 @@ describe('a runtime notice claims only what the site checked', () => {
     expect(summaries.join(' | ')).not.toContain('could not run');
   });
 
-  it('len([0] * n.bit_length()) reports a modelling shortfall', () => {
-    const { notes } = run('n = 3\nprint(len([0] * n.bit_length()))'); // python3: 2
+  // The note and the value are pinned in the same case, because a note-only assertion lets the value drift and a value-only
+  // assertion lets the note vanish - which is what happened here: this pair was green for as long as the count pattern matched
+  // `n` alone and left `.real` behind, so the note described an attribute access on a list, not the unmodelled count.
+  it('len([0] * n.bit_length()) reports a modelling shortfall, and the value it prints', () => {
+    const { out, notes } = run('n = 3\nprint(len([0] * n.bit_length()))'); // python3: 2
     expect(notes.join(' | ')).toContain('did not model this fully');
     expect(notes.join(' | ')).not.toContain('not wrong for real hardware');
+    // the count is a number method the simulator does not model, so the length is 0 rather than python3's 2, and the note above
+    // is what says so; a 2 here would mean the method started being modelled and the note should go
+    expect(out).toEqual(['0']);
   });
 
-  it('[1] * n.real reports a modelling shortfall', () => {
-    const { notes } = run('n = 2\nprint([1] * n.real)'); // python3: [1, 1]
+  it('[1] * n.real reports a modelling shortfall, and the value it prints', () => {
+    const { out, notes } = run('n = 2\nprint([1] * n.real)'); // python3: [1, 1]
     expect(notes.join(' | ')).toContain('did not model this fully');
     expect(notes.join(' | ')).not.toContain('not wrong for real hardware');
+    // this value is right; the note stays because the type was never modelled, and pinning both means neither can drift alone
+    expect(out).toEqual(['[1, 1]']);
   });
 
   it('a site whose value is right says so and carries no failure wording', () => {

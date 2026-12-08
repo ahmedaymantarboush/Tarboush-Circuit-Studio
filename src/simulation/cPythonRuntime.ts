@@ -3727,8 +3727,18 @@ function transpileMicroPythonToCLike(src: string): string {
         // `2.0e1`), either with a sign or underscores, and any of those wrapped in parentheses. A computed float - a division, a
         // call, a name - is not a literal and reaches the refusal in repeatList instead. This is an approximation and says so:
         // a float that arrives by any other route is only refused when the runtime still has a value to test.
-        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*([+-]?(?:\((?:[^()]|\([^()]*\))*\)|[0-9A-Za-z_.]+))(?![0-9A-Za-z_(.])/g, (m, body, raw: string) => {
+        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*([+-]?(?:\((?:[^()]|\([^()]*\))*\)|[0-9A-Za-z_.]+(?:\([^()]*\))?))(?![0-9A-Za-z_(.])/g, (m, body, raw: string) => {
           if (isFloatLiteralCount(raw)) { emit('__note("a list repeats only by a whole number (TypeError in MicroPython); 0 was used");'); return '0'; }
+          // `[1] * [2]` is already two __list calls by the time this runs: the right-hand one is not a count, and taking it as
+          // one would turn a list-by-list repeat into a list-length repeat instead of leaving it to the runtime's refusal.
+          if (/^__list(re[pc])?\(/.test(raw.trim())) return m;
+          // A count read from a number attribute (`n.real`) or a number method (`n.bit_length()`) cannot be refused here or at
+          // runtime: the simulator keeps no int/float types, so it does not know whether that attribute is a whole number -
+          // `n.real` is an int when n is an int and a float when n is a float or complex - and refusing would over-refuse the
+          // working program. The honest answer is the value plus the note that the type was never modelled, which is what the
+          // shortfall note below says. Before this pattern existed, the note came from the pattern matching `n` alone and
+          // leaving `.real` behind, so the note described an attribute access on a list rather than the unmodelled count.
+          if (/^[+-]?[A-Za-z_]\w*\.[A-Za-z_]\w*(?:\([^()]*\))?$/.test(raw.trim())) emit('__note("a repeat count read from a number attribute or method (n.real, n.bit_length()) is not modelled: the simulator keeps no int/float types, so it cannot tell whether the count is a whole number, and the value printed here may differ from python3; the simulator did not model this fully");');
           return `__listrep(__list(${body}), ${raw})`;
         });
       }
