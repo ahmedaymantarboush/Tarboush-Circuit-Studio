@@ -2566,7 +2566,7 @@
       "owner": "firmware",
       "summary": "A comprehension whose second clause iterates a name it is about to bind is accepted: `[g for g in range(2) for h in h]` / `def g(): return 1` / `def h(): return 1` / `print('after')` raises UnboundLocalError in python3 (the second clause's iterable reads h before that clause binds it), and the simulator prints `after` with the comprehension-not-modelled notice. Measured on 117aab44. The cause is not established: the exemption is keyed on membership in the region's target names, so h is exempted there because the second clause binds h - the read happens before that binding.",
       "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "The second clause's iterable is a read that precedes its own target's binding, so a positional rule inside the region is needed, not only a membership rule. Measure which clause owns which span before writing it; this is the one disagreement in the thirteen-shape comprehension table, every other shape agrees with python3.",
+      "nextStep": "The general rule that covers this and the first clause: a target name is exempt only after its own clause's iterable has finished, and no clause's iterable is exempt at all. The first-clause fix already in place is that rule with one clause, so write the general rule rather than adding a condition for second clauses and leaving a third to be found. This is the one disagreement in the thirteen-shape comprehension table; every other shape agrees with python3.",
       "added": "2026-12-08"
     }
   ]
