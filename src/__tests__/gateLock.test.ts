@@ -1,0 +1,185 @@
+// Two gates on one tree is a red nobody can read. On 2026-11-30 two parts of one chain ran on one checkout at once - a unit-1 attempt
+// from 02:30:22 to 02:32:58 overlapped that prefix's unit-2 log from 02:30:16 to 02:32:53 - and unit-1 exited non-zero on an unhandled
+// ECONNRESET in bridgeHardening.test.ts, "a header trickled one byte per half-timeout still dies at its one clock", with 4446 tests
+// passing and nothing failing; the same file's rerun alone then passed. The same unhandled error hit that same test again on
+// 2026-12-03 (4785 passing, unit-1 rc 1). The chain that carries on after a failed part is deliberate - all four rc codes are wanted -
+// so the guard belongs in the gate: it takes a lock at launch, refuses to start when one is held, and names the pid holding it. Same
+// class as the fixture symlink guard: refuse to run in a state where the result would be meaningless, instead of producing a number
+// and leaving the reader to work out whether to believe it.
+//
+// Each case runs the real scripts/gate.mjs in a temp package root with a stub plan, so the exit code can only be about the lock. The
+// shape pin comes first in every case: the gate reaches its step and prints the step banner, so a red can only come from the lock.
+import { describe, expect, it } from 'vitest';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { realRoot } from './helpers/repoFixture';
+
+const COPIED = ['gate.mjs', 'gate-env.mjs', 'gate-lock.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs'];
+
+type Repo = {
+  dir: string;
+  lock: string;
+  /** Runs the real gate in the temp root. `steps` picks the stub plan's steps: noop passes, boom fails, slow takes a moment. */
+  run: (steps?: string) => { status: number | null; stdout: string; stderr: string };
+  env: (steps: string) => Record<string, string>;
+};
+
+/** A temp package root the real gate can run in: its own scripts, and a stub plan whose steps come from the environment. */
+function makeRepo(): Repo {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-lock-'));
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  for (const f of COPIED) {
+    const from = path.join(realRoot, 'scripts', f);
+    if (fs.existsSync(from)) fs.copyFileSync(from, path.join(dir, 'scripts', f));
+  }
+  fs.mkdirSync(path.join(dir, 'desktop'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'desktop/esp32simRom.cjs'), '');
+  const plan = pathToFileURL(path.join(realRoot, 'scripts', 'gate-plan.mjs')).href;
+  fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), [
+    `export { PARTS } from ${JSON.stringify(plan)};`,
+    `const body = (s) => (s === 'boom' ? 'process.exit(1)' : s === 'slow' ? 'setTimeout(() => {}, 2500)' : '0');`,
+    `export const buildSteps = () => (process.env.GATE_STUB_STEPS ?? 'noop').split(',').map((s) => ['noop', process.execPath, ['-e', body(s)]]);`,
+    '',
+  ].join('\n'));
+  const env = (steps: string) => ({ ...process.env, GATE_STUB_STEPS: steps });
+  const run = (steps = 'noop') => spawnSync(process.execPath, ['scripts/gate.mjs', '--only=static'], { cwd: dir, encoding: 'utf8', env: env(steps) });
+  return { dir, lock: path.join(dir, '.cache/gate.lock'), run, env };
+}
+
+const waitFor = async (what: () => boolean, ms = 5000) => {
+  const until = Date.now() + ms;
+  while (Date.now() < until) { if (what()) return true; await new Promise((r) => setTimeout(r, 25)); }
+  return what();
+};
+
+/** A pid that is certainly not running: a process that has already exited. */
+function deadPid(): number {
+  const r = spawnSync(process.execPath, ['-e', '0']);
+  return r.pid;
+}
+
+describe('the gate refuses to run beside another gate on the same tree', () => {
+  it('a second gate on a held lock refuses, exits 4, and names the pid holding it', async () => {
+    const repo = makeRepo();
+    let child: ReturnType<typeof spawn> | null = null;
+    try {
+      child = spawn(process.execPath, ['scripts/gate.mjs', '--only=static'], { cwd: repo.dir, env: repo.env('slow'), stdio: ['ignore', 'pipe', 'pipe'] });
+      // the lock names the holder's pid and the process's own start time, so a pid alone is never taken as proof of the holder
+      const held = await waitFor(() => {
+        if (!fs.existsSync(repo.lock)) return false;
+        const [pid, start] = fs.readFileSync(repo.lock, 'utf8').trim().split(/\s+/);
+        return pid === String(child?.pid) && !!start;
+      });
+      expect(held, 'the first gate took the lock with its own pid and start time').toBe(true);
+
+      const second = repo.run('noop');
+      // the shape pin: the second gate was a working gate invocation - it is the lock, not a bad selection, that stopped it
+      expect(second.stdout).not.toContain('=== gate: noop ===');
+      expect(second.status).toBe(4);
+      expect(second.stderr).toMatch(/another gate is running/i);
+      expect(second.stderr).toContain(String(child.pid));
+      // a refused gate must not take the holder's lock away, and must not rewrite it either
+      expect(fs.readFileSync(repo.lock, 'utf8').trim().split(/\s+/)[0]).toBe(String(child.pid));
+    } finally {
+      child?.kill('SIGKILL');
+      fs.rmSync(repo.dir, { recursive: true, force: true });
+    }
+  }, 20000);
+
+  it('the holder releases the lock when it finishes, so the next gate runs', async () => {
+    const repo = makeRepo();
+    try {
+      const first = repo.run('noop');
+      expect(first.stdout).toContain('=== gate: noop ===');
+      expect(first.stdout).toMatch(/gate: lock .*pid \d+/); // it took one, so the absence below is a release
+      expect(first.status).toBe(0);
+      expect(fs.existsSync(repo.lock)).toBe(false);
+      const second = repo.run('noop');
+      expect(second.status).toBe(0);
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+});
+
+describe('the lock does not outlive the gate that took it', () => {
+  it('a gate that fails releases the lock, not only one that passes', () => {
+    const repo = makeRepo();
+    try {
+      const r = repo.run('boom');
+      expect(r.stdout).toContain('=== gate: noop ==='); // the shape pin: the step really ran and really failed
+      expect(r.status).toBe(1);
+      expect(r.stdout).toMatch(/gate: lock .*pid \d+/); // it did take one, so its absence below is a release and not a lock never taken
+      expect(fs.existsSync(repo.lock)).toBe(false);
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+
+  it('a lock left behind by a gate that is gone does not stop the next one, and is named', () => {
+    const repo = makeRepo();
+    const gone = deadPid();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      fs.writeFileSync(repo.lock, `${gone}\n`);
+      const r = repo.run('noop');
+      expect(r.stdout).toContain('=== gate: noop ==='); // the shape pin: the gate ran instead of refusing
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain(String(gone));
+      expect(fs.existsSync(repo.lock)).toBe(false);
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+});
+
+describe('a live pid is not proof that the lock belongs to a live gate', () => {
+  it('a lock whose pid is running but whose start time is another process is taken over, not honoured', () => {
+    const repo = makeRepo();
+    try {
+      // this test's own pid is certainly running, and "1" is not its start time: a pid reused by an unrelated process looks exactly
+      // like this, and honouring it would block a legitimate gate on a tree nothing else is using.
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      fs.writeFileSync(repo.lock, `${process.pid} 1 -\n`);
+      const r = repo.run('noop');
+      expect(r.stdout).toContain('=== gate: noop ==='); // the shape pin: the gate ran instead of refusing
+      expect(r.status).toBe(0);
+      expect(r.stdout).toMatch(new RegExp(`took the lock over from pid ${process.pid}`));
+      expect(r.stdout).toContain('belongs to a different process');
+      expect(fs.existsSync(repo.lock)).toBe(false);
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+
+  it('a lock written before this boot is taken over, not honoured', () => {
+    const repo = makeRepo();
+    try {
+      // the pid is running now, but no process of the boot that wrote this lock can still be running: the number is a stranger's.
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      fs.writeFileSync(repo.lock, `${process.pid} - a-boot-that-is-not-this-one\n`);
+      const r = repo.run('noop');
+      expect(r.stdout).toContain('=== gate: noop ==='); // the shape pin: the gate ran instead of refusing
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain('before this boot');
+      expect(fs.existsSync(repo.lock)).toBe(false);
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+});
+
+describe('a lock is only released by the gate that holds it', () => {
+  it('does not remove a lock whose pid is not its own, and does remove its own', async () => {
+    const { releaseGateLock, lockPathFor } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts/gate-lock.mjs'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-lock-unit-'));
+    try {
+      const lock = lockPathFor(dir);
+      expect(lock).toBe(path.join(dir, '.cache/gate.lock'));
+      fs.mkdirSync(path.dirname(lock), { recursive: true });
+      fs.writeFileSync(lock, '424242\n');
+      expect(releaseGateLock({ path: lock, pid: process.pid })).toBe(false);
+      expect(fs.readFileSync(lock, 'utf8').trim()).toBe('424242');
+      // a pid that matches but a start time that cannot be this process's is not this process's lock: a release must not take it
+      fs.writeFileSync(lock, `${process.pid} 1 -\n`);
+      expect(releaseGateLock({ path: lock, pid: process.pid })).toBe(false);
+      expect(fs.existsSync(lock)).toBe(true);
+      fs.writeFileSync(lock, `${process.pid}\n`);
+      expect(releaseGateLock({ path: lock, pid: process.pid })).toBe(true);
+      expect(fs.existsSync(lock)).toBe(false);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});

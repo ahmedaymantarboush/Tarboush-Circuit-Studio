@@ -4,13 +4,14 @@
 //   npm run gate:static | gate:unit-1 | gate:unit-2 | gate:engine   one part each; together they equal the full gate. The engine part
 //   has no 2-minute promise: the first build of each crate is slow (warm it is seconds).
 import { spawnSync } from 'node:child_process';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative as pathRelative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, readSync, statSync } from 'node:fs';
 import { fixtureSymlinkProblem, scrubGateEnv } from './gate-env.mjs';
 import { buildSteps, PARTS } from './gate-plan.mjs';
 import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
 import { installStatus, validatePin } from './esp32sim-lib.mjs';
+import { acquireGateLock, lockPathFor, releaseGateLock } from './gate-lock.mjs';
 
 scrubGateEnv(process.env); // before any step: see gate-env.mjs
 // The gate needs the engine-dependent tests to RUN: a test that skips when its dependency is missing still counts as passed.
@@ -40,6 +41,20 @@ if (steps.length === 0) { console.error('gate: this selection has no steps, whic
 // nothing and says nothing, which is a silent pass. A scan that cannot run says so on stdout and in the gate summary, because a wrapper
 // that reads only the exit code, or only stderr, must not see a clean pass either.
 const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+// One gate per tree, taken before anything reads the tree: a second gate on the same tree shares the working tree and the test run,
+// and a red from that is not readable as code. The lock is released however this run ends, so a failed gate does not leave it behind,
+// and a lock whose gate is gone is taken over and named rather than honoured.
+const lockPath = lockPathFor(pkgRoot);
+const gateLock = acquireGateLock({ path: lockPath });
+if (!gateLock.ok) {
+  console.error(`gate: another gate is running on this tree: ${lockPath} holds pid ${gateLock.holder ?? '(a pid this run cannot read)'}. Two gates share the working tree and the test run, so a red from one is not readable as code. Wait for that gate to finish, then run this again.`);
+  process.exit(4);
+}
+console.log(`gate: lock ${lockPath} pid ${process.pid}`);
+if (gateLock.stale !== null) console.log(`gate: took the lock over from pid ${gateLock.stale.pid ?? '(none readable)'}, because ${gateLock.stale.reason}: a gate that cannot release its own lock must not stop the next one, and a pid that now belongs to another process is not the gate that wrote it`);
+process.on('exit', () => { releaseGateLock({ path: lockPath }); });
+// A signal ends the run through process.exit so the release above still runs; SIGKILL cannot be caught, and the stale-pid path covers it.
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.on(sig, () => process.exit(code));
 let scanNote = null;
 let pinNote = null;
 const head = Buffer.alloc(2048);
@@ -195,10 +210,17 @@ for (const [name, cmd, args, env] of steps) {
   if (r.status !== 0 && !name.startsWith('engine tests: ')) break;
 }
 const treeAfter = porcelain();
-if (treeBefore !== null && treeAfter !== null && treeBefore !== treeAfter && results.every((r) => r.ok)) {
-  const before = new Set(treeBefore.split('\n')); const after = new Set(treeAfter.split('\n'));
-  const added = treeAfter.split('\n').filter((l) => l && !before.has(l));
-  const gone = treeBefore.split('\n').filter((l) => l && !after.has(l)).map((l) => `(was in the status before, gone now) ${l}`);
+// The gate's own lock is not a file the tests changed: it exists because this gate is running, and a checkout that does not ignore
+// .cache/ would otherwise have the gate report itself as leaving a stray file. It is dropped from both sides, so the comparison stays
+// symmetric.
+const lockRel = pathRelative(pkgRoot, lockPath).split(sep).join('/');
+const withoutLock = (status) => status.split('\n').filter((l) => !l.endsWith(lockRel)).join('\n');
+const beforeStatus = treeBefore === null ? null : withoutLock(treeBefore);
+const afterStatus = treeAfter === null ? null : withoutLock(treeAfter);
+if (beforeStatus !== null && afterStatus !== null && beforeStatus !== afterStatus && results.every((r) => r.ok)) {
+  const before = new Set(beforeStatus.split('\n')); const after = new Set(afterStatus.split('\n'));
+  const added = afterStatus.split('\n').filter((l) => l && !before.has(l));
+  const gone = beforeStatus.split('\n').filter((l) => l && !after.has(l)).map((l) => `(was in the status before, gone now) ${l}`);
   console.error(`\nThe tests changed files in the repo (they must use a temp folder):\n${[...added, ...gone].join('\n')}`);
   results.push({ name: 'tree untouched by tests', ok: false, sec: '0.0' });
 } else if (treeBefore !== null) results.push({ name: 'tree untouched by tests', ok: true, sec: '0.0' });

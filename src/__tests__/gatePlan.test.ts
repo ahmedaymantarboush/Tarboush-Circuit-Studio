@@ -148,7 +148,7 @@ describe('gate plan: the full gate and its parts', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-print-'));
     try {
       fs.mkdirSync(path.join(dir, 'scripts'));
-      for (const f of ['gate.mjs', 'gate-env.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
+      for (const f of ['gate.mjs', 'gate-lock.mjs', 'gate-env.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
       fs.mkdirSync(path.join(dir, 'desktop')); fs.copyFileSync(path.join(realRoot, 'desktop/esp32simRom.cjs'), path.join(dir, 'desktop/esp32simRom.cjs'));
       // the stub takes PARTS from the real plan, so the printed list must follow the real plan; only the steps are replaced
       fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), `export { PARTS } from ${JSON.stringify(pathToFileURL(path.join(realRoot, 'scripts/gate-plan.mjs')).href)};\nexport const buildSteps = () => [['noop', process.execPath, ['-e', '0']]];\n`);

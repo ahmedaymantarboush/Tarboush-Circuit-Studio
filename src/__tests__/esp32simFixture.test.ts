@@ -135,7 +135,7 @@ describe('the engine fixture the gate builds for the engine-required tests', () 
     const dir = tmp('gate-clean-');
     try {
       fs.mkdirSync(path.join(dir, 'scripts')); fs.mkdirSync(path.join(dir, 'desktop')); fs.mkdirSync(path.join(dir, 'engines/esp32sim'), { recursive: true });
-      for (const f of ['gate.mjs', 'gate-env.mjs', 'gate-plan.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
+      for (const f of ['gate.mjs', 'gate-lock.mjs', 'gate-env.mjs', 'gate-plan.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
       fs.copyFileSync(path.join(realRoot, 'desktop/esp32simRom.cjs'), path.join(dir, 'desktop/esp32simRom.cjs'));
       fs.copyFileSync(path.join(realRoot, 'engines/esp32sim/pin.json'), path.join(dir, 'engines/esp32sim/pin.json'));
       const r = spawnSync(process.execPath, ['scripts/gate.mjs', '--only=unit-1'], { cwd: dir, encoding: 'utf8' });
