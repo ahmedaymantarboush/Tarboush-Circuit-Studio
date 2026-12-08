@@ -349,6 +349,12 @@ const RANGE_RAISES: Array<{ name: string; src: string; exc: string; text: RegExp
  { name: 'min(range(0))', src: 'print(min(range(0)))', exc: 'ValueError', text: /min\(\) arg is an empty sequence/ },
  { name: 'max(range(0))', src: 'print(max(range(0)))', exc: 'ValueError', text: /max\(\) arg is an empty sequence/ },
  { name: 'range("a") names str, not float', src: "print(range('a'))", exc: 'TypeError', text: /'str' object cannot be interpreted as an integer/ },
+ { name: 'unary minus on a range in a name', src: 'r = range(3)\nprint(-r)', exc: 'TypeError', text: /bad operand type for unary -: 'range'/ },
+ { name: 'unary plus on a range in a name', src: 'r = range(3)\nprint(+r)', exc: 'TypeError', text: /bad operand type for unary \+: 'range'/ },
+ { name: 'invert on a range in a name', src: 'r = range(3)\nprint(~r)', exc: 'TypeError', text: /bad operand type for unary ~: 'range'/ },
+ { name: 'unary minus on a range literal', src: 'print(-range(3))', exc: 'TypeError', text: /bad operand type for unary -: 'range'/ },
+ { name: 'unary plus on a range literal', src: 'print(+range(3))', exc: 'TypeError', text: /bad operand type for unary \+: 'range'/ },
+ { name: 'invert on a range literal', src: 'print(~range(3))', exc: 'TypeError', text: /bad operand type for unary ~: 'range'/ },
 ];
 for (const b of BOARDS) for (const c of RANGE_RAISES) {
   it('range refuses what python3 refuses: ' + c.name + ' on ' + b, () => {

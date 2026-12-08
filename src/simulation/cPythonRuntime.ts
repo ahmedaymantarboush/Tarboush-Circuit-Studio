@@ -7353,6 +7353,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           if (Array.isArray(base)) return ix === 0 ? base : new CPtr(base, ix);
         }
         const v = this.evalExpr(expr.arg, scope);
+        // a range has no unary operator in python3: without this guard the numeric fall-through at the end of this case returns
+        // NaN for -r and +r and -1 for ~r, silently. python3 raises TypeError, and each operator names itself in the sentence.
+        if (this.languageMode === 'micropython' && v instanceof PyRange && (expr.op === '-' || expr.op === '+' || expr.op === '~')) {
+          return this.pyErr('TypeError', `bad operand type for unary ${expr.op}: 'range'`);
+        }
         if (expr.op === '*' && v instanceof CPtr) return v.off >= 0 && v.off < v.arr.length ? v.arr[v.off] : this.libcFail('read through a pointer', 'the pointer is outside its array (undefined behaviour in C; real hardware reads whatever is in memory there); 0 was used', 0);
         if (expr.op === '&' && expr.arg.kind === 'id' && (v === null || typeof v !== 'object' || v instanceof CChar)) {
           // address-of a plain variable = out-parameter reference (read with .get(), write with .set())
