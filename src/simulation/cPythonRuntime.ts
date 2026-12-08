@@ -3137,6 +3137,51 @@ function transpileMicroPythonToCLike(src: string): string {
     // `t.init(period=10, callback=lambda x: tick())` above `def tick` is ordinary firmware, and python3 runs it. A lambda body
     // starts after the ':' that closes its parameters and ends at the ',' or ';' at the lambda's own bracket depth, at the
     // closing bracket of the list it sits in, or at the end of the statement. Positions come from the blanked text.
+    // A lambda's own parameter list, from the keyword to the ':' that opens its body. A name there binds the parameter, so it is
+    // not a read of the module-level name at all: `lambda g: g` reads its own g, not the def below.
+    const lambdaParamRanges = (b: string): Array<[number, number]> => {
+      const ranges: Array<[number, number]> = [];
+      for (let i = 0; i < b.length; i++) {
+        if (!b.startsWith('lambda', i) || /[\w.]/.test(b[i - 1] ?? '')) continue;
+        let depth = 0;
+        for (let k = 0; k < i; k++) { const c = b[k]; if ('([{'.includes(c)) depth++; else if (')]}'.includes(c)) depth--; }
+        let d = depth;
+        for (let k = i + 6; k < b.length; k++) {
+          const c = b[k];
+          if ('([{'.includes(c)) d++;
+          else if (')]}'.includes(c)) { d--; if (d < depth) break; }
+          else if (c === ':' && d === depth) { ranges.push([i + 6, k]); break; }
+        }
+      }
+      return ranges;
+    };
+    // A comprehension binds its own target for its own body: `[g for g in range(3)]` reads the comprehension's g, not a later
+    // def's, and python3 prints [0, 1, 2] for it above `def g`. Every bracket region that contains a `for <name> in` clause owns
+    // that name inside itself, so an occurrence there is not a module-level read.
+    const comprehensionScopes = (b: string): Array<{ from: number; to: number; names: Set<string> }> => {
+      const out: Array<{ from: number; to: number; names: Set<string> }> = [];
+      for (let i = 0; i < b.length; i++) {
+        if (!'([{'.includes(b[i])) continue;
+        let depth = 0;
+        let end = -1;
+        for (let k = i; k < b.length; k++) {
+          const ch = b[k];
+          if ('([{'.includes(ch)) depth++;
+          else if (')]}'.includes(ch)) { depth--; if (depth === 0) { end = k; break; } }
+        }
+        if (end < 0) continue;
+        const names = new Set<string>();
+        for (const m of b.slice(i, end + 1).matchAll(/\bfor\s+([A-Za-z_]\w*)\s+in\b/g)) names.add(m[1]);
+        if (names.size > 0) out.push({ from: i, to: end + 1, names });
+      }
+      return out;
+    };
+    // A name can appear on a line without being read, and python3 raises NameError for a read and for nothing else.
+    const BINDING_BEFORE = /(?:\bfor|\bas|\bimport|\bglobal|\bnonlocal|\bdel|\bclass|\bdef)\s+$/;
+    const mentionOnly = (b: string, at: number, name: string): boolean => {
+      if (/^\s*=(?!=)/.test(b.slice(at + name.length))) return true; // keyword argument name, or an assignment target
+      return BINDING_BEFORE.test(b.slice(0, at));
+    };
     const lambdaBodyRanges = (b: string): Array<[number, number]> => {
       const ranges: Array<[number, number]> = [];
       for (let i = 0; i < b.length; i++) {
@@ -3212,14 +3257,27 @@ function transpileMicroPythonToCLike(src: string): string {
             break;
           }
           if (!hit) {
-            // a bare read of the name is a read too: python3 raises NameError for it as well, and the printing note that would
-            // otherwise say "python3 prints <function ...>" is false exactly here. It is refused with the same sentence the call
-            // gets, because python3 raises the same NameError for both.
+            // a bare read of the name is a read too - python3 raises NameError for it - unless the read is deferred or the name is
+            // not being read at all. Deferred: inside a lambda body, which is what the call path already exempts and this path
+            // inherited nothing from. Not a read: a keyword argument's name (foo(g=1)), an assignment target (g = 1), a binding
+            // clause (for g in, with ... as g, except E as g, import g, global g, del g), and a lambda's own parameter
+            // (lambda g: g), which binds the name before the body runs.
+            // One gap, named rather than handled, and it is the harmless kind: a name bound inside a nested function body is not
+            // visible at module level, so python3 raises NameError for a module-level read of it too - the walk cannot see the
+            // binding, and the refusal it produces agrees with python3. A gap that over-refuses breaks working programs and has
+            // to be closed; a gap that cannot see a binding whose absence also produces a refusal only limits the explanation.
+            const lambdaParams = lambdaParamRanges(b);
+            const compScopes = comprehensionScopes(b);
             for (const m of b.matchAll(/(?<![\w.])([A-Za-z_]\w*)(?!\s*\()/g)) {
               if (!fnOnly.has(m[1])) continue;
+              const at = m.index ?? 0;
+              if (lambdaBodies.some(([a, e]) => at >= a && at < e)) continue;
+              if (lambdaParams.some(([a, e]) => at >= a && at < e)) continue;
+              if (compScopes.some((s) => at >= s.from && at < s.to && s.names.has(m[1]))) continue;
+              if (mentionOnly(b, at, m[1])) continue;
               const dl = defLineOf.get(m[1]);
               if (dl === undefined || dl < i) continue;
-              hit = { name: m[1], at: m.index ?? 0 };
+              hit = { name: m[1], at };
               break;
             }
           }

@@ -43,3 +43,63 @@ describe('a forward read of a def-only name is refused, as python3 refuses it', 
     expect(r.out).toEqual(['0']);
   });
 });
+
+// A refusal that walks source has to be checked against everything that defers evaluation and everything that mentions a name
+// without reading it. The call path already exempted lambda bodies; the read path inherited none of that, and refused five
+// programs python3 runs. Each shape below is what python3 prints, measured first: the text after the def is reached, and no
+// NameError is raised.
+describe('a deferred read, or a name mentioned rather than read, is not refused', () => {
+  const refused = (out: string[]) => out.join('\n').includes(NAME_ERROR);
+  it('a bare read inside a lambda body is deferred, as python3 defers it', () => {
+    // python3: prints after
+    const r = run("f = lambda: g\nprint('after')\ndef g():\n    return 1");
+    expect(r.out).toContain('after');
+    expect(refused(r.out)).toBe(false);
+  });
+  it('a lambda stored in a dict is deferred the same way', () => {
+    // python3: prints after
+    const r = run("d = {'k': lambda: g}\nprint('after')\ndef g():\n    return 1");
+    expect(r.out).toContain('after');
+    expect(refused(r.out)).toBe(false);
+  });
+  it('a lambda passed as a keyword argument is deferred too', () => {
+    // python3: prints setup
+    const r = run("def setup(**kw):\n    return kw\nsetup(callback=lambda x: g)\nprint('setup')\ndef g():\n    return 1");
+    expect(r.out).toContain('setup');
+    expect(refused(r.out)).toBe(false);
+  });
+  it("a keyword argument's name is not a read of the name", () => {
+    // python3: prints {'g': 1} then after
+    const r = run("def foo(**kw):\n    return kw\nfoo(g=1)\nprint('after')\ndef g():\n    return 1");
+    expect(r.out).toContain('after');
+    expect(refused(r.out)).toBe(false);
+  });
+  it("a lambda's own parameter binds the name, so its body reads the parameter", () => {
+    // python3: prints 5
+    const r = run("f = lambda g: g\nprint(f(5))\ndef g():\n    return 1");
+    expect(r.out).toContain('5');
+    expect(refused(r.out)).toBe(false);
+  });
+});
+
+// A comprehension binds its own target for its own body, so `[g for g in range(3)]` above `def g` is a working program: python3
+// prints [0, 1, 2]. Measured before this was handled, all three shapes below were refused, which is the same over-refusal as the
+// timer callback one construct over.
+describe('a comprehension target binds the name for its own body', () => {
+  const refused = (out: string[]) => out.join('\n').includes(NAME_ERROR);
+  it('a list comprehension above its def', () => {
+    const r = run("[g for g in range(3)]\ndef g():\n    return 1\nprint('after')");
+    expect(r.out).toContain('after');
+    expect(refused(r.out)).toBe(false);
+  });
+  it('a dict comprehension above its def', () => {
+    const r = run("{g: 1 for g in range(2)}\ndef g():\n    return 1\nprint('after')");
+    expect(r.out).toContain('after');
+    expect(refused(r.out)).toBe(false);
+  });
+  it('a nested comprehension above its def', () => {
+    const r = run("[[g for g in range(2)] for _ in range(1)]\ndef g():\n    return 1\nprint('after')");
+    expect(r.out).toContain('after');
+    expect(refused(r.out)).toBe(false);
+  });
+});
