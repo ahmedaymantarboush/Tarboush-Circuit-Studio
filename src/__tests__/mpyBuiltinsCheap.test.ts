@@ -122,3 +122,49 @@ describe('a shape python3 rejects stops the program the same way', () => {
     });
   }
 });
+
+// repr of a text follows python3's quote and escape rule: single quotes unless the text holds a single quote and no
+// double quote, a backslash before the quote character, a backslash, a newline, a carriage return and a tab.
+const TEXT_REPR: Array<{ name: string; src: string; out: string[] }> = [
+ { name: "single quote inside", src: "print(repr(\"it's\"))", out: ["\"it's\""] },
+ { name: "double quote inside", src: "print(repr('say \"hi\"'))", out: ["'say \"hi\"'"] },
+ { name: "both quotes", src: "print(repr(\"it's \\\"x\\\"\"))", out: ["'it\\'s \"x\"'"] },
+ { name: "backslash", src: "print(repr(\"a\\\\b\"))", out: ["'a\\\\b'"] },
+ { name: "newline", src: "print(repr(\"a\\nb\"))", out: ["'a\\nb'"] },
+ { name: "inside a list", src: "print(repr([\"it's\"]))", out: ["[\"it's\"]"] },
+];
+for (const b of BOARDS) for (const c of TEXT_REPR) {
+  it('repr text: ' + c.name + ' on ' + b, () => expect(run(c.src, b).out).toEqual(c.out));
+}
+
+// A sum with a fractional addend is a float in python, and a whole-number float is shown here without the ".0":
+// the value is right, the text is the open float row, so the call must say so rather than print a quiet int.
+const FRACTIONAL: Array<{ name: string; src: string }> = [
+ { name: 'sum([1.5, 2.5]) is 4.0', src: 'print(sum([1.5, 2.5]))' },
+ { name: 'sum([0.5, 0.5]) is 1.0', src: 'print(sum([0.5, 0.5]))' }
+];
+for (const b of BOARDS) for (const c of FRACTIONAL) {
+  it('fractional sum: ' + c.name + ' on ' + b + ' says the text is a float', () => {
+    expect(run(c.src, b).notices.join('|')).toMatch(/float/);
+  });
+}
+
+// repr of a bool reaches a builtin as the number 1, so it cannot be told from an int here: loud, never a quiet 1.
+for (const b of BOARDS) {
+  it('repr(True) on ' + b + ': loud, never the number 1', () => {
+    const r = run('print(repr(True))', b);
+    expect(r.notices.join('|')).not.toBe('');
+    expect(r.out).toEqual([]);
+  });
+}
+
+// Known limits, pinned so they cannot change unnoticed. Each one is a shape the runtime cannot tell apart from an int
+// until the float-value row lands: an integer-valued float takes the int path. python3's answer is in the name.
+const KNOWN_LIMITS: Array<{ name: string; src: string; out: string[]; why: string }> = [
+ { name: 'sum([n]) with n = 5.0 prints 5, python3 prints 5.0', src: 'n = 5.0\nprint(sum([n]))', out: ['5'], why: 'an addend that is an integer-valued float is indistinguishable from an int' },
+ { name: 'hex(2.0) prints 0x2, python3 raises TypeError', src: 'print(hex(2.0))', out: ['0x2'], why: 'Number.isInteger(2.0) is true, so the int path is taken' },
+ { name: 'chr(65.0) prints A, python3 raises TypeError', src: 'print(chr(65.0))', out: ['A'], why: 'same: an integer-valued float looks like an int' }
+];
+for (const b of BOARDS) for (const c of KNOWN_LIMITS) {
+  it('known limit: ' + c.name + ' on ' + b + ' (' + c.why + ')', () => expect(run(c.src, b).out).toEqual(c.out));
+}
