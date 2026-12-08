@@ -2329,9 +2329,9 @@ export function rewriteTuples(line: string): string {
       // a group holding a lambda, or another top-level colon, is not a tuple this can wrap: `(lambda a, b: a * b)(2, 5)`
       const colon = guardOn('tuple-colon') && tupleTopColon(inner) >= 0;
       // a group starting with `lambda` also holds a top-level colon, so the colon guard covers it: measured by switching each
-      // guard off on its own, and the lambda-prefix and trailing-comma guards each changed nothing, so neither is a guard.
-      // The C parser takes a trailing comma in a call, so `__tuple(1,)` needs no strip.
-      const body = conv(inner).trim().replace(/,$/, '');
+      // guard off on its own, the lambda-prefix guard changed nothing and is not a guard. The trailing comma needs no strip
+      // either: the C parser takes `__tuple(1,)` (switching the strip off changed no case), so there is no strip here.
+      const body = conv(inner).trim();
       const isTuple = (guardOn('tuple-group-comma') ? comma : true) || (guardOn('tuple-empty-group') && inner.trim() === '');
       out += !afterValue && !colon && isTuple ? `__tuple(${body})` : '(' + conv(inner) + ')';
       i = j + 1;
@@ -2359,8 +2359,11 @@ export function rewriteTuples(line: string): string {
   // That line keeps the loud tuple note instead, which is what the note block below decides.
   // the lambda exclusion is its own guard: with it switched off, `return 1, lambda a, b: a` is wrapped and the line goes quiet,
   // which is the direction that must never happen and is exactly what this guard's mutation shows
+  // a top-level colon means a lambda (or something else this cannot wrap), and that test alone excludes every lambda, so the
+  // guard below carries the whole exclusion: tuple-lambda-wrap holds the bare-comma forms (`return 1, lambda a, b: a`,
+  // `x = 1, lambda a, b: a`) loud, and switching it off wraps them and makes them quiet
   const canWrap = (t: string): boolean => guardOn('tuple-bare-comma') && tupleTopComma(t) >= 0
-    && (!guardOn('tuple-lambda-wrap') || (!tupleIsLambdaOnly(t) && tupleTopColon(t) < 0));
+    && (!guardOn('tuple-lambda-wrap') || tupleTopColon(t) < 0);
   const rm = /^(\s*return\s+)(.*)$/.exec(out);
   if (rm && canWrap(rm[2])) return `${rm[1]}__tuple(${rm[2].trim()})`;
   const am = /^(\s*[A-Za-z_]\w*\s*=(?!=)\s*)(.*)$/.exec(out);
