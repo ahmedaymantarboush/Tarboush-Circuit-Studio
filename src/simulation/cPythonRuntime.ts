@@ -2092,6 +2092,35 @@ const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string 
 };
 
 /** Rewrite list literals [a, b] to __list(a, b) (index brackets stay), outside strings. A slice inside an index is flagged. */
+/** Every form python3's grammar allows for a float literal: digits with a point, an exponent, either with a sign or
+ *  underscores. A whole-number literal (`2`, `1_000`) is not one, and neither is a name or an expression. */
+const REPEAT_FLOAT_LITERAL = /^(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)$/;
+
+/** Strip balanced outer parentheses and a leading sign, then underscores, so `(-2_5.0e1)` reads as a literal. */
+function unwrapCountText(expr: string): string {
+  let t = expr.trim();
+  for (;;) {
+    if (t.startsWith('(') && t.endsWith(')')) {
+      const inner = t.slice(1, -1);
+      let depth = 0;
+      let balanced = true;
+      for (const c of inner) {
+        if ('([{'.includes(c)) depth++;
+        else if (')]}'.includes(c)) { depth--; if (depth < 0) { balanced = false; break; } }
+      }
+      if (balanced && depth === 0) { t = inner.trim(); continue; }
+    }
+    break;
+  }
+  if (t.startsWith('+') || t.startsWith('-')) t = t.slice(1).trim();
+  return t.replace(/_/g, '');
+}
+
+/** True when a repeat count is a float literal, in any form python3 accepts. */
+export function isFloatLiteralCount(expr: string): boolean {
+  return REPEAT_FLOAT_LITERAL.test(unwrapCountText(expr));
+}
+
 function rewriteLists(line: string): { text: string; slice: boolean } {
   let out = '';
   let q = '';
@@ -3656,7 +3685,10 @@ function transpileMicroPythonToCLike(src: string): string {
       if (/(?<![\w.])(?:max|min)\s*\((?:[^()]|\([^()]*\))*\b(?:key|default)\s*=(?!=)/.test(code)) emit('__note("max()/min() with key= or default= is not modelled; the keyword is read as an extra value, so the result is wrong");');
       if (!/^(def|class)\b/.test(trimmed)) { const m = /\b([A-Za-z_]\w*)\s*\((?:[^()]|\([^()]*\))*\b[A-Za-z_]\w*\s*=(?!=)/.exec(code); if (m && pyDefNames.has(m[1])) emit('__note("a keyword argument in a call to a function defined in the program is not modelled; arguments are bound by position, so the values can be wrong");'); }
       if (/^del\b/.test(trimmed) && !/^del\s+[A-Za-z_]\w*\s*\[[^\[\]:]+\]\s*$/.test(trimmed)) emit('__note("this del form is not modelled; nothing was deleted");');
-      if (/(?<![\w.])(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+/.test(code)) emit('__note("a float literal in exponent form (1e3): the simulator keeps no int/float types, so a whole-number value prints without the .0 MicroPython prints");');
+      // A repeat count that is an exponent-form literal is refused before it prints anything, so the note about how such a
+      // value prints would be a second notice for one refusal: one refusal, one note.
+      const exponentRepeatCount = /\[[^\[\]]*\]\s*\*\s*[+-]?\(*\s*(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+/.test(code);
+      if (!exponentRepeatCount && /(?<![\w.])(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+/.test(code)) emit('__note("a float literal in exponent form (1e3): the simulator keeps no int/float types, so a whole-number value prints without the .0 MicroPython prints");');
     }
     // `del x[i]` on a list is x.pop(i); 1_000 and 0o17 literals; math.pi and math.e
     if (/^del\s+[A-Za-z_]\w*\s*\[[^\[\]:]+\]\s*$/.test(trimmed)) inSrc = inSrc.replace(/^del\s+([A-Za-z_]\w*)\s*\[([^\[\]:]+)\]\s*$/, '$1.pop($2)');
@@ -3690,13 +3722,14 @@ function transpileMicroPythonToCLike(src: string): string {
     {
       const lr = rewriteLists(line);
       if (lr.text !== line) {
-        // the count is a whole number, a float literal or a name: `(\w+)` alone matched the `2` of `2.5` and dropped the `.5`, so a
-        // list repeated by a float literal was built with the truncated count and printed a list python3 never produces. A float
-        // literal is refused here, because a JS number has no float-ness left to check at runtime (`2.0` is `2`); a computed
-        // float (a division, a name) reaches the refusal in repeatList instead.
-        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*(\d+\.\d*(?:[eE][+-]?\d+)?|\w+)(?![\w(])/g, (m, body, cnt: string) => {
-          if (/^\d+\.\d*(?:[eE][+-]?\d+)?$/.test(cnt)) { emit('__note("a list repeats only by a whole number (TypeError in MicroPython); 0 was used");'); return '0'; }
-          return `__listrep(__list(${body}), ${cnt})`;
+        // The count is refused here when it is a float literal in any form python3's grammar allows, because a JS number has no
+        // float-ness left to check at runtime (`2.0` is `2`): digits with a point (`2.0`, `2.`, `.5`), an exponent (`1e2`,
+        // `2.0e1`), either with a sign or underscores, and any of those wrapped in parentheses. A computed float - a division, a
+        // call, a name - is not a literal and reaches the refusal in repeatList instead. This is an approximation and says so:
+        // a float that arrives by any other route is only refused when the runtime still has a value to test.
+        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*([+-]?(?:\((?:[^()]|\([^()]*\))*\)|[0-9A-Za-z_.]+))(?![0-9A-Za-z_(.])/g, (m, body, raw: string) => {
+          if (isFloatLiteralCount(raw)) { emit('__note("a list repeats only by a whole number (TypeError in MicroPython); 0 was used");'); return '0'; }
+          return `__listrep(__list(${body}), ${raw})`;
         });
       }
       if (lr.slice) emit('__note("slicing a list or string (x[a:b]) is not modelled; the value printed here is not the slice");');
