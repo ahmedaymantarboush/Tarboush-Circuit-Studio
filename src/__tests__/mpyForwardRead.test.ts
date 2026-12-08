@@ -119,6 +119,12 @@ describe('a comprehension target binds the name for its own body', () => {
     expect(r.out).toContain('after');
     expect(refused(r.out)).toBe(false);
   });
+  it('a filter clause naming a name that is not a target is refused, as python3 refuses it', () => {
+    const r = run("[g for g in range(3) if h]\ndef g():\n    return 1\nprint('after')\ndef h():\n    return 1");
+    // The name refused here is h, not g: NAME_ERROR names g, so this case asserts its own message.
+    expect(r.out.join('\n')).toContain("NameError: name 'h' is not defined");
+    expect(r.out.join('\n')).not.toContain('after');
+  });
   it("a comprehension's first iterable is a read of the name, so it is refused", () => {
     // python3: NameError: name 'g' is not defined. The target binds g for the body, not for the iterable that produces it.
     const r = run("[g for g in g]\ndef g():\n    return 1\nprint('after')");
