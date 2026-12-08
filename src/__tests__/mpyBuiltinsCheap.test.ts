@@ -302,3 +302,82 @@ for (const b of BOARDS) for (const c of TABLE_DIFFERS) {
 for (const b of BOARDS) {
   it('known limit: sum([2.0]) prints 2, python3 prints 2.0, on ' + b, () => expect(run('print(sum([2.0]))', b).out).toEqual(['2']));
 }
+
+// A range is not a number. python3 supports ==, !=, in, indexing and len on it, and raises TypeError for arithmetic, ordering,
+// abs and round; bool() is its length. Every expected value and every error sentence below was measured against python3
+// 3.10.12 on the same program, and each case runs on both boards.
+const RANGE_OPS: Array<{ name: string; src: string; out: string[] }> = [
+ { name: 'range(3) == range(3)', src: 'print(range(3) == range(3))', out: ['True'] },
+ { name: 'range(3) == range(0, 3), same sequence', src: 'print(range(3) == range(0, 3))', out: ['True'] },
+ { name: 'range(3) != range(4)', src: 'print(range(3) != range(4))', out: ['True'] },
+ { name: 'two empty ranges are equal', src: 'print(range(0) == range(0, 0))', out: ['True'] },
+ { name: 'every empty range is equal to every other', src: 'print(range(0) == range(5, 5))', out: ['True'] },
+ { name: 'a one-item range compares by its start alone', src: 'print(range(0, 1, 1) == range(0, 1, 2))', out: ['True'] },
+ { name: 'a range is never equal to a list', src: 'print(range(3) == [0, 1, 2])', out: ['False'] },
+ { name: 'a range is never equal to text', src: "print(range(3) == 'x')", out: ['False'] },
+ { name: 'bool(range(0)) is False', src: 'print(bool(range(0)))', out: ['False'] },
+ { name: 'bool(range(1)) is True', src: 'print(bool(range(1)))', out: ['True'] },
+ { name: 'not range(0) is True', src: 'print(not range(0))', out: ['True'] },
+ { name: 'a non-empty range is truthy in or', src: 'print(range(3) or 7)', out: ['range(0, 3)'] },
+ { name: 'min(range(3)) is 0', src: 'print(min(range(3)))', out: ['0'] },
+ { name: 'max(range(3)) is 2', src: 'print(max(range(3)))', out: ['2'] },
+ { name: 'min of a descending range is its last item', src: 'print(min(range(10, 0, -2)))', out: ['2'] },
+ { name: 'max of a descending range is its first item', src: 'print(max(range(10, 0, -2)))', out: ['10'] },
+ { name: 'str(range(3)) is python3 repr', src: 'print(str(range(3)))', out: ['range(0, 3)'] },
+ { name: 'repr(range(3)) is python3 repr', src: 'print(repr(range(3)))', out: ['range(0, 3)'] },
+ { name: 'sorted(range(3)) walks it', src: 'print(sorted(range(3)))', out: ['[0, 1, 2]'] },
+ { name: 'a bool index is a whole number to python', src: 'print(range(3)[True])', out: ['1'] },
+ { name: 'range(3) in a list of lists is False', src: 'print(range(3) in [[0, 1, 2]])', out: ['False'] },
+];
+for (const b of BOARDS) for (const c of RANGE_OPS) {
+  it('range is not a number: ' + c.name + ' on ' + b + ' (python3: ' + c.out.join(' / ') + ')', () => {
+    const r = run(c.src, b);
+    expect(r.out).toEqual(c.out);
+    expect(r.notices.join('|')).not.toMatch(/not modelled|not implemented|could not run|did not model this fully/);
+  });
+}
+
+// python3's own sentence for each of these, so the halt says what a real board would say.
+const RANGE_RAISES: Array<{ name: string; src: string; exc: string; text: RegExp }> = [
+ { name: 'range(5)[1.5]', src: 'print(range(5)[1.5])', exc: 'TypeError', text: /range indices must be integers or slices, not float/ },
+ { name: 'range(3) + range(3)', src: 'print(range(3) + range(3))', exc: 'TypeError', text: /unsupported operand type\(s\) for \+: 'range' and 'range'/ },
+ { name: 'range(3) * 2', src: 'print(range(3) * 2)', exc: 'TypeError', text: /unsupported operand type\(s\) for \*: 'range' and 'int'/ },
+ { name: 'range(3) % 2', src: 'print(range(3) % 2)', exc: 'TypeError', text: /unsupported operand type\(s\) for %: 'range' and 'int'/ },
+ { name: 'range(3) / 2', src: 'print(range(3) / 2)', exc: 'TypeError', text: /unsupported operand type\(s\) for \/: 'range' and 'int'/ },
+ { name: 'range(3) < range(4)', src: 'print(range(3) < range(4))', exc: 'TypeError', text: /'<' not supported between instances of 'range' and 'range'/ },
+ { name: 'abs(range(3))', src: 'print(abs(range(3)))', exc: 'TypeError', text: /bad operand type for abs\(\): 'range'/ },
+ { name: 'min(range(0))', src: 'print(min(range(0)))', exc: 'ValueError', text: /min\(\) arg is an empty sequence/ },
+ { name: 'max(range(0))', src: 'print(max(range(0)))', exc: 'ValueError', text: /max\(\) arg is an empty sequence/ },
+ { name: 'range("a") names str, not float', src: "print(range('a'))", exc: 'TypeError', text: /'str' object cannot be interpreted as an integer/ },
+];
+for (const b of BOARDS) for (const c of RANGE_RAISES) {
+  it('range refuses what python3 refuses: ' + c.name + ' on ' + b, () => {
+    const r = run(c.src, b);
+    expect(r.out.join('|')).toMatch(new RegExp(c.exc));
+    expect(r.out.join('|')).toMatch(c.text);
+  });
+}
+
+// The shapes that stay loud, each with the reason a value is not claimed: a rounding, a hash, the format machinery, a slice
+// of a range, enumerate over a range literal, and a range too long to walk.
+const RANGE_LOUD: Array<{ name: string; src: string }> = [
+ { name: 'round(range(3))', src: 'print(round(range(3)))' },
+ { name: 'hash(range(3))', src: 'print(hash(range(3)))' },
+ { name: "format of a range in '{}'", src: "print('{}'.format(range(3)))" },
+ { name: 'a slice of a range', src: 'print(range(10)[2:5])' },
+ { name: 'enumerate over a range literal', src: 'for i, c in enumerate(range(3)):\n    print(i, c)' },
+ { name: 'tuple(range(3)) waits on the tuple row', src: 'print(tuple(range(3)))' },
+ { name: 'sum over a range too long to walk', src: 'print(sum(range(200000)))' },
+ { name: 'list over a range too long to walk', src: 'print(list(range(200000)))' },
+];
+for (const b of BOARDS) for (const c of RANGE_LOUD) {
+  it('range stays loud where a value is not claimed: ' + c.name + ' on ' + b, () => expect(run(c.src, b).notices.join('|')).not.toBe(''));
+}
+// The walk cap notice says why: the length, not a missing range value.
+for (const b of BOARDS) {
+  it('the walk-cap notice names the cap, not a missing range value, on ' + b, () => {
+    const n = run('print(sum(range(200000)))', b).notices.join('|');
+    expect(n).toMatch(/range longer than 100000 items is not walked/);
+    expect(n).not.toMatch(/range or a generator is not a value yet/);
+  });
+}

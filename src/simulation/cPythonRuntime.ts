@@ -345,6 +345,16 @@ class PyRange {
     if (this.step > 0 ? x < this.start || x >= this.stop : x > this.start || x <= this.stop) return false;
     return (x - this.start) % this.step === 0;
   }
+  /** python3's range equality: the same sequence. Empty ranges are equal to each other, a one-item range compares by its
+   * start alone, and otherwise the start and the step must match. */
+  equals(o: any): boolean {
+    if (!(o instanceof PyRange)) return false;
+    if (this.length !== o.length) return false;
+    if (this.length === 0) return true;
+    if (this.start !== o.start) return false;
+    if (this.length === 1) return true;
+    return this.step === o.step;
+  }
   toString(): string { return this.step === 1 ? `range(${this.start}, ${this.stop})` : `range(${this.start}, ${this.stop}, ${this.step})`; }
 }
 /** python's repr of a bytes value: printable ASCII stays, the quote and the backslash are escaped, the rest is \\xNN. The quote
@@ -7406,6 +7416,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const same = typeof l === 'boolean' || typeof r === 'boolean' ? typeof l === typeof r && l === r : Array.isArray(l) || Array.isArray(r) ? l === r : charEq(l, r);
           return this.pyb((expr.op === '===') === same);
         }
+        // a range is not a number: python3 supports ==, != and in on it and raises TypeError for every other operator. Without
+        // this guard the numeric fall-through below gives a quiet NaN for + - * / // % ** and a wrong True for < > <= >=.
+        if (this.languageMode === 'micropython' && (l instanceof PyRange || r instanceof PyRange) && expr.op !== '==' && expr.op !== '!=') {
+          // python3 has two sentences for this: ordering says "'<' not supported between instances of ...", arithmetic says
+          // "unsupported operand type(s) for +: ...". Both were measured, so each operator gets its own.
+          return ['<', '<=', '>', '>='].includes(expr.op)
+            ? this.pyErr('TypeError', `'${expr.op}' not supported between instances of '${pyValueTypeName(l)}' and '${pyValueTypeName(r)}'`)
+            : this.pyErr('TypeError', `unsupported operand type(s) for ${expr.op}: '${pyValueTypeName(l)}' and '${pyValueTypeName(r)}'`);
+        }
         if (['<', '<=', '>', '>=', '==', '!='].includes(expr.op)) {
           // usual arithmetic conversions: a signed operand compared with an unsigned one is converted to unsigned
           const u = this.unsignedOperands(expr, l, r, scope);
@@ -7625,8 +7644,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
         if (isPyList(obj) && Number.isInteger(idx) && idx < 0 && idx >= -obj.length) return obj[obj.length + idx];
         if (isPyList(obj) && Number.isInteger(idx) && (idx < 0 || idx >= obj.length)) return this.pyErr('IndexError', 'list index out of range');
-        if (obj instanceof PyRange && Number.isInteger(idx)) {
-          // python indexes a range like a sequence of its values, negative indexes from the end, and raises IndexError outside
+        if (obj instanceof PyRange) {
+          // python indexes a range like a sequence of its values, negative indexes from the end, and raises IndexError outside;
+          // a non-integer index is a TypeError, and the fall-through below would return a quiet 0 for it
+          if (!Number.isInteger(idx)) return this.pyErr('TypeError', `range indices must be integers or slices, not ${pyValueTypeName(idx)}`);
           const k = idx < 0 ? idx + obj.length : idx;
           if (k < 0 || k >= obj.length) return this.pyErr('IndexError', 'range object index out of range');
           return obj.at(k);
@@ -8031,6 +8052,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private truthy(v: unknown): boolean {
     if (this.languageMode === 'micropython' && v instanceof PyBytes) return v.length > 0;
     if (this.languageMode === 'micropython' && isPyList(v)) return v.length > 0;
+    if (this.languageMode === 'micropython' && v instanceof PyRange) return v.length > 0;
     return Boolean(v);
   }
   private listOp(op: string, l: any, r: any): any {
@@ -8252,7 +8274,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (name === '__mconst' && this.languageMode === 'micropython') return args[0] === 1 ? Infinity : NaN; // math.inf and math.nan
     if (name === 'str' && this.languageMode === 'micropython' && !this.functions.has('str') && args.length <= 1) {
       const v = args[0];
-      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : typeof v === 'number' ? mpyNumText(v) : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
+      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : v instanceof PyRange ? v.toString() : typeof v === 'number' ? mpyNumText(v) : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
     }
     if (Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, name) && this.languageMode === 'micropython' && !this.functions.has(name)) {
       const t = (a: any): string => (typeof a === 'string' ? a : a instanceof CChar ? String.fromCharCode(a.num()) : a === undefined ? 'None' : isPyList(a) ? pyRepr(a) : String(a));
@@ -8296,6 +8318,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return this.repeatList(args[0] as any[], Number(args[1]));
       }
       if (name === 'abs' && args[0] instanceof PyBytes) return this.pyBytesOp('abs');
+      // abs(range(3)) is a TypeError in python3, and without this the operand went through Math.abs and printed NaN
+      if (name === 'abs' && args[0] instanceof PyRange) return this.pyErr('TypeError', "bad operand type for abs(): 'range'");
       // min and max of a bytes value are its smallest and largest byte, as python gives (min(b"ab") is 97); anything else with a bytes
       // operand is a TypeError, and without these two lines the operand went through Number() and printed NaN
       if ((name === 'max' || name === 'min') && args.length === 1 && args[0] instanceof PyBytes) {
@@ -8304,6 +8328,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         let best = d.charCodeAt(0);
         for (const ch of d) { const c = ch.charCodeAt(0); if (name === 'max' ? c > best : c < best) best = c; }
         return best;
+      }
+      // min(range(3)) is 0 and max(range(10, 0, -2)) is 10, the ends python3 gives; an empty range is a ValueError, as python3 says
+      if ((name === 'max' || name === 'min') && args.length === 1 && args[0] instanceof PyRange) {
+        const g = args[0] as PyRange;
+        if (!g.length) return this.pyErr('ValueError', `${name}() arg is an empty sequence`);
+        return name === 'max' ? (g.step > 0 ? g.at(g.length - 1) : g.start) : (g.step > 0 ? g.start : g.at(g.length - 1));
       }
       // min(b"ab", b"cd") is b'ab' in python, a value this model does not produce, so it says so rather than claiming a TypeError
       if ((name === 'max' || name === 'min') && args.some((a) => a instanceof PyBytes)) return this.libcFail(name, `${name}() over a bytes value and another operand is not modelled; 0 was returned`, 0);
@@ -8536,7 +8566,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // python3's range(): one to three whole-number arguments, stop only when there is one, and a step of 0 is a ValueError.
         if (args.length < 1) return this.pyErr('TypeError', `range expected at least 1 argument, got ${args.length}`);
         if (args.length > 3) return this.pyErr('TypeError', `range expected at most 3 arguments, got ${args.length}`);
-        if (!args.every((v: any) => typeof v === 'number' && Number.isInteger(v))) return this.pyErr('TypeError', "'float' object cannot be interpreted as an integer");
+        if (!args.every((v: any) => typeof v === 'number' && Number.isInteger(v))) return this.pyErr('TypeError', `'${pyValueTypeName(args.find((v: any) => !(typeof v === 'number' && Number.isInteger(v))))}' object cannot be interpreted as an integer`);
         const [r1, r2, r3] = args as number[];
         const start = args.length === 1 ? 0 : r1;
         const stop = args.length === 1 ? r1 : r2;
@@ -8546,7 +8576,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (name === 'sum') {
         const items = pyItems(args[0]);
-        if (!items) return this.libcFail('sum', 'sum() of this value is not modelled (a range or a generator is not a value yet); 0 was returned', 0);
+        if (!items) return this.libcFail('sum', 'sum() of this value is not modelled (a range longer than 100000 items is not walked, and a generator is not a value yet); 0 was returned', 0);
         let acc: any = args.length > 1 ? args[1] : 0;
         if (typeof acc !== 'number') return this.libcFail('sum', 'sum() whose start value is not a number is not modelled; 0 was returned', 0);
         let fractional = !Number.isInteger(acc);
@@ -8603,7 +8633,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const empty = mkList([]);
         if (args.length === 0) return empty;
         const items = pyItems(args[0]);
-        if (!items) return this.libcFail(name, 'list() of this value is not modelled; an empty list was returned', empty);
+        if (!items) return this.libcFail(name, 'list() of this value is not modelled (a range longer than 100000 items is not walked, and a generator is not a value yet); an empty list was returned', empty);
         if (items.length > MAX_PY_LIST) return this.listFull(name, empty);
         return mkList(items.slice());
       }
@@ -8629,6 +8659,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         if (typeof v === 'string' || v instanceof CChar) return pyStrRepr(v instanceof CChar ? String(v) : v);
         if (isPyList(v) || v === undefined || v instanceof PyBytes) return pyRepr(v);
+        if (v instanceof PyRange) return v.toString(); // python3's repr of a range is the same text str gives
         return this.libcFail('repr', 'repr() of this value is not modelled; an empty text was returned', '');
       }
     }
@@ -10612,7 +10643,20 @@ function toCharValue(v: unknown): unknown {
 }
 
 /** C equality where a char is involved: char vs char compares bytes; char vs number compares the char's numeric value (signed on AVR: 200 is -56); a one-char string compares by code. */
+/** python3's name for a value, for a TypeError sentence: the message must say 'str' where the value is text, not 'float'. */
+function pyValueTypeName(v: any): string {
+  if (v instanceof PyRange) return 'range';
+  if (v instanceof PyBytes) return 'bytes';
+  if (v instanceof CChar || typeof v === 'string') return 'str';
+  if (typeof v === 'boolean') return 'bool';
+  if (typeof v === 'number') return Number.isInteger(v) ? 'int' : 'float';
+  if (Array.isArray(v) || isPyList(v)) return 'list';
+  if (v === undefined || v === null) return 'NoneType';
+  return 'object';
+}
+
 function charEq(l: unknown, r: unknown): boolean {
+  if (l instanceof PyRange || r instanceof PyRange) return l instanceof PyRange && r instanceof PyRange && l.equals(r);
   if (l instanceof PyBytes || r instanceof PyBytes) return l instanceof PyBytes && r instanceof PyBytes && l.data === r.data;
   if (!(l instanceof CChar) && !(r instanceof CChar)) return l == r;
   if (l instanceof CChar && r instanceof CChar) return l.code === r.code;
