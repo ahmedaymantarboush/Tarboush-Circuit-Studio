@@ -32,12 +32,13 @@ function run(body: string) {
 }
 
 describe('a runtime notice claims only what the site checked', () => {
-  it('print(range()) reports a modelling shortfall, not a failed run', () => {
-    const { notes, summaries } = run("print('a')\nprint(range())\nprint('b')"); // python3: TypeError, range expected at least 1 argument
-    expect(notes.length).toBeGreaterThan(0);
-    expect(notes.join(' | ')).toContain('did not model this fully');
-    expect(notes.join(' | ')).not.toContain('not wrong for real hardware');
-    expect(summaries.join(' | ')).not.toContain('could not run');
+  // print(range()) was the measured example of "nothing was called; the arguments were wrong". range() is a value now and
+  // python3 raises TypeError for no arguments, so this is a halt with python3's own sentence rather than a modelling notice.
+  it('print(range()) raises TypeError with python3\'s sentence, not a modelling notice', () => {
+    const { out, notes } = run("print('a')\nprint(range())\nprint('b')"); // python3: TypeError, range expected at least 1 argument
+    expect(out[0]).toBe('a');
+    expect(out.join(' | ')).toContain('TypeError: range expected at least 1 argument, got 0');
+    expect(notes.join(' | ')).not.toContain('did not model this fully');
   });
 
   // The note and the value are pinned in the same case, because a note-only assertion lets the value drift and a value-only

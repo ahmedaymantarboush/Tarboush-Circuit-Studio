@@ -349,8 +349,6 @@ const CASES: Array<{ name: string; src: string; out: string[] }> = [
  }
 ];
 const LOUD: Record<string, string> = {
- "range_name": "r = range(3)\nfor i, x in zip(r, [5, 6, 7]):\n    print(i, x)",
- "range_name_second": "r = range(3)\nfor x, i in zip([5, 6, 7], r):\n    print(x, i)",
  "float_stop_lit": "for i, x in zip(range(2.5), [5, 6, 7]):\n    print(i, x)",
  "float_stop_whole_lit": "for i, x in zip(range(3.0), [5, 6, 7]):\n    print(i, x)",
  "float_start_lit": "for i, x in zip(range(0.5, 3), [5, 6, 7]):\n    print(i, x)",
@@ -403,6 +401,20 @@ describe('for ... in zip(range(...), ...)', () => {
       expect(r.notices, 'a modelled shape raises no notice').toBe('');
     });
   }
+});
+
+// range() is a value now (fw-mpy-builtins-not-implemented): a range held in a name zips on either side with python3's items.
+describe('a range held in a name zips', () => {
+  for (const b of BOARDS) it('range_name on ' + b + ' (python3: 0 5 / 1 6 / 2 7)', () => {
+    const r = run('r = range(3)\nfor i, x in zip(r, [5, 6, 7]):\n    print(i, x)', b);
+    expect(r.out).toEqual(['0 5', '1 6', '2 7']);
+    expect(r.notices).toBe('');
+  });
+  for (const b of BOARDS) it('range_name_second on ' + b + ' (python3: 5 0 / 6 1 / 7 2)', () => {
+    const r = run('r = range(3)\nfor x, i in zip([5, 6, 7], r):\n    print(x, i)', b);
+    expect(r.out).toEqual(['5 0', '6 1', '7 2']);
+    expect(r.notices).toBe('');
+  });
 });
 
 describe('range shapes in zip that are not modelled stay loud', () => {

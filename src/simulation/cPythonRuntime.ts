@@ -8534,7 +8534,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const pyItems = (v: any): any[] | undefined => (isPyList(v) ? v : Array.isArray(v) ? v : v instanceof PyBytes ? Array.from(v.data).map((ch: string) => ch.charCodeAt(0)) : v instanceof PyRange ? (v.length > 100000 ? undefined : Array.from({ length: v.length }, (_x, k) => v.at(k))) : typeof v === 'string' ? [...v].map((ch) => new CChar(ch.codePointAt(0)!)) : undefined);
       if (name === 'range') {
         // python3's range(): one to three whole-number arguments, stop only when there is one, and a step of 0 is a ValueError.
-        if (args.length < 1 || args.length > 3) return this.pyErr('TypeError', `range expected at most 3 arguments, got ${args.length}`);
+        if (args.length < 1) return this.pyErr('TypeError', `range expected at least 1 argument, got ${args.length}`);
+        if (args.length > 3) return this.pyErr('TypeError', `range expected at most 3 arguments, got ${args.length}`);
         if (!args.every((v: any) => typeof v === 'number' && Number.isInteger(v))) return this.pyErr('TypeError', "'float' object cannot be interpreted as an integer");
         const [r1, r2, r3] = args as number[];
         const start = args.length === 1 ? 0 : r1;

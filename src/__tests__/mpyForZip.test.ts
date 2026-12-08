@@ -373,7 +373,6 @@ const LOUD: Record<string, string> = {
  "list_times": "for x, y in zip([0] * 2, [1, 2]):\n    print(x, y)",
  "list_index_after": "for x, y in zip([1, 2][0], [1]):\n    print(x, y)",
  "tuple_name": "a = (1, 2)\nb = [3, 4]\nfor x, y in zip(a, b):\n    print(x, y)",
- "range_name": "r = range(2)\nfor x, y in zip(r, [3, 4]):\n    print(x, y)",
  "dict_name": "d = {1: 2}\nfor x, y in zip(d, [3]):\n    print(x, y)",
  "comp": "for x, y in zip([i for i in range(2)], [3, 4]):\n    print(x, y)",
  "gen": "g = (i for i in range(2))\nfor x, y in zip(g, [3, 4]):\n    print(x, y)",
@@ -408,6 +407,15 @@ describe('for ... in zip(...)', () => {
   for (const b of BOARDS) for (const c of CASES) {
     it(`${c.name} on ${b} (python3: ${c.out.join(' / ')})`, () => expect(run(c.src, b).out).toEqual(c.out));
   }
+});
+
+// range() is a value now (fw-mpy-builtins-not-implemented), so a range held in a name zips with python3's items.
+describe('a range held in a name zips', () => {
+  for (const b of BOARDS) it('range_name on ' + b + ' (python3: 0 3 / 1 4)', () => {
+    const r = run('r = range(2)\nfor x, y in zip(r, [3, 4]):\n    print(x, y)', b);
+    expect(r.out).toEqual(['0 3', '1 4']);
+    expect(r.notices).toBe('');
+  });
 });
 
 describe('zip shapes that are not modelled stay loud', () => {

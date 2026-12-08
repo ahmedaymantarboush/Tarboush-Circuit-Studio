@@ -219,7 +219,6 @@ const LOUD: Record<string, string> = {
  "float_from_function": "def g():\n    return 1.5\nfor i, v in enumerate([5, 6], g()):\n    print(i, v)",
  "index_is_item": "for a, a in enumerate([5, 6]):\n    print(a)",
  "tuple_name": "t = (5, 6)\nfor i, c in enumerate(t):\n    print(i, c)",
- "range_name": "r = range(3)\nfor i, c in enumerate(r):\n    print(i, c)",
  "dict_name": "d = {\"a\": 1}\nfor i, k in enumerate(d):\n    print(i, k)",
  "set_name": "s = {7}\nfor i, k in enumerate(s):\n    print(i, k)",
  "gen_name": "g = (x for x in range(2))\nfor i, k in enumerate(g):\n    print(i, k)",
@@ -233,6 +232,15 @@ describe('for ... in enumerate(...)', () => {
   for (const b of BOARDS) for (const c of CASES) {
     it(`${c.name} on ${b} (python3: ${c.out.join(' / ')})`, () => expect(run(c.src, b).out).toEqual(c.out));
   }
+});
+
+// range() is a value now (fw-mpy-builtins-not-implemented), so a range held in a name enumerates python3's items.
+describe('a range held in a name enumerates', () => {
+  for (const b of BOARDS) it('range_name on ' + b + ' (python3: 0 0 / 1 1 / 2 2)', () => {
+    const r = run('r = range(3)\nfor i, c in enumerate(r):\n    print(i, c)', b);
+    expect(r.out).toEqual(['0 0', '1 1', '2 2']);
+    expect(r.notices).toBe('');
+  });
 });
 
 describe('enumerate shapes that are not modelled stay loud', () => {

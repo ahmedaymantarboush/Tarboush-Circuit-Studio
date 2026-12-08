@@ -58,7 +58,7 @@ describe('handlers for errors the simulator never raises, and str() of a number'
 // A value the simulator cannot compute (an unmodelled call or operator, always named loudly) is a fallback 0. python3 runs every program below to the end, so
 // the program must go on with a notice, never stop on an AssertionError or ZeroDivisionError that the fallback caused.
 describe('a fallback value never turns into a halt', () => {
-  const ASSERTS = ["isinstance(5, int)", "callable(print)", "hasattr(print, 'x')", "(1, 2)", "math.hypot(3, 4) == 5", "divmod(7, 2) == (3, 1)", "list(range(3)) == [0, 1, 2]", "range(3)[1] == 1", "'%d' % 5 == '5'", "(lambda: (1, 2))() == (1, 2)"];
+  const ASSERTS = ["isinstance(5, int)", "callable(print)", "hasattr(print, 'x')", "(1, 2)", "math.hypot(3, 4) == 5", "divmod(7, 2) == (3, 1)", "'%d' % 5 == '5'", "(lambda: (1, 2))() == (1, 2)"];
   for (const a of ASSERTS) it(`assert ${a} goes on`, () => {
     const r = run(`import math\nassert ${a}\nprint('after')`);
     expect(r.out).toEqual(['after']);
@@ -71,12 +71,17 @@ describe('a fallback value never turns into a halt', () => {
     expect(r.out).toEqual(['after']);
     expect(r.notices.join('|')).not.toMatch(/not judged|not implemented|could not run|did not model this fully|tuple/);
   });
-  const DIVS = ["print(7 % len(list(range(3))))"];
-  for (const d of DIVS) it(`${d.split('\n').pop()} goes on`, () => {
-    const r = run(`${d}\nprint('after')`);
-    expect(r.out[r.out.length - 1]).toBe('after');
-    expect(r.out.join('|')).not.toMatch(/Traceback|ZeroDivision/);
-    expect(r.notices.some((x) => /could not compute|not implemented|could not run|did not model this fully/.test(x))).toBe(true);
+  // range() is a value now, so these three shapes compute python3's answer instead of resting on a fallback: the asserts are
+  // judged true and 7 % 3 is 1, so the program goes on with no notice at all.
+  for (const a of ["list(range(3)) == [0, 1, 2]", "range(3)[1] == 1"]) it(`assert ${a} is judged now, so it goes on with no notice`, () => {
+    const r = run(`assert ${a}\nprint('after')`);
+    expect(r.out).toEqual(['after']);
+    expect(r.notices.join('|')).not.toMatch(/not judged|not implemented|could not run|did not model this fully|tuple/);
+  });
+  it('print(7 % len(list(range(3)))) computes 1 now, so it goes on with no notice', () => {
+    const r = run("print(7 % len(list(range(3))))\nprint('after')");
+    expect(r.out).toEqual(['1', 'after']);
+    expect(r.notices.join('|')).not.toMatch(/could not compute|not implemented|could not run|did not model this fully/);
   });
   // 10 / math.floor(2.5) is 5.0, a whole-number float: the value is right and only the way it is shown differs, so it is not a
   // fallback value and does not belong in DIVS. Pinned here as a value-right case instead of widening the DIVS regex to accept it.
