@@ -2524,6 +2524,39 @@
       "evidence": "src/__tests__/mpyForwardCall.test.ts",
       "nextStep": "Out of reach of a line-local check: it needs to know which names hold a lambda and that indexing one then calling it runs the body. Treat it as part of fw-mpy-forward-call-in-a-lambda-that-runs-on-the-line - the same limitation, a deferred body a callee runs - rather than a separate rule, and do not spend a line scan on it.",
       "added": "2026-12-08"
+    },
+    {
+      "id": "fw-mpy-name-bound-by-assignment-above-its-def-refused",
+      "area": "firmware",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "summary": "A name bound by an assignment is refused when a later line defines the same name as a function: `g = lambda: 1` / `print(g())` / `def g(): return 1` prints `1` in python3, because the assignment binds g before the read, and the simulator stops with `NameError: name 'g' is not defined` and prints no `1`. Measured on this branch. The refusal exempts a name only when it is the target of the line being read (`name =`), so an earlier binding of the same name never enters it, and the def-later check fires on the def's name alone. A working program is refused, which is the damaging direction.",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "The check needs the names bound earlier in the module - assignment targets, for targets, with-as, except-as, imports - before it treats a def-later name as unbound; the scan that builds defLineOf is the place to record them. Fix separately from the forward-read chain, which narrows exemptions rather than widening them.",
+      "added": "2026-12-08"
+    },
+    {
+      "id": "fw-mpy-fstring-read-above-its-def-reads-zero",
+      "area": "firmware",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "summary": "A name read inside an f-string above its def is not refused: `x = f'{g}'` / `print('after')` / `def g(): return 1` raises NameError in python3, and the simulator prints `after` with the notice 'g: the simulator has no assignment for this name' and reads the value as 0. Measured on this branch. The read scan works on the source line, where the name sits inside the string literal, so it does not see a read there; the value comes from the runtime name table, which reports the unassigned name and carries on. That mechanism is inferred from the two notices rather than traced in the code.",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Walk f-string replacement fields as code, so a name inside `{...}` is a read for both the refusal and the value. Shares the f-string handling with the float-literal row, and the two should be read together.",
+      "added": "2026-12-08"
+    },
+    {
+      "id": "fw-mpy-class-base-above-its-def-not-refused",
+      "area": "firmware",
+      "severity": "low",
+      "status": "open",
+      "owner": "firmware",
+      "summary": "A class base defined later is not refused: `class C(g):` / `pass` / `print('after')` / `def g(): return 1` raises NameError in python3, and the simulator prints `after` with the notice 'the base class g of C is not modelled'. Measured on this branch. A class definition is not modelled, so the base is reported as a modelling gap instead of being evaluated, and the read of g is never seen.",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Not a read-refusal defect: the class statement short-circuits before evaluation. Closing it belongs with class-body modelling, which is a larger gap than this row.",
+      "added": "2026-12-08"
     }
   ]
 }
