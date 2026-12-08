@@ -195,26 +195,48 @@ for (const b of BOARDS) for (const src of ['print(sorted([3, 1], reverse=True))'
 }
 
 // A text that holds a character above 0xffff can come only from a source literal now that chr() above 0xffff is loud again.
-// The character read keeps 8 bits, so every read of that character is loud and none prints a plausible wrong character, and
-// len counts UTF-16 units there (4 for one astral character) where python3 counts code points (3), so len is loud as well.
+// Every read of it is loud: the character read keeps 8 bits, len counts UTF-16 units (4) where python3 counts code points
+// (3), and a slice would cut the pair in half. Each pin names the one notice it expects, so none can pass on a neighbouring
+// notice: the len notice says "a text that holds a character above 0xffff", the read notice says "reading a character above
+// 0xff", and the slice notice says "a slice of a text that holds a character above 0xffff".
 const ASTRAL = "s = 'a\\U0001F600b'";
+const LEN_NOTICE = /len\(\) of a text that holds a character above 0xffff counts UTF-16 units here, not code points; 0 was returned/;
+const READ_NOTICE = /reading a character above 0xff/;
+const SLICE_NOTICE = /a slice of a text that holds a character above 0xffff is not modelled/;
 for (const b of BOARDS) {
   it('astral text: s[len(s)-1] prints b as python3 does, and len says it counted units, on ' + b, () => {
     const r = run(ASTRAL + '\nprint(s[len(s)-1])', b);
     expect(r.out).toEqual(['b']);
-    expect(r.notices.join('|')).toMatch(/counts UTF-16 units/);
+    expect(r.notices.join('|')).toMatch(LEN_NOTICE);
   });
-  it('astral text: the loop over it is loud, never a wrong character, on ' + b, () => {
+  // The loop takes its count from len(), which is loud and returns 0, so the body never runs, the program prints nothing,
+  // and the only notice names len() rather than the loop. python3 prints a, the emoji, b.
+  it('astral text: the loop prints nothing and says len() counted units, on ' + b, () => {
     const r = run(ASTRAL + '\nfor ch in s:\n    print(ch)', b);
-    expect(r.notices.join('|')).toMatch(/character above 0xff/);
+    expect(r.out).toEqual([]);
+    expect(r.notices.join('|')).toMatch(LEN_NOTICE);
+    expect(r.notices.join('|')).not.toMatch(READ_NOTICE);
   });
   it('astral text: s[1] is loud, never the low byte of a surrogate, on ' + b, () => {
     const r = run(ASTRAL + '\nprint(s[1])', b);
-    expect(r.notices.join('|')).toMatch(/character above 0xff/);
+    expect(r.notices.join('|')).toMatch(READ_NOTICE);
     expect(r.out).not.toEqual(['=']);
   });
   it('astral text: len(s) is loud, python3 says 3, on ' + b, () => {
-    expect(run(ASTRAL + '\nprint(len(s))', b).notices.join('|')).toMatch(/counts UTF-16 units/);
+    expect(run(ASTRAL + '\nprint(len(s))', b).notices.join('|')).toMatch(LEN_NOTICE);
+  });
+  it('astral text: s[1:3] is loud, never the emoji alone where python3 gives the emoji and b, on ' + b, () => {
+    const r = run(ASTRAL + '\nprint(s[1:3])', b);
+    expect(r.notices.join('|')).toMatch(SLICE_NOTICE);
+  });
+  it('astral text: s[:2] is loud, never a lone high surrogate, on ' + b, () => {
+    const r = run(ASTRAL + '\nprint(s[:2])', b);
+    expect(r.notices.join('|')).toMatch(SLICE_NOTICE);
+  });
+  it('a slice of a text up to 0xff is silent and right: h\u00e9llo[1:3] is \u00e9l, on ' + b, () => {
+    const r = run("print('h\u00e9llo'[1:3])", b);
+    expect(r.out).toEqual(['\u00e9l']);
+    expect(r.notices.join('|')).toBe('');
   });
   it('chr above 0xffff stays loud, python3 gives the character, on ' + b, () => {
     expect(run('print(chr(0x1F600))', b).notices.join('|')).toMatch(/chr\(\) above 0xffff/);
