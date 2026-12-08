@@ -7653,6 +7653,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return mkChar(cu);
         }
         if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
+        // the same operand-kind rule for a list: python3 raises TypeError for an index that is not an int, and the branches
+        // below returned 0 for a float index and read a text index as its character code (97 is in range, so it returned a
+        // plausible wrong value rather than raising)
+        if (isPyList(obj) && this.languageMode === 'micropython') {
+          const listIdxLike = typeof rawIdx === 'boolean' || (typeof rawIdx === 'number' && Number.isInteger(rawIdx));
+          if (!listIdxLike) return this.pyErr('TypeError', `list indices must be integers or slices, not ${pyValueTypeName(rawIdx)}`);
+        }
         if (isPyList(obj) && Number.isInteger(idx) && idx < 0 && idx >= -obj.length) return obj[obj.length + idx];
         if (isPyList(obj) && Number.isInteger(idx) && (idx < 0 || idx >= obj.length)) return this.pyErr('IndexError', 'list index out of range');
         if (obj instanceof PyRange) {

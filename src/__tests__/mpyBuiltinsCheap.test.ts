@@ -395,6 +395,25 @@ const RANGE_LOUD: Array<{ name: string; src: string }> = [
 for (const b of BOARDS) for (const c of RANGE_LOUD) {
   it('range stays loud where a value is not claimed: ' + c.name + ' on ' + b, () => expect(run(c.src, b).notices.join('|')).not.toBe(''));
 }
+// The same operand-kind rule for a list: python3 raises TypeError for any index that is not an int, where the runtime
+// returned 0 for a float index and read a text index as its character code. A bool is an int, so [1, 2, 3][True] is 2.
+const LIST_INDEX_RAISES: Array<{ name: string; src: string; exc: string; text: RegExp }> = [
+ { name: '[1, 2, 3][1.5] names float', src: 'print([1, 2, 3][1.5])', exc: 'TypeError', text: /list indices must be integers or slices, not float/ },
+ { name: "[1, 2, 3]['a'] names str", src: "print([1, 2, 3]['a'])", exc: 'TypeError', text: /list indices must be integers or slices, not str/ },
+ { name: '[1, 2, 3][None] names NoneType', src: 'print([1, 2, 3][None])', exc: 'TypeError', text: /list indices must be integers or slices, not NoneType/ },
+ { name: '[1, 2, 3][range(1)] names range', src: 'print([1, 2, 3][range(1)])', exc: 'TypeError', text: /list indices must be integers or slices, not range/ },
+];
+for (const b of BOARDS) for (const c of LIST_INDEX_RAISES) {
+  it('list refuses what python3 refuses: ' + c.name + ' on ' + b, () => {
+    const r = run(c.src, b);
+    expect(r.out.join('|')).toMatch(new RegExp(c.exc));
+    expect(r.out.join('|')).toMatch(c.text);
+  });
+}
+for (const b of BOARDS) {
+  it('a bool is an int for a list index too, on ' + b, () => expect(run('print([1, 2, 3][True])', b).out).toEqual(['2']));
+}
+
 // The walk cap notice says why: the length, not a missing range value.
 for (const b of BOARDS) {
   it('the walk-cap notice names the cap, not a missing range value, on ' + b, () => {
