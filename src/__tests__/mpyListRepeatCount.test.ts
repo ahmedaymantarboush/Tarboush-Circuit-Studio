@@ -77,6 +77,31 @@ describe('a list repeats only by a whole number', () => {
     expect(notices).toBe(1);
     expect(r.text).toContain(VALUE_SENTENCE);
   });
+  it('a parenthesized body does not hide the count', () => {
+    // measured on 550af9fa: `[f()] * 2.5`, `[(1 + 2)] * 2.5` and `[[1]] * 2.5` all printed 0.0 while the sentence said 0 was
+    // used, because the body group refused parentheses and the count rewrite never fired on those lines
+    for (const src of ['def f(): return 1\nprint([f()] * 2.5)', 'print([(1 + 2)] * 2.5)', 'print([[1]] * 2.5)']) {
+      const r = run(src);
+      expect(r.text).toContain(VALUE_SENTENCE);
+      expect(r.out).toEqual(['0']);
+    }
+  });
+  it('an exponent count behind a parenthesized body is refused, not repeated', () => {
+    // measured on 550af9fa: this printed a hundred ones with no notice at all - the exponent note was suppressed by a line-shape
+    // test that fired, while the count rewrite it stood aside for needed a paren-free body and did not fire
+    const r = run('def f(): return 1\nprint([f()] * 1e2)');
+    expect(r.text).toContain(VALUE_SENTENCE);
+    expect(r.out).toEqual(['0']);
+    expect(r.text.split('\n').filter((l) => l !== '').length).toBe(1);
+  });
+  it('known limit: a count expression is matched by its first token', () => {
+    // the count group takes a name, a member or a call, so `n[0]` is read as the count `n` and the rest of the line stays; the
+    // value is wrong rather than missing, which is why it is recorded as a limit and not folded into the count rule. Ledger row
+    // fw-mpy-repeat-count-expression-prefix-match, pinned here so the wrong answer cannot change unnoticed.
+    expect(run('n = [2]\nprint([1] * n[0])').out).toEqual(['1']); // python3: [1, 1]
+    // and a second attribute is not seen at all: one dot in the count group, no note, the right value by luck
+    expect(run('n = 2\nprint([1] * n.real.real)').out).toEqual(['[1, 1]']);
+  });
   it('a whole-number count still repeats the list', () => {
     const r = run('print([1] * 2)');
     expect(r.out).toEqual(['[1, 1]']);

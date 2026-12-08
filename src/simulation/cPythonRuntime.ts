@@ -2091,7 +2091,6 @@ const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string 
   return v === undefined ? 'None' : v instanceof CChar ? `'${String(v)}'` : typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? mpyNumText(v) : String(v);
 };
 
-/** Rewrite list literals [a, b] to __list(a, b) (index brackets stay), outside strings. A slice inside an index is flagged. */
 /** Every form python3's grammar allows for a float literal: digits with a point, an exponent, either with a sign or
  *  underscores. A whole-number literal (`2`, `1_000`) is not one, and neither is a name or an expression. */
 const REPEAT_FLOAT_LITERAL = /^(?:(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)$/;
@@ -2121,6 +2120,27 @@ export function isFloatLiteralCount(expr: string): boolean {
   return REPEAT_FLOAT_LITERAL.test(unwrapCountText(expr));
 }
 
+/** A list repeat as the rewrite leaves it: the body may hold one level of parentheses (`[f()]` is `__list(f())`), and the
+ *  count may be any expression text python3 accepts there. This one pattern decides what counts as a repeat, and the refusal
+ *  below asks it rather than testing the line's shape separately - two patterns disagreeing is how `[f()] * 1e2` came to
+ *  repeat a hundred times while the note that would have warned about it was suppressed by the other pattern's opinion. */
+const REPEAT_CALL = /__list\(((?:[^()]|\([^()]*\))*)\)\s*\*\s*([+-]?(?:\((?:[^()]|\([^()]*\))*\)|[0-9A-Za-z_.]+(?:\([^()]*\))?))(?![0-9A-Za-z_(.])/g;
+
+/** The count text of the first repeat on this line that is a float literal, or null. The rewrite and the exponent-form note
+ *  both ask this question, so a line the rewrite does not refuse keeps its note and a line it refuses loses it. */
+function floatLiteralRepeatCount(text: string): string | null {
+  REPEAT_CALL.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = REPEAT_CALL.exec(text))) {
+    const raw = m[2].trim();
+    // `[1] * [2]` is two __list calls by now; the right-hand one is not a count
+    if (/^__list(re[pc])?\(/.test(raw)) continue;
+    if (isFloatLiteralCount(raw)) return raw;
+  }
+  return null;
+}
+
+/** Rewrite list literals [a, b] to __list(a, b) (index brackets stay), outside strings. A slice inside an index is flagged. */
 function rewriteLists(line: string): { text: string; slice: boolean } {
   let out = '';
   let q = '';
@@ -3774,10 +3794,10 @@ function transpileMicroPythonToCLike(src: string): string {
       if (/(?<![\w.])(?:max|min)\s*\((?:[^()]|\([^()]*\))*\b(?:key|default)\s*=(?!=)/.test(code)) emit('__note("max()/min() with key= or default= is not modelled; the keyword is read as an extra value, so the result is wrong");');
       if (!/^(def|class)\b/.test(trimmed)) { const m = /\b([A-Za-z_]\w*)\s*\((?:[^()]|\([^()]*\))*\b[A-Za-z_]\w*\s*=(?!=)/.exec(code); if (m && pyDefNames.has(m[1])) emit('__note("a keyword argument in a call to a function defined in the program is not modelled; arguments are bound by position, so the values can be wrong");'); }
       if (/^del\b/.test(trimmed) && !/^del\s+[A-Za-z_]\w*\s*\[[^\[\]:]+\]\s*$/.test(trimmed)) emit('__note("this del form is not modelled; nothing was deleted");');
-      // A repeat count that is an exponent-form literal is refused before it prints anything, so the note about how such a
-      // value prints would be a second notice for one refusal: one refusal, one note.
-      const exponentRepeatCount = /\[[^\[\]]*\]\s*\*\s*[+-]?\(*\s*(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+/.test(code);
-      if (!exponentRepeatCount && /(?<![\w.])(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+/.test(code)) emit('__note("a float literal in exponent form (1e3): the simulator keeps no int/float types, so a whole-number value prints without the .0 MicroPython prints");');
+      // A repeat count that is a float literal is refused before it prints anything, so the note about how such a value prints
+      // would be a second notice for one refusal: one refusal, one note. The question is asked of the same pattern the refusal
+      // uses, so a line the rewrite does not refuse keeps its note.
+      if (!floatLiteralRepeatCount(rewriteLists(trimmed).text) && /(?<![\w.])(?:\d+\.?\d*|\.\d+)[eE][+-]?\d+/.test(code)) emit('__note("a float literal in exponent form (1e3): the simulator keeps no int/float types, so a whole-number value prints without the .0 MicroPython prints");');
     }
     // `del x[i]` on a list is x.pop(i); 1_000 and 0o17 literals; math.pi and math.e
     if (/^del\s+[A-Za-z_]\w*\s*\[[^\[\]:]+\]\s*$/.test(trimmed)) inSrc = inSrc.replace(/^del\s+([A-Za-z_]\w*)\s*\[([^\[\]:]+)\]\s*$/, '$1.pop($2)');
@@ -3816,7 +3836,7 @@ function transpileMicroPythonToCLike(src: string): string {
         // `2.0e1`), either with a sign or underscores, and any of those wrapped in parentheses. A computed float - a division, a
         // call, a name - is not a literal and reaches the refusal in repeatList instead. This is an approximation and says so:
         // a float that arrives by any other route is only refused when the runtime still has a value to test.
-        line = lr.text.replace(/__list\(([^()]*)\)\s*\*\s*([+-]?(?:\((?:[^()]|\([^()]*\))*\)|[0-9A-Za-z_.]+(?:\([^()]*\))?))(?![0-9A-Za-z_(.])/g, (m, body, raw: string) => {
+        line = lr.text.replace(REPEAT_CALL, (m, body: string, raw: string) => {
           if (isFloatLiteralCount(raw)) { emit('__note("a list repeats only by a whole number (TypeError in MicroPython); 0 was used");'); return '0'; }
           // `[1] * [2]` is already two __list calls by the time this runs: the right-hand one is not a count, and taking it as
           // one would turn a list-by-list repeat into a list-length repeat instead of leaving it to the runtime's refusal.
