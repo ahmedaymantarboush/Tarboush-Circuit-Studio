@@ -5,6 +5,12 @@
 // There are two sites, because a JS number has no float-ness left to check at runtime: a float literal count (`[1] * 2.0`,
 // `2.0` is `2` by then) is refused in the transpiler's `__listrep` rewrite, which also used to match the `2` of `2.5` and drop
 // the `.5`; a computed float (`[1] * (3/2)`, `[1] * x`) is refused in repeatList.
+//
+// The literal forms the rewrite covers are every one python3's grammar allows: digits with a point (`2.0`, `2.`, `.5`), an
+// exponent (`1e2`, `2.0e1`), either with a sign or underscores, and any of those in parentheses. It is an approximation - a
+// float that arrives by a route the source text does not show is only refused when the runtime still has a value to test - and
+// the cases below are the forms that were measured missing on a4b6422a: `(2.0)` and `1e2` were not refused at all, and `.5`
+// and `-2.5` printed `0.0` while the sentence promised 0, which is the trap the umbrella row's nextStep named in as many words.
 // Measured on 204dea4a, before this change: `[1] * 2.0`, `[1] * 2.5`, `[1] * (3/2)` and `[1] * x` all print "[1, 1]" with no
 // notice, so the first, second and fourth cases below are red there and the third is a pin that passes on both trees.
 import { describe, expect, it } from 'vitest';
@@ -42,6 +48,35 @@ describe('a list repeats only by a whole number', () => {
       expect(r.out).toEqual(['0']);
     }
   });
+  it('a parenthesized float literal count is refused', () => {
+    // measured on a4b6422a: this printed [1, 1] with no Sim event at all, because the count pattern needed a leading digit
+    const r = run('print([1] * (2.0))');
+    expect(r.text).toContain(VALUE_SENTENCE);
+    expect(r.out).toEqual(['0']);
+  });
+  it('an exponent literal count is refused', () => {
+    // measured on a4b6422a: this printed a hundred ones and took the typing note, because `1e2` matched the name branch
+    const r = run('print([1] * 1e2)');
+    expect(r.text).toContain(VALUE_SENTENCE);
+    expect(r.out).toEqual(['0']);
+  });
+  it('a float literal with no leading digit, and a signed one, print 0 and not 0.0', () => {
+    // measured on a4b6422a: both printed `0.0` while the sentence said 0 was used - the trap the umbrella row's nextStep
+    // described ("Pin the printed value as well as the notice"), walked into by the commit that closed it
+    for (const count of ['.5', '-2.5']) {
+      const r = run(`print([1] * ${count})`);
+      expect(r.text).toContain(VALUE_SENTENCE);
+      expect(r.out).toEqual(['0']);
+    }
+  });
+  it('one refusal, one note, for an exponent-form count', () => {
+    // measured on a4b6422a: the refusal note and the exponent-form note both fired for a single refusal
+    const r = run('print([1] * 2.0e1)');
+    expect(r.out).toEqual(['0']);
+    const notices = r.text.split('\n').filter((l) => l !== '').length;
+    expect(notices).toBe(1);
+    expect(r.text).toContain(VALUE_SENTENCE);
+  });
   it('a whole-number count still repeats the list', () => {
     const r = run('print([1] * 2)');
     expect(r.out).toEqual(['[1, 1]']);
@@ -62,8 +97,9 @@ describe('a list repeats only by a whole number', () => {
     expect(r.text).toBe('');
   });
   it('a string repeated by a float still truncates (recorded limit)', () => {
-    // python3 raises TypeError for "ab" * 1.5 and prints nothing; the string repeat path still truncates with Math.trunc, and
-    // it is recorded as fw-mpy-string-repeat-float-not-checked, pinned here so it cannot change unnoticed.
+    // python3 raises TypeError for "ab" * 1.5 and prints nothing; the string repeat path still truncates with Math.trunc. This is
+    // the string remainder of fw-mpy-float-repeat-count-truncated-silently, the umbrella row the list half of this commit closes;
+    // pinned here so it cannot change unnoticed.
     const r = run('print("ab" * 1.5)');
     expect(r.out).toEqual(['ab']);
     expect(r.text).toBe('');
