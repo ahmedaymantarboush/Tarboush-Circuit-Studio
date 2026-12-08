@@ -322,22 +322,21 @@ describe('the steal token cannot be observed empty, and an empty one does not we
   }, 20000);
 });
 
-describe('a removal checks itself against a record that names a pid', () => {
-  // The non-null-pid rule in sameRecord, deterministically: the 24-racer that used to be the only thing covering it is a smoke test
-  // whose green is not evidence, and two records with no pid used to compare equal, so a removal could delete a file it had no
-  // evidence about.
-  it('a judged record with no pid matches nothing, so nothing is removed', async () => {
-    const { removeIfSame } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gl-nopid-'));
-    const f = path.join(dir, 'gate.lock');
+describe('a takeover claims the lock it removes, and a record with no pid is not the record that was judged', () => {
+  // The non-null-pid rule in sameRecord, deterministically, and through the claim path that now decides every removal: an empty record
+  // is renamed away, judged, found not to be the record that was expected, and put back. Nothing is removed on a re-read.
+  it('does not take over a lock whose record has no pid, and puts it back untouched', async () => {
+    const { takeOverStaleLock } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
     try {
-      fs.writeFileSync(f, '');
-      expect(removeIfSame(f, { pid: null, start: null, boot: null })).toBe(false);
-      expect(fs.existsSync(f)).toBe(true);
-      fs.writeFileSync(f, '4242 - -\n');
-      expect(removeIfSame(f, { pid: null, start: null, boot: null })).toBe(false);
-      expect(fs.readFileSync(f, 'utf8')).toBe('4242 - -\n');
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      fs.writeFileSync(repo.lock, '');
+      const r = takeOverStaleLock(repo.lock, { pid: null, start: null, boot: null }, process.pid);
+      expect(r.took).toBe(false);
+      expect(r.blockedBy).toBe('changed');
+      expect(fs.readFileSync(repo.lock, 'utf8')).toBe(''); // claimed, judged, and put back exactly as it was
+      expect(fs.existsSync(`${repo.lock}.steal`)).toBe(false); // and the token is not left behind
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
   });
 });
 

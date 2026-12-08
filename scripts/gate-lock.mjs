@@ -83,21 +83,10 @@ const sleepMs = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffe
 
 /**
  * Two lock records are the same record when all three fields match. A record with no pid matches nothing, itself included: two empty
- * or unreadable records compare equal otherwise, and removeIfSame would remove a file it had no evidence about.
+ * or unreadable records compare equal otherwise, and a claim would then be judged as the record it was told to expect, so a removal
+ * would act on a file it had no evidence about.
  */
 const sameRecord = (a, b) => a !== null && b !== null && a.pid !== null && b.pid !== null && a.pid === b.pid && a.start === b.start && a.boot === b.boot;
-
-/**
- * Remove `file` only while it still carries the record that was judged stale. Every removal of a path that was judged stale goes through
- * here: the lock in a takeover, and a steal token left by a gate that died mid-steal. The one other removal is releaseGateLock's, which
- * removes a lock this process still owns and is guarded by mine() rather than by a judged record. Without the re-read, two gates that judged the
- * same stale record both remove it, and the second removal deletes the fresh record the winner has just written. Exported so the rule
- * can be pinned directly: the interleaving it prevents cannot be scheduled from a test, so the test hands it the two records instead.
- */
-export const removeIfSame = (file, judged) => {
-  if (!sameRecord(readLock(file), judged)) return false;
-  try { unlinkSync(file); return true; } catch { return false; }
-};
 
 /**
  * Take over a lock that was judged stale: only while holding the steal token, and only if the lock still carries the record that was
@@ -115,12 +104,21 @@ export const takeOverStaleLock = (file, judged, pid, hooks = {}) => {
   const taken = takeStealToken(token, pid);
   if (!taken.took) return { took: false, blockedBy: taken.unreadableToken === null ? 'token' : 'token-unreadable' };
   try {
-    // The owner's own token check, immediately before it removes or writes anything. If another gate renamed this token away - which
-    // it may do, because a claim is a rename and cannot know the owner is alive until it judges the record - this gate no longer holds
-    // the section and must not write. That check is what makes a rename of a live token safe, so it is not a formality: without it the
-    // claimer's rename would leave two gates believing they hold the section.
+    // The owner's own token check, immediately before it removes or writes anything: if another gate renamed this token away, this gate
+    // no longer holds the section and must not write. That check is what makes a rename of a live token safe.
     if (!mine(readLock(token), pid)) return { took: false, blockedBy: 'token' };
-    if (!removeIfSame(file, judged)) return { took: false, blockedBy: 'changed' };
+    // The stale lock is claimed the same way the token is: renamed to a path of this gate's own, which exactly one gate can win and
+    // every other gate gets ENOENT for. Judging happens on the record that was just claimed, never on a re-read of the shared path:
+    // a re-read can be served from a descriptor opened before the winner wrote, which is how a removal here used to delete the fresh
+    // record of the gate that had just taken the lock. No gate now unlinks a path it did not rename away a moment earlier.
+    const claim = claimPathFor(file, pid);
+    try { renameSync(file, claim); } catch (e) { if (e?.code === 'ENOENT') return { took: false, blockedBy: 'changed' }; throw e; }
+    if (!sameRecord(readLock(claim), judged)) {
+      // it is not the record that was judged stale: put it back, and if the path has been taken again meanwhile, drop this copy
+      try { renameSync(claim, file); } catch { try { unlinkSync(claim); } catch {} }
+      return { took: false, blockedBy: 'changed' };
+    }
+    try { unlinkSync(claim); } catch {}
     hooks.beforeWrite?.();
     if (!mine(readLock(token), pid)) return { took: false, blockedBy: 'token' };
     try { writeFileSync(file, recordFor(pid), { flag: 'wx' }); } catch (e) { if (e?.code === 'EEXIST') return { took: false, blockedBy: 'changed' }; throw e; }
