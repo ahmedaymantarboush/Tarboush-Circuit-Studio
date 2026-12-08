@@ -525,4 +525,56 @@ describe('a release removes only its own token', () => {
       expect(fs.readFileSync(token, 'utf8'), "another gate's token was deleted by a release").toBe(theirs);
     } finally { other.kill(); fs.rmSync(repo.dir, { recursive: true, force: true }); }
   }, 20000);
+
+  // The leftover: a second gate claiming this token renames it away, judges the record, finds this gate alive and links the record
+  // back. A release that returns on the first empty read leaves that record at the token path, naming a gate that has already
+  // released, and every later gate waits out the 80ms budget and refuses until that pid exits. The put-back is written from the
+  // absent-path hook, which is the point in the claim where the other gate does it, so no interleaving is needed to ask the question.
+  it('removes its own record when the claiming gate puts it back', async () => {
+    const { releaseStealToken } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const token = `${repo.lock}.steal`;
+      const own = `${process.pid} - -\n`; // this gate's own record, the one the claimer puts back
+      let putBack = false;
+      const removed = releaseStealToken(token, process.pid, { afterAbsent: () => { putBack = true; fs.writeFileSync(token, own); } });
+      expect(putBack, 'the release concluded on the first empty read, so the record a claiming gate puts back is left behind').toBe(true);
+      expect(removed, 'a release must remove its own record when the claiming gate puts it back').toBe(true);
+      expect(fs.existsSync(token), 'the token was left naming a gate that had already released it').toBe(false);
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+
+  // The limit of the rule above: only a record naming this process is removed. A record the other gate linked back that names the other
+  // gate is that gate's token, and deleting it would drop the protection of a gate that is still holding the section.
+  it("leaves a record the claiming gate put back that names another gate", async () => {
+    const { releaseStealToken } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const token = `${repo.lock}.steal`;
+      const theirs = `${other.pid} - -\n`;
+      const removed = releaseStealToken(token, process.pid, { afterAbsent: () => { fs.writeFileSync(token, theirs); } });
+      expect(removed, "a release must not remove a record that names another gate").toBe(false);
+      expect(fs.readFileSync(token, 'utf8'), "the other gate's token was deleted by a release").toBe(theirs);
+    } finally { other.kill(); fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+
+  // And the absent path is only taken when the token really is absent: a release that always waited would add the budget to every
+  // ordinary takeover, which is the cost this fix is supposed to pay only in the contended case.
+  it('does not wait when its own token is still in place', async () => {
+    const { releaseStealToken } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const token = `${repo.lock}.steal`;
+      fs.writeFileSync(token, `${process.pid} - -\n`);
+      let waited = false;
+      const removed = releaseStealToken(token, process.pid, { afterAbsent: () => { waited = true; } });
+      expect(waited, 'the release took the absent path with its own token in place').toBe(false);
+      expect(removed).toBe(true);
+      expect(fs.existsSync(token)).toBe(false);
+    } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
 });
