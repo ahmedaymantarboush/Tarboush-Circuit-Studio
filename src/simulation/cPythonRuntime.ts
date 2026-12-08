@@ -3155,11 +3155,12 @@ function transpileMicroPythonToCLike(src: string): string {
       }
       return ranges;
     };
-    // A comprehension binds its own target for its own body: `[g for g in range(3)]` reads the comprehension's g, not a later
-    // def's, and python3 prints [0, 1, 2] for it above `def g`. Every bracket region that contains a `for <name> in` clause owns
-    // that name inside itself, so an occurrence there is not a module-level read.
-    const comprehensionScopes = (b: string): Array<{ from: number; to: number; names: Set<string> }> => {
-      const out: Array<{ from: number; to: number; names: Set<string> }> = [];
+    // A comprehension's own target is bound for its body but not for its first iterable: python3 evaluates the ITER of
+    // `[EXPR for T in ITER]` in the enclosing scope, so a name there is a module-level read and `[g for g in g]` above `def g`
+    // raises NameError, while `[g for g in range(3)]` prints [0, 1, 2]. The exempt part of a region is therefore everything except
+    // that first iterable, which runs from the first clause's `in` to the next `for` in the region (or the region's end).
+    const comprehensionScopes = (b: string): Array<{ from: number; to: number; names: Set<string>; iterFrom: number; iterTo: number }> => {
+      const out: Array<{ from: number; to: number; names: Set<string>; iterFrom: number; iterTo: number }> = [];
       for (let i = 0; i < b.length; i++) {
         if (!'([{'.includes(b[i])) continue;
         let depth = 0;
@@ -3171,17 +3172,23 @@ function transpileMicroPythonToCLike(src: string): string {
         }
         if (end < 0) continue;
         const names = new Set<string>();
-        for (const m of b.slice(i, end + 1).matchAll(/\bfor\s+([A-Za-z_]\w*)\s+in\b/g)) names.add(m[1]);
-        if (names.size > 0) out.push({ from: i, to: end + 1, names });
+        let iterFrom = -1;
+        for (const m of b.slice(i, end + 1).matchAll(/\bfor\s+([A-Za-z_]\w*)\s+in\b/g)) {
+          names.add(m[1]);
+          if (iterFrom < 0) iterFrom = i + (m.index ?? 0) + m[0].length;
+        }
+        if (names.size === 0) continue;
+        const nextFor = iterFrom < 0 ? null : /\bfor\b/.exec(b.slice(iterFrom, end + 1));
+        out.push({ from: i, to: end + 1, names, iterFrom, iterTo: nextFor ? iterFrom + (nextFor.index ?? 0) : end + 1 });
       }
       return out;
     };
-    // A name can appear on a line without being read, and python3 raises NameError for a read and for nothing else.
-    const BINDING_BEFORE = /(?:\bfor|\bas|\bimport|\bglobal|\bnonlocal|\bclass|\bdef)\s+$/;
-    const mentionOnly = (b: string, at: number, name: string): boolean => {
-      if (/^\s*=(?!=)/.test(b.slice(at + name.length))) return true; // keyword argument name, or an assignment target
-      return BINDING_BEFORE.test(b.slice(0, at));
-    };
+    // A name can appear on a line without being read, and python3 raises NameError for a read and for nothing else. The one shape
+    // left is a name followed by `=`: a keyword argument's name, or an assignment target. Binding clauses (for g in, as g, import
+    // g, global g, class g, def g) and `del g` are not exempted here, and do not need to be: measured with this test disabled, every
+    // one of those shapes still runs on the simulator as python3 runs it, and `del g` is refused as python3 refuses it, because a del
+    // needs the name bound. The exemption that used to sit here was dead, so it is gone rather than left claiming to matter.
+    const mentionOnly = (b: string, at: number, name: string): boolean => /^\s*=(?!=)/.test(b.slice(at + name.length));
     const lambdaBodyRanges = (b: string): Array<[number, number]> => {
       const ranges: Array<[number, number]> = [];
       for (let i = 0; i < b.length; i++) {
@@ -3259,9 +3266,9 @@ function transpileMicroPythonToCLike(src: string): string {
           if (!hit) {
             // a bare read of the name is a read too - python3 raises NameError for it - unless the read is deferred or the name is
             // not being read at all. Deferred: inside a lambda body, which is what the call path already exempts and this path
-            // inherited nothing from. Not a read: a keyword argument's name (foo(g=1)), an assignment target (g = 1), a binding
-            // clause (for g in, with ... as g, except E as g, import g, global g, del g), and a lambda's own parameter
-            // (lambda g: g), which binds the name before the body runs.
+            // inherited nothing from. Not a read: a keyword argument's name (foo(g=1)), an assignment target (g = 1), a lambda's
+            // own parameter (lambda g: g), which binds the name before the body runs, and a comprehension's own target outside that
+            // comprehension's first iterable.
             // One gap, named rather than handled, and it is the harmless kind: a name bound inside a nested function body is not
             // visible at module level, so python3 raises NameError for a module-level read of it too - the walk cannot see the
             // binding, and the refusal it produces agrees with python3. A gap that over-refuses breaks working programs and has
@@ -3273,7 +3280,7 @@ function transpileMicroPythonToCLike(src: string): string {
               const at = m.index ?? 0;
               if (lambdaBodies.some(([a, e]) => at >= a && at < e)) continue;
               if (lambdaParams.some(([a, e]) => at >= a && at < e)) continue;
-              if (compScopes.some((s) => at >= s.from && at < s.to && s.names.has(m[1]))) continue;
+              if (compScopes.some((s) => at >= s.from && at < s.to && s.names.has(m[1]) && !(at >= s.iterFrom && at < s.iterTo))) continue;
               if (mentionOnly(b, at, m[1])) continue;
               const dl = defLineOf.get(m[1]);
               if (dl === undefined || dl < i) continue;

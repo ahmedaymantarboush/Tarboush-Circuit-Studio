@@ -109,4 +109,11 @@ describe('a comprehension target binds the name for its own body', () => {
     expect(r.out).toContain('after');
     expect(refused(r.out)).toBe(false);
   });
+  it("a comprehension's first iterable is a read of the name, so it is refused", () => {
+    // python3: NameError: name 'g' is not defined. The target binds g for the body, not for the iterable that produces it.
+    const r = run("[g for g in g]\ndef g():\n    return 1\nprint('after')");
+    expect(refused(r.out)).toBe(true);
+    expect(r.out).toContain(NAME_ERROR);
+    expect(r.out.join('\n')).not.toContain('after');
+  });
 });
