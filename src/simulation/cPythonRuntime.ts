@@ -8519,6 +8519,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (items.length > MAX_PY_LIST) return this.listFull(name, empty);
         return mkList(items.slice());
       }
+      if (name === 'sorted' && args.length === 1) { // sorted(x, key=..., reverse=...) stays a notice: the keyword form is not read here
+        const items = pyItems(args[0]);
+        if (!items) return this.libcFail('sorted', 'sorted() of this value is not modelled; an empty list was returned', mkList([]));
+        const allNums = items.every((x) => typeof x === 'number' || typeof x === 'boolean');
+        const allText = items.every((x) => typeof x === 'string' || x instanceof CChar);
+        if (!allNums && !allText) return this.libcFail('sorted', 'sorted() of a list that is not all numbers or all texts is not modelled; an empty list was returned', mkList([]));
+        const key = (x: any): any => (x instanceof CChar ? String(x) : x);
+        return mkList(items.slice().sort((a: any, b: any) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)));
+      }
       if (name === 'repr') {
         const v = args[0];
         if (typeof v === 'number') return this.isFloatArg(argNodes?.[0], scope) ? this.libcFail('repr', 'repr() of a float is not modelled: its text is the open float-value row, so it is not claimed here; an empty text was returned', '') : mpyNumText(v);
