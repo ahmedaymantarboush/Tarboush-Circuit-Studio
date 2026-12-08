@@ -433,6 +433,21 @@ for (const b of BOARDS) {
   it('a bool is an int for a list write too, on ' + b, () => expect(run('l = [1, 2, 3]\nl[True] = 9\nprint(l)', b).out).toEqual(['[1, 9, 3]']));
 }
 
+// A text is immutable in python: a character write into it is a TypeError, where the write landed in the text and print(s)
+// showed a changed string. The C/Arduino String buffer write this models is a different language mode and keeps its own pins.
+const STR_SET_RAISES: Array<{ name: string; src: string; exc: string; text: RegExp }> = [
+ { name: "s[1] = 'x' on a text in a name", src: "s = 'abc'\ns[1] = 'x'", exc: 'TypeError', text: /'str' object does not support item assignment/ },
+ { name: "s[0] = 'b' on a one-character text", src: "s = 'a'\ns[0] = 'b'", exc: 'TypeError', text: /'str' object does not support item assignment/ },
+ { name: "s[1] += 'x' on a text", src: "s = 'abc'\ns[1] += 'x'", exc: 'TypeError', text: /'str' object does not support item assignment/ },
+];
+for (const b of BOARDS) for (const c of STR_SET_RAISES) {
+  it('text refuses item assignment: ' + c.name + ' on ' + b, () => {
+    const r = run(c.src, b);
+    expect(r.out.join('|')).toMatch(new RegExp(c.exc));
+    expect(r.out.join('|')).toMatch(c.text);
+  });
+}
+
 // The walk cap notice says why: the length, not a missing range value.
 for (const b of BOARDS) {
   it('the walk-cap notice names the cap, not a missing range value, on ' + b, () => {

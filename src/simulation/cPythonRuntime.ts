@@ -7579,6 +7579,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.eepromWrite(idx, Number(nv));
             return this.eepromRead(idx);
           }
+          // a text is immutable in python, so a character write into it is a TypeError; in C mode the same write is a String
+          // buffer write (WString::operator[]), which is what the branch below models. Without this the write landed in the
+          // text and print(s) showed a changed string where python3 and MicroPython raise.
+          if (this.languageMode === 'micropython' && (typeof arr === 'string' || arr instanceof CChar)) return this.pyErr('TypeError', "'str' object does not support item assignment");
           if (typeof arr === 'string') {
             // String::operator[] returns a char& into the buffer (arduino WString.cpp: out of range returns a dummy char, so the write is lost)
             const bn = expr.target.obj;
