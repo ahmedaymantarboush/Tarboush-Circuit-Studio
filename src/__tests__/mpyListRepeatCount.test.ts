@@ -102,6 +102,24 @@ describe('a list repeats only by a whole number', () => {
     // and a second attribute is not seen at all: one dot in the count group, no note, the right value by luck
     expect(run('n = 2\nprint([1] * n.real.real)').out).toEqual(['[1, 1]']);
   });
+  it('a body whose parentheses nest two deep prints 0.0, not 0', () => {
+    // The rewrite's body group takes one parenthesised level, so these bodies miss it and fall to repeatList. The refusal is
+    // right and its sentence is the same one, but the float literal is still in the emitted expression, so the print is
+    // formatted as a float: 0.0 where the sentence promises 0. python3 raises TypeError and prints nothing in every case.
+    // The case pins the printed value and the sentence, which is what a code change would break; the umbrella row's wording
+    // is held by review, not by this case.
+    const srcs = [
+      'print([((1))] * 2.5)',
+      'print([[[1]]] * 2.5)',
+      'def f():\n    return 1\nprint([(f())] * 2.5)',
+      'def g():\n    return 1\ndef f(v):\n    return v\nprint([f(g())] * 2.5)',
+    ];
+    for (const src of srcs) {
+      const r = run(src);
+      expect(r.text, src).toContain(VALUE_SENTENCE);
+      expect(r.out, src).toEqual(['0.0']);
+    }
+  });
   it('a whole-number count still repeats the list', () => {
     const r = run('print([1] * 2)');
     expect(r.out).toEqual(['[1, 1]']);

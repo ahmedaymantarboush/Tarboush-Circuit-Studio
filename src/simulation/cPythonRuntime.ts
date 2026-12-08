@@ -2123,7 +2123,15 @@ export function isFloatLiteralCount(expr: string): boolean {
 /** A list repeat as the rewrite leaves it: the body may hold one level of parentheses (`[f()]` is `__list(f())`), and the
  *  count may be any expression text python3 accepts there. This one pattern decides what counts as a repeat, and the refusal
  *  below asks it rather than testing the line's shape separately - two patterns disagreeing is how `[f()] * 1e2` came to
- *  repeat a hundred times while the note that would have warned about it was suppressed by the other pattern's opinion. */
+ *  repeat a hundred times while the note that would have warned about it was suppressed by the other pattern's opinion.
+ *
+ *  The boundary is the body's parentheses, not the list's nesting: `[[1]] * 2.5` is fine, because the rewrite sees
+ *  `__list(__list(1))` and the body is one parenthesised group. A body whose parentheses nest two deep once the list is
+ *  rewritten (`[((1))] * 2.5`, `[[[1]]] * 2.5`, `[(f())] * 2.5`) does not match, so the rewrite does not fire and the line
+ *  falls to repeatList, which refuses with the same sentence - but the float literal is still in the emitted expression, so
+ *  the print is formatted as a float and shows 0.0 where the sentence promises 0. That is a recorded limit, not a reason to
+ *  widen the pattern: widening it turns a pattern into a parser, and the path is a program error either way (python3 raises
+ *  TypeError and prints nothing). The case in mpyListRepeatCount.test.ts pins the 0.0. */
 const REPEAT_CALL = /__list\(((?:[^()]|\([^()]*\))*)\)\s*\*\s*([+-]?(?:\((?:[^()]|\([^()]*\))*\)|[0-9A-Za-z_.]+(?:\([^()]*\))?))(?![0-9A-Za-z_(.])/g;
 
 /** The count text of the first repeat on this line that is a float literal, or null. The rewrite and the exponent-form note
