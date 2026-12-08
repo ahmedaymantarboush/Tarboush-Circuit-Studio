@@ -243,9 +243,13 @@ describe('v4 guards', () => {
     expect(run('l = []\nx = bool(l)\nprint(x)')).toEqual({ out: ['False'], notices: [] });
   });
   it('an empty list repeated by a huge finite count is empty at once (python3: [])', () => {
-    const r = run('z = [] * 1e308\nprint(len(z))\ny = 1e300 * [] \nprint(len(y))');
+    // An int literal, not `1e308`: a float count raises TypeError in python3 even for an empty list, so that spelling belonged
+    // to the float-count refusal rather than to this guard, and this test would have been pinning the wrong rule. The count is
+    // still huge, so a run that tried to allocate would take the MAX_PY_LIST refusal and say so - no notice here is the proof
+    // that the empty-list short-circuit ran before the count was ever used.
+    const r = run('z = [] * 999999999\nprint(len(z))\ny = 999999999 * [] \nprint(len(y))');
     expect(r.out).toEqual(['0', '0']);
-    expect(r.notices.filter((x) => !/exponent form/.test(x))).toEqual([]) // the 1e308 literal itself carries the float-literal notice;
+    expect(r.notices).toEqual([]);
   });
   it('a count that is infinite is refused even for an empty list', () => {
     expect(run('z = [] * (1e308 * 10)\nprint(len(z))').notices.join('|')).toMatch(/list repeat/);
