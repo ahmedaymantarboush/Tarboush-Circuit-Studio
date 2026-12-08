@@ -500,3 +500,22 @@ describe('a filesystem failure in the put-back is reported, not read as a lost r
     } finally { fs.rmSync(repo.dir, { recursive: true, force: true }); }
   }, 20000);
 });
+
+describe('a release removes only its own token', () => {
+  // releaseStealToken is one of the two removals that does not claim the path first: it reads the record and unlinks while holding
+  // nothing. The read is safe only because the guard refuses when the record is not this process's. A gate whose token was taken over
+  // must not delete the taker's token, or the taker's protection disappears the moment it starts relying on it.
+  it('does not delete a token another gate has taken over', async () => {
+    const { releaseStealToken } = await import(/* @vite-ignore */ path.join(realRoot, 'scripts', 'gate-lock.mjs'));
+    const repo = makeRepo();
+    const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
+    try {
+      fs.mkdirSync(path.dirname(repo.lock), { recursive: true });
+      const token = `${repo.lock}.steal`;
+      const theirs = `${other.pid} - -\n`; // a live gate's token, taken over from this one
+      fs.writeFileSync(token, theirs);
+      expect(releaseStealToken(token, process.pid), 'a release must refuse a token that is not its own').toBe(false);
+      expect(fs.readFileSync(token, 'utf8'), "another gate's token was deleted by a release").toBe(theirs);
+    } finally { other.kill(); fs.rmSync(repo.dir, { recursive: true, force: true }); }
+  }, 20000);
+});
