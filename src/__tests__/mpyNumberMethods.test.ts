@@ -50,6 +50,15 @@ describe('bit_length is modelled, and a float is refused', () => {
       expect(r.notes, n).toBe('');
     }
   });
+  it('a number held in a name is a number, and a module name is not', () => {
+    // The guard that keeps os.uname() and m.sqrt() on their own notices keys on a receiver of 0 whose name is an unmodelled
+    // object. A name holding a real number must still take the number path, including when the number is 0.
+    expect(run('n = 0\nprint(n.bit_length())').out).toEqual(['0']);
+    expect(run('n = 5\nprint(n.bit_length())').out).toEqual(['3']);
+    // and the module shapes keep their own notice rather than being called a number method
+    expect(run('import os\nprint(os.uname())').notes).toContain('os.uname');
+    expect(run('import math as m\nprint(m.sqrt(4))').notes).toContain('m.sqrt()');
+  });
   it('a negative integer counts its magnitude, as python3 does', () => {
     const r = run('print((-5).bit_length())');
     expect(r.out).toEqual(['3']);
