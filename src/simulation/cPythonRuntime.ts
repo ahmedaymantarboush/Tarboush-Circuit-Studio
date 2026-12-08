@@ -7567,7 +7567,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         }
         if (expr.target.kind === 'index') {
           let arr = this.evalExpr(expr.target.obj, scope);
-          let idx = Number(this.evalExpr(expr.target.idx, scope));
+          // the operand is kept beside the coercion here too: a list write with a text index used to be read as its character
+          // code (an in-range, plausible write) and a float index was dropped with no notice at all
+          const rawIdx = this.evalExpr(expr.target.idx, scope);
+          let idx = Number(rawIdx);
           // bytes is immutable in python, so a write into it is a TypeError; it used to be a silent no-op
           if (arr instanceof PyBytes) return this.libcFail('bytes index write', 'a bytes value cannot be changed (bytes is immutable, so MicroPython raises TypeError); the write was dropped', rVal);
           if (arr instanceof CPtr) { idx += arr.off; arr = arr.arr; }
@@ -7585,6 +7588,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             const code = (nv instanceof CChar ? nv.num() : Number(nv)) & 0xff;
             this.assignVar(bn.name, arr.slice(0, idx) + String.fromCharCode(code) + arr.slice(idx + 1), scope);
             return mkChar(code);
+          }
+          // the same operand-kind rule as a read: python3 raises TypeError for a list index that is not an int, and a bool is one
+          if (isPyList(arr) && this.languageMode === 'micropython') {
+            const listIdxLike = typeof rawIdx === 'boolean' || (typeof rawIdx === 'number' && Number.isInteger(rawIdx));
+            if (!listIdxLike) return this.pyErr('TypeError', `list indices must be integers or slices, not ${pyValueTypeName(rawIdx)}`);
           }
           if (isPyList(arr) && Number.isInteger(idx) && idx < 0 && idx >= -arr.length) idx += arr.length;
           if (isPyList(arr) && Number.isInteger(idx) && (idx < 0 || idx >= arr.length)) return this.pyErr('IndexError', 'list assignment index out of range');

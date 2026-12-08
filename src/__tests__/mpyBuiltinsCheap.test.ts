@@ -414,6 +414,25 @@ for (const b of BOARDS) {
   it('a bool is an int for a list index too, on ' + b, () => expect(run('print([1, 2, 3][True])', b).out).toEqual(['2']));
 }
 
+// A list write follows the same rule: python3 raises TypeError for an index that is not an int, where a text index was read as
+// its character code (an in-range write) and a float index was dropped silently. A bool is an int, so l[True] = 9 writes 9.
+const LIST_SET_RAISES: Array<{ name: string; src: string; exc: string; text: RegExp }> = [
+ { name: 'l[1.5] = 5 names float', src: 'l = [1, 2, 3]\nl[1.5] = 5', exc: 'TypeError', text: /list indices must be integers or slices, not float/ },
+ { name: "l['a'] = 5 names str", src: "l = [1, 2, 3]\nl['a'] = 5", exc: 'TypeError', text: /list indices must be integers or slices, not str/ },
+ { name: 'l[None] = 5 names NoneType', src: 'l = [1, 2, 3]\nl[None] = 5', exc: 'TypeError', text: /list indices must be integers or slices, not NoneType/ },
+ { name: 'l[range(1)] = 5 names range', src: 'l = [1, 2, 3]\nl[range(1)] = 5', exc: 'TypeError', text: /list indices must be integers or slices, not range/ },
+];
+for (const b of BOARDS) for (const c of LIST_SET_RAISES) {
+  it('list write refuses what python3 refuses: ' + c.name + ' on ' + b, () => {
+    const r = run(c.src, b);
+    expect(r.out.join('|')).toMatch(new RegExp(c.exc));
+    expect(r.out.join('|')).toMatch(c.text);
+  });
+}
+for (const b of BOARDS) {
+  it('a bool is an int for a list write too, on ' + b, () => expect(run('l = [1, 2, 3]\nl[True] = 9\nprint(l)', b).out).toEqual(['[1, 9, 3]']));
+}
+
 // The walk cap notice says why: the length, not a missing range value.
 for (const b of BOARDS) {
   it('the walk-cap notice names the cap, not a missing range value, on ' + b, () => {
