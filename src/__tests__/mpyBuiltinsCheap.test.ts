@@ -176,22 +176,61 @@ const UNPRINTABLE: Array<{ name: string; src: string; out: string[] }> = [
  { name: "repr of chr(0x9f) is python3's escape", src: "print(repr(chr(0x9f)))", out: ["'\\x9f'"] },
  { name: "repr of chr(0xa0) is python3's escape", src: "print(repr(chr(0xa0)))", out: ["'\\xa0'"] },
  { name: "repr of chr(0x200b) is python3's escape", src: "print(repr(chr(0x200b)))", out: ["'\\u200b'"] },
- { name: "repr of a high-plane unprintable", src: "print(repr(chr(0xE0001)))", out: ["'\\U000e0001'"] },
- { name: "repr of a printable astral character stays raw", src: "print(repr(chr(0x1F600)))", out: ["'\ud83d\ude00'"] },
- { name: "len of an astral character is one", src: "print(len(chr(0x1F600)))", out: ["1"] },
+ { name: "repr of a high-plane unprintable in a source literal", src: "print(repr('a\\U000E0001b'))", out: ["'a\\U000e0001b'"] },
+ { name: "repr of a printable astral character in a source literal stays raw", src: "print(repr('a\\U0001F600b'))", out: ["'a\ud83d\ude00b'"] },
  { name: "repr of an e-acute stays raw", src: "print(repr(chr(0xe9)))", out: ["'\u00e9'"] },
 ];
 for (const b of BOARDS) for (const c of UNPRINTABLE) {
   it('repr: ' + c.name + ' on ' + b, () => expect(run(c.src, b).out).toEqual(c.out));
 }
 
-// sorted() with keyword arguments is not read here, and the notice says that rather than 'not implemented'.
-for (const b of BOARDS) for (const src of ['print(sorted([3, 1], reverse=True))', 'print(sorted([3, 1], key=None))']) {
-  it('sorted keyword: ' + src + ' on ' + b + ' says the keyword form is not read', () => {
+// sorted() with more than one argument is not read here (a keyword or a positional second argument), and the notice says
+// that rather than 'not implemented'.
+for (const b of BOARDS) for (const src of ['print(sorted([3, 1], reverse=True))', 'print(sorted([3, 1], key=None))', 'print(sorted([3, 1], True))']) {
+  it('sorted second argument: ' + src + ' on ' + b + ' says the second argument is not read', () => {
     const r = run(src, b);
-    expect(r.notices.join('|')).toMatch(/sorted\(\) with keyword arguments is not read here/);
-    expect(r.notices.join('|')).not.toMatch(/not implemented/);
+    expect(r.notices.join('|')).toMatch(/sorted\(\) with more than one argument is not read here/);
+    expect(r.notices.join('|')).not.toMatch(/keyword|not implemented/);
   });
+}
+
+// A text that holds a character above 0xffff can come only from a source literal now that chr() above 0xffff is loud again.
+// The character read keeps 8 bits, so every read of that character is loud and none prints a plausible wrong character, and
+// len counts UTF-16 units there (4 for one astral character) where python3 counts code points (3), so len is loud as well.
+const ASTRAL = "s = 'a\\U0001F600b'";
+for (const b of BOARDS) {
+  it('astral text: s[len(s)-1] prints b as python3 does, and len says it counted units, on ' + b, () => {
+    const r = run(ASTRAL + '\nprint(s[len(s)-1])', b);
+    expect(r.out).toEqual(['b']);
+    expect(r.notices.join('|')).toMatch(/counts UTF-16 units/);
+  });
+  it('astral text: the loop over it is loud, never a wrong character, on ' + b, () => {
+    const r = run(ASTRAL + '\nfor ch in s:\n    print(ch)', b);
+    expect(r.notices.join('|')).toMatch(/character above 0xff/);
+  });
+  it('astral text: s[1] is loud, never the low byte of a surrogate, on ' + b, () => {
+    const r = run(ASTRAL + '\nprint(s[1])', b);
+    expect(r.notices.join('|')).toMatch(/character above 0xff/);
+    expect(r.out).not.toEqual(['=']);
+  });
+  it('astral text: len(s) is loud, python3 says 3, on ' + b, () => {
+    expect(run(ASTRAL + '\nprint(len(s))', b).notices.join('|')).toMatch(/counts UTF-16 units/);
+  });
+  it('chr above 0xffff stays loud, python3 gives the character, on ' + b, () => {
+    expect(run('print(chr(0x1F600))', b).notices.join('|')).toMatch(/chr\(\) above 0xffff/);
+  });
+}
+
+// Code points where node's unicode table and python3 3.10's disagree on isprintable: repr shows them raw here and python3
+// escapes them. Pinned as known limits with python3's answer in the name, so the divergence cannot change unnoticed.
+const TABLE_DIFFERS: Array<{ name: string; src: string; out: string[] }> = [
+ { name: 'repr(chr(0x0870)) prints it raw, python3 prints \\u0870', src: 'print(repr(chr(0x0870)))', out: ['\'\u0870\''] },
+ { name: 'repr(chr(0x2FFC)) prints it raw, python3 prints \\u2ffc', src: 'print(repr(chr(0x2FFC)))', out: ['\'\u2ffc\''] },
+ { name: "repr of the literal \\U0001E030 prints it raw, python3 prints \\U0001e030", src: "s = '\\U0001E030'\nprint(repr(s))", out: ['\'\u{1E030}\''] },
+ { name: "repr of the literal \\U00011F00 prints it raw, python3 prints \\U00011f00", src: "s = '\\U00011F00'\nprint(repr(s))", out: ['\'\u{11F00}\''] },
+];
+for (const b of BOARDS) for (const c of TABLE_DIFFERS) {
+  it('unicode table: ' + c.name + ' on ' + b, () => expect(run(c.src, b).out).toEqual(c.out));
 }
 
 // Known limit, same cause as sum([n]) with n = 5.0: an integer-valued float cannot be told from an int.

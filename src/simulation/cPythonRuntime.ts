@@ -7594,9 +7594,19 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (typeof obj === 'string' && this.languageMode === 'micropython') {
           if (!Number.isInteger(idx)) return this.libcFail('str index', 'a text index must be a whole number (TypeError in MicroPython); 0 was used', 0);
           const k = idx < 0 ? obj.length + idx : idx;
-          return k >= 0 && k < obj.length ? mkChar(obj.charCodeAt(k)) : this.pyErr('IndexError', 'string index out of range');
+          if (!(k >= 0 && k < obj.length)) return this.pyErr('IndexError', 'string index out of range');
+          // a one-character value here keeps 8 bits, so a code unit above 0xff would be cut to its low byte and print a plausible
+          // wrong character ('=' for the first half of an emoji): the read is loud instead, and python3 gives the character.
+          const cu = obj.charCodeAt(k);
+          if (cu > 0xff) return this.libcFail('str index', `reading a character above 0xff (index ${k} of a text that holds one) is not modelled: a character here keeps 8 bits; 0 was returned`, 0);
+          return mkChar(cu);
         }
-        if (typeof obj === 'string') return idx >= 0 && idx < obj.length ? mkChar(obj.charCodeAt(idx)) : 0;
+        if (typeof obj === 'string') {
+          if (!(idx >= 0 && idx < obj.length)) return 0;
+          const cu = obj.charCodeAt(idx);
+          if (cu > 0xff) return this.libcFail('str index', `reading a character above 0xff (index ${idx} of a text that holds one) is not modelled: a character here keeps 8 bits; 0 was returned`, 0);
+          return mkChar(cu);
+        }
         if (obj && typeof obj === 'object' && (obj as any).__eeprom) return this.eepromRead(idx);
         if (isPyList(obj) && Number.isInteger(idx) && idx < 0 && idx >= -obj.length) return obj[obj.length + idx];
         if (isPyList(obj) && Number.isInteger(idx) && (idx < 0 || idx >= obj.length)) return this.pyErr('IndexError', 'list index out of range');
@@ -8477,8 +8487,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       }
       if (name === 'len') {
         const v = args[0];
-        if (typeof v === 'string') return [...v].length; // code points, as python counts: an astral character is one
-        if (Array.isArray(v)) return v.length;
+        // v.length is UTF-16 units, which is python's count for every text this runtime can hold: a one-character value keeps
+        // 8 bits, so a text never holds a code point above 0xff. Counting code points here while the character read counts
+        // units desynced the two and made s[len(s)-1] print 0 for a text with an astral character, so it counts units again.
+        // A source literal CAN hold an astral character, and there the unit count is not python's count, so that shape is loud
+        // rather than quietly 4 where python3 says 3.
+        if (typeof v === 'string' && /[\uD800-\uDFFF]/.test(v)) return this.libcFail('len', 'len() of a text that holds a character above 0xffff counts UTF-16 units here, not code points; 0 was returned', 0);
+        if (typeof v === 'string' || Array.isArray(v)) return v.length;
         if (v instanceof PyBytes) return v.length;
         if (v instanceof CChar) return 1; // a one-character str is a char here
         return this.libcFail('len', 'only lists and strings are supported; 0 was returned', 0);
@@ -8514,9 +8529,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const c = args[0];
         if (typeof c !== 'number' || !Number.isInteger(c)) return this.pyErr('TypeError', `'${typeof c === 'string' ? 'str' : 'float'}' object cannot be interpreted as an integer`);
         if (c < 0 || c > 0x10ffff) return this.pyErr('ValueError', 'chr() arg not in range(0x110000)');
-        // above the basic plane a code point is two UTF-16 units, so it cannot be a CChar: python3 gives a one-character text and
-        // this returns the text itself, which is what repr and print show (len counts it as one below)
-        if (c > 0xffff) return String.fromCodePoint(c);
+        // above the basic plane a code point is two UTF-16 units, which a one-character value here (a CChar, 8 bits) cannot hold,
+        // so the call stays loud. Returning the text itself made len count code points while the character read counted units, and
+        // s[len(s)-1] then printed 0 for 'a\U0001F600b' where python3 prints b. repr's \U escape form is implemented and stays,
+        // but no chr() call reaches it until the character read can hold a full code point.
+        if (c > 0xffff) return this.libcFail('chr', 'chr() above 0xffff (a character outside the basic plane) is not modelled; an empty text was returned', '');
         return new CChar(c); // one character, which is what a one-character literal is here; CChar.toString is the character itself
       }
       if (name === 'ord') {
@@ -8550,7 +8567,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return mkList(items.slice());
       }
       if (name === 'sorted' && args.length === 0) return this.pyErr('TypeError', 'sorted expected 1 argument, got 0');
-      if (name === 'sorted' && args.length > 1) return this.libcFail('sorted', 'sorted() with keyword arguments is not read here; 0 was returned', 0);
+      if (name === 'sorted' && args.length > 1) return this.libcFail('sorted', 'sorted() with more than one argument is not read here; 0 was returned', 0);
       if (name === 'sorted' && args.length === 1) { // sorted(x, key=..., reverse=...) stays a notice: the keyword form is not read here
         const items = pyItems(args[0]);
         if (!items) return this.libcFail('sorted', 'sorted() of this value is not modelled; an empty list was returned', mkList([]));
