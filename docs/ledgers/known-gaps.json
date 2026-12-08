@@ -2658,6 +2658,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Give each site its own sentence: a builtin that is not modelled says so by name, a read of a name bound on a skipped dict line says the value came from a dict literal the simulator did not model, and a float literal followed by an attribute is a syntax error in python3 (its own row, fw-mpy-float-literal-attribute-read-as-a-name). Pin one case per site, each asserting the sentence and the value together.",
       "added": "2026-12-08"
+    },
+    {
+      "id": "gate-lock-leftover-token-after-release",
+      "status": "open",
+      "severity": "medium",
+      "area": "gate",
+      "owner": "qa",
+      "added": "2026-12-08",
+      "evidence": "src/__tests__/gateLock.test.ts",
+      "summary": "A release of the steal token could leave the token naming a gate that had already released it: a second gate claiming the token renames it to a path of its own, judges the record, finds the owner alive and links the record back, while the owner's release had read an empty path and returned. Later gates then waited out the wait budget and refused until that pid exited. Fixed in 2b4d7747 (branch p0/gate-lock-leftover-token-r2, base 4853a136; four parts rc 0 on that sha: static, unit-1, unit-2, engine): releaseStealToken now waits out the same 80ms budget on the absent path and removes the record only when what reappears names this process, so a record naming another gate is left alone and the ordinary path does not wait at all. Measured: on the base 2 of 26 cases fail - one at putBack, which is the leftover itself, and one as a fixture ENOENT because on the base the put-back never happens and the file the assertion reads was never created, which is B's finding rather than mine; with the rule removed the same 2 fail at the same assertion; with the mine() guard dropped from the retry exactly 1 fails, the case that pins the limit. Not closed: the 80ms is the lock wait budget this file already used, reused here, and it is not a bound on the other gate's rename, judge and link window - B measured a link-back at 40ms handled and one at 120ms refused at 83.9ms with the record left behind, which is the leftover again one window later. B also noted that the retry is a read-then-unlink that can run up to forty times per release, and that takeOverStaleLock passes the hook to the claim only, so the finally release path is not the path the tests drive.",
+      "nextStep": "Handle a link-back that lands after the budget: either a released-pid marker, or keeping the token path absent-safe past the budget. Red test first with the link-back placed beyond 83.9ms, and the mutation run on both revisions the way this row's fix was. Close this row only when that window is handled and measured."
     }
   ]
 }
