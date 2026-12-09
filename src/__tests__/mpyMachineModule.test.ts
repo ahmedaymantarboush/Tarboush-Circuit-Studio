@@ -194,3 +194,42 @@ describe('the other module namespaces: a member read names itself too', () => {
     expect(r.notices.join('|')).toContain('uname: reading it returned 0');
   });
 });
+
+// machine.Pin's numbers are the port's own (reviewer B, block on 2c9f1d599): one table served rp2 and esp32, and on esp32
+// five of the seven were wrong with two swapped, silently. The values below are the ports' own: ports/rp2/modmachine.c and
+// ports/esp32/modmachine.c, read 2026-12-09. The esp32 case is the one that would have caught the old table.
+describe('machine.Pin constants are the port\'s, not one table for the catalog', () => {
+  it('an ESP32-S3 prints its own numbers: OUT 3, IN 1, PULL_UP 2', () => {
+    const r = run('esp32-s3', 'import machine\nprint(machine.Pin.OUT, machine.Pin.IN, machine.Pin.PULL_UP)');
+    expect(r.out).toEqual(['3 1 2']);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('an ESP32 prints the same numbers', () => {
+    const r = run('esp32', 'import machine\nprint(machine.Pin.OUT, machine.Pin.IN, machine.Pin.OPEN_DRAIN, machine.Pin.PULL_DOWN)');
+    expect(r.out).toEqual(['3 1 7 1']);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('a Pico prints the rp2 numbers, including the irq pair the old table had wrong', () => {
+    const r = run(PICO_W, 'import machine\nprint(machine.Pin.IRQ_RISING, machine.Pin.IRQ_FALLING)');
+    expect(r.out).toEqual(['8 4']);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('Pin() still configures an output from the port OUT value on both ports', () => {
+    for (const [board, out] of [[PICO_W, '1'], ['esp32-s3', '3']] as const) {
+      const r = run(board, `import machine\nprint(machine.Pin.OUT)\np = machine.Pin(25, machine.Pin.OUT)\np.value(1)\nprint(p.value())`);
+      expect(r.out, board).toEqual([out, '1']);
+      expect(r.notices, board).toEqual([]);
+    }
+  });
+});
+
+describe('a nested read names the whole path', () => {
+  it('print(os.path.join) names os.path.join, not os.join', () => {
+    const r = run(PICO_W, 'import os\nprint(os.path.join)');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toContain('os.path.join: reading it returned 0');
+  });
+});

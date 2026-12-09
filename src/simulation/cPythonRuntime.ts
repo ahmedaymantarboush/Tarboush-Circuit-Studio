@@ -4476,7 +4476,16 @@ function transpileMicroPythonToCLike(src: string): string {
 }
 
 /** machine.Pin class constants as the simulator uses them (the numbers only need to be distinct; real ports differ, UNVERIFIED). */
-const MPY_PIN_CONST: Record<string, number> = { IN: 0, OUT: 1, OPEN_DRAIN: 2, PULL_UP: 1, PULL_DOWN: 2, IRQ_RISING: 1, IRQ_FALLING: 2 };
+// machine.Pin's numbers are the port's own, not one table for the catalog: rp2 and esp32 disagree on five of the seven and
+// swap two of them, so a single table was silently wrong on every ESP32 board (reviewer B, block on 2c9f1d599: IN 0 against
+// 1, OUT 1 against 3, OPEN_DRAIN 2 against 7, PULL_UP/PULL_DOWN reversed, IRQ_RISING/FALLING 1/2 against 8/4 on rp2).
+// Read 2026-12-09 from ports/rp2/modmachine.c (PULL_UP 1, PULL_DOWN 2, IRQ_RISING 8, IRQ_FALLING 4) and
+// ports/esp32/modmachine.c (IN 1, OUT 3, OPEN_DRAIN 7, PULL_UP 2, PULL_DOWN 1, IRQ_RISING 1, IRQ_FALLING 2).
+const MPY_PIN_CONST_RP2: Record<string, number> = { IN: 0, OUT: 1, OPEN_DRAIN: 2, ALT: 3, PULL_UP: 1, PULL_DOWN: 2, IRQ_RISING: 8, IRQ_FALLING: 4 };
+const MPY_PIN_CONST_ESP32: Record<string, number> = { IN: 1, OUT: 3, OPEN_DRAIN: 7, PULL_UP: 2, PULL_DOWN: 1, IRQ_RISING: 1, IRQ_FALLING: 2 };
+// The ports whose modmachine.c has not been read here (samd, stm32, nrf, ch32v, esp8266, the Linux boards): the old single
+// table, which is the rp2 numbers apart from the two irq entries. Recorded as a row rather than left to look measured.
+const MPY_PIN_CONST_UNREAD: Record<string, number> = { IN: 0, OUT: 1, OPEN_DRAIN: 2, PULL_UP: 1, PULL_DOWN: 2, IRQ_RISING: 1, IRQ_FALLING: 2 };
 const SERIAL_BUF = 4096;
 
 export class SourceFirmwareRuntime implements Partial<Monitorable> {
@@ -5889,20 +5898,21 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
   /** machine.Pin(id, mode, pull, value=) and Pin.init(): applies what the simulator models and says so for the rest. */
   private mpyPinConfig(gpio: number, pos: any[], kw: Record<string, any>, what: string): void {
+    const pc = this.mpyPinConst();
     const mode = kw.mode ?? pos[0];
     const pull = kw.pull ?? pos[1];
     const value = kw.value;
     for (const k of Object.keys(kw)) if (!['mode', 'pull', 'value'].includes(k)) this.libcFail(`${what} ${k}`, `the ${k} option is not modelled and was ignored`, 0);
     if (pos.length > 2 || (kw.value === undefined && pos.length > 2)) this.libcFail(what, 'extra positional options are not modelled and were ignored', 0);
     if (mode === undefined && value === undefined && pull === undefined) return;
-    if (mode === MPY_PIN_CONST.OPEN_DRAIN) this.libcFail(`${what} open-drain`, 'Pin.OPEN_DRAIN is modelled as a push-pull output (the pin does not float when it is high)', 0);
-    if (pull === MPY_PIN_CONST.PULL_DOWN) this.libcFail(`${what} pull-down`, 'Pin.PULL_DOWN is not modelled; the pin was configured with no pull', 0);
+    if (mode === pc.OPEN_DRAIN) this.libcFail(`${what} open-drain`, 'Pin.OPEN_DRAIN is modelled as a push-pull output (the pin does not float when it is high)', 0);
+    if (pull === pc.PULL_DOWN) this.libcFail(`${what} pull-down`, 'Pin.PULL_DOWN is not modelled; the pin was configured with no pull', 0);
     const prev = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
-    if (mode === MPY_PIN_CONST.OUT || mode === MPY_PIN_CONST.OPEN_DRAIN || (mode === undefined && value !== undefined)) {
+    if (mode === pc.OUT || mode === pc.OPEN_DRAIN || (mode === undefined && value !== undefined)) {
       const hi = value !== undefined ? Boolean(value) : prev?.mode === 'output' ? prev.digitalHigh : false;
       this.setGpioState(gpio, { mode: 'output', digitalHigh: hi, pwmDuty: hi ? 1 : 0 });
     } else {
-      this.setGpioState(gpio, { mode: pull === MPY_PIN_CONST.PULL_UP ? 'input_pullup' : 'input', digitalHigh: false, pwmDuty: 0 });
+      this.setGpioState(gpio, { mode: pull === pc.PULL_UP ? 'input_pullup' : 'input', digitalHigh: false, pwmDuty: 0 });
     }
   }
 
@@ -7882,7 +7892,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           ? this.evalExpr(expr.t, scope)
           : this.evalExpr(expr.f, scope);
       case 'member': {
-        if (this.languageMode === 'micropython' && expr.obj.kind === 'id' && expr.obj.name === 'Pin' && !this.lookupVar('Pin', scope) && Object.prototype.hasOwnProperty.call(MPY_PIN_CONST, expr.prop)) return MPY_PIN_CONST[expr.prop];
+        if (this.languageMode === 'micropython' && expr.obj.kind === 'id' && expr.obj.name === 'Pin' && !this.lookupVar('Pin', scope) && Object.prototype.hasOwnProperty.call(this.mpyPinConst(), expr.prop)) return this.mpyPinConst()[expr.prop];
         const obj = this.evalExpr(expr.obj, scope);
         if (obj && typeof obj === 'object' && ((obj as any).__pyCls !== undefined || (obj as any).__pyClassName !== undefined)) return this.pyAttrGet(obj, expr.prop, true);
         if (obj instanceof PyException) return this.libcFail('exception attribute', `reading e.${expr.prop} of an exception is not modelled (use str(e)); 0 was returned`, 0);
@@ -7900,12 +7910,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return this.mpyWifi(`network.WLAN(${(obj as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'}).${String(expr.prop)}`, 'read');
         // machine.Pin is the class, and its mode/pull constants are the values Pin() is configured with: `machine.Pin(25,
         // machine.Pin.OUT)` read OUT as 0 (IN) before this, so the pin was set up as an input in silence. The namespace hands
-        // back the same MPY_PIN_CONST table the bare `Pin.OUT` name uses, so both spellings agree.
+        // back the port's own Pin table, the same one the bare `Pin.OUT` name reads, so both spellings agree.
         if (obj && typeof obj === 'object' && (obj as any).__machine !== undefined && expr.prop === 'Pin') return { __mpyPinNs: 1 };
-        if (obj && typeof obj === 'object' && (obj as any).__mpyPinNs !== undefined)
-          return Object.prototype.hasOwnProperty.call(MPY_PIN_CONST, expr.prop)
-            ? MPY_PIN_CONST[expr.prop]
-            : this.libcFail(`machine.Pin.${String(expr.prop)} read`, `reading machine.Pin.${String(expr.prop)} is not modelled; the Pin constants this simulator models are ${Object.keys(MPY_PIN_CONST).join(', ')}, so the read returned 0`, 0);
+        if (obj && typeof obj === 'object' && (obj as any).__mpyPinNs !== undefined) {
+          const pc = this.mpyPinConst();
+          return Object.prototype.hasOwnProperty.call(pc, expr.prop)
+            ? pc[expr.prop]
+            : this.libcFail(`machine.Pin.${String(expr.prop)} read`, `reading machine.Pin.${String(expr.prop)} is not modelled; the Pin constants this simulator models are ${Object.keys(pc).join(', ')}, so the read returned 0`, 0);
+        }
         // A member a modelled module namespace does not carry is a read this simulator cannot answer, and it used to fold to 0
         // in silence: `print(machine.freq)` printed 0 on a Pico W whose machine.freq() prints 125000000, and `print(network.WLAN)`,
         // `print(time.sleep)` and `print(esp.flash_size)` printed 0 with nothing on the Sim bus. A read is not a call, so the
@@ -7920,9 +7932,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // rather than claiming a value the simulator models perfectly well is a value it does not.
         if (this.languageMode === 'micropython' && !(obj && typeof obj === 'object' && obj[expr.prop] !== undefined) && this.pyUnmodelledAttr(expr.obj, scope)) {
           // the notice names the read as the program spelled it (os.uname, esp.flash_size), not just the last attribute
+          // the whole path the program spelled (os.path.join), not the root and the last member
+          const pathParts: string[] = [String(expr.prop)];
           let readRoot: any = expr.obj;
-          while (readRoot && readRoot.kind === 'member') readRoot = readRoot.obj;
-          const readName = readRoot && readRoot.kind === 'id' ? `${String(readRoot.name)}.${String(expr.prop)}` : String(expr.prop);
+          while (readRoot && readRoot.kind === 'member') { pathParts.unshift(String(readRoot.prop)); readRoot = readRoot.obj; }
+          const readName = readRoot && readRoot.kind === 'id' ? `${String(readRoot.name)}.${pathParts.join('.')}` : pathParts.join('.');
           if ((typeof obj === 'number' || typeof obj === 'boolean') && typeof expr.prop === 'string') return this.libcFail('number attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a number is not modelled; 0 was returned`, 0, `${readName}: reading it returned 0; the simulator does not model that attribute`);
           return this.libcFail('attribute', `reading the attribute ${JSON.stringify(expr.prop.replace(/[^\w]/g, ''))} of a value or module the simulator does not model; 0 was returned`, 0, `${readName}: reading it returned 0; the simulator does not model that module or value`);
         }
@@ -9744,6 +9758,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return this.libcFail(name,
       `${name}() needs a Wi-Fi radio and ${board} has none: on real hardware import network fails with ImportError on this board, so it returned 0 here`,
       0, `${name}(): this board has no Wi-Fi radio, so it returned 0`);
+  }
+
+  /** machine.Pin's numbers for the port this board runs, the way the reset causes are gated on the port. */
+  private mpyPinConst(): Record<string, number> {
+    if (/^RP(2040|2350)/.test(this.boardDef.cpu)) return MPY_PIN_CONST_RP2;
+    if ((this.boardDef.family === 'esp-xtensa' || this.boardDef.family === 'esp-riscv') && !this.isEsp8266()) return MPY_PIN_CONST_ESP32;
+    return MPY_PIN_CONST_UNREAD;
   }
 
   /** The module name of a modelled module namespace object (the objects `import` binds), or undefined for any other value. */
