@@ -32,8 +32,11 @@ describe('machine.Pin', () => {
   it('toggle() on a Pin made without a mode says so', () => {
     expect(run(S3, 'p = Pin(4)\np.toggle()\nprint(p.value())').notices.join('|')).toMatch(/Pin\.toggle/);
   });
-  it('Pin.OUT is the output mode (it used to evaluate to 0, the input mode)', () => {
-    expect(run(S3, 'print(Pin.OUT)\nprint(Pin.IN)').out).toEqual(['1', '0']);
+  it('Pin.OUT is the output mode, the port\'s own number (it used to evaluate to 0, the input mode)', () => {
+    // esp32's modmachine.c: IN 1, OUT 3. rp2's: IN 0, OUT 1. This case used to pin 1 and 0 on an S3, which was the rp2
+    // numbers on an esp32 board and silently wrong (reviewer B, block on 2c9f1d599).
+    expect(run(S3, 'print(Pin.OUT)\nprint(Pin.IN)').out).toEqual(['3', '1']);
+    expect(run('rp2040-pico-w', 'print(Pin.OUT)\nprint(Pin.IN)').out).toEqual(['1', '0']);
   });
   it('value() reads back what an output pin drives, including on()/off()', () => {
     expect(run(S3, 'p = Pin(2, Pin.OUT)\np.on()\nprint(p.value())\np.off()\nprint(p.value())').out).toEqual(['1', '0']);
