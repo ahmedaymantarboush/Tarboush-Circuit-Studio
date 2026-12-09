@@ -4484,9 +4484,10 @@ function transpileMicroPythonToCLike(src: string): string {
 // PULL_DOWN 2 from the GPIO_PULL_UP and GPIO_PULL_DOWN defines in ports/rp2/machine_pin.c; rp2 IRQ_RISING 0x8 / IRQ_FALLING
 // 0x4 from pico-sdk hardware/gpio.h:196-197 (GPIO_IRQ_EDGE_FALL 0x4, GPIO_IRQ_EDGE_RISE 0x8). esp32 IN 1 / OUT 3 /
 // OPEN_DRAIN 7 are the esp-idf gpio_mode_t values the port publishes at ports/esp32/machine_pin.c:432-434
-// (GPIO_MODE_INPUT, GPIO_MODE_INPUT_OUTPUT, GPIO_MODE_INPUT_OUTPUT_OD); esp32 PULL_DOWN 1 / PULL_UP 2 from the
-// GPIO_PULL_DOWN and GPIO_PULL_UP defines at ports/esp32/machine_pin.c:54-55. The esp32 irq pair is the port's
-// MP_HAL_PIN_TRIGGER_* values.
+// (GPIO_MODE_INPUT, GPIO_MODE_INPUT_OUTPUT, GPIO_MODE_INPUT_OUTPUT_OD, which are gpio_types.h:113, :117 and :116 at
+// components/esp_hal_gpio/include/hal/gpio_types.h); esp32 PULL_DOWN 1 / PULL_UP 2 from the GPIO_PULL_DOWN and
+// GPIO_PULL_UP defines at ports/esp32/machine_pin.c:54-55; esp32 IRQ_RISING 1 / IRQ_FALLING 2 are GPIO_INTR_POSEDGE and
+// GPIO_INTR_NEGEDGE at ports/esp32/machine_pin.c:437-438 (esp-idf gpio_int_type_t, gpio_types.h:96-97 at the same path).
 const MPY_PIN_CONST_RP2: Record<string, number> = { IN: 0, OUT: 1, OPEN_DRAIN: 2, ALT: 3, PULL_UP: 1, PULL_DOWN: 2, IRQ_RISING: 8, IRQ_FALLING: 4 };
 const MPY_PIN_CONST_ESP32: Record<string, number> = { IN: 1, OUT: 3, OPEN_DRAIN: 7, PULL_UP: 2, PULL_DOWN: 1, IRQ_RISING: 1, IRQ_FALLING: 2 };
 // Every board that is not on those two ports (samd, stm32, nrf, ch32v, esp8266, the Linux boards) gets the old single table,
