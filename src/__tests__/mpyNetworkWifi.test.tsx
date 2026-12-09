@@ -67,10 +67,35 @@ describe('the Wi-Fi notice names the radio', () => {
     expect(r.notices.map((n) => n.summary).join('|')).toMatch(/network\.hostname\(\): Wi-Fi is not modelled/);
   });
 
+  // Reviewer B, block 1: reading an attribute of the WLAN object printed 0 with nothing on the Sim bus, where the base tree at
+  // least said it was reading the attribute of a number. Every attribute read now goes through the same Wi-Fi notice.
+  it('reading an attribute of a WLAN object names Wi-Fi, on both Pico boards', () => {
+    for (const board of [PICO_W, PICO]) {
+      for (const attr of ['w.status', 'w.ifconfig']) {
+        const r = run(board, `import network\nw = network.WLAN(network.STA_IF)\nprint(${attr})`);
+        expect(r.notices.map((n) => n.summary).join('|'), `${board} ${attr} is loud and names Wi-Fi`).toMatch(/Wi-Fi/);
+      }
+    }
+  });
+
+  // Reviewer B, block 2: print(w) printed "[object Object]" and print([w]) "[[object Object]]", both silent, where the base tree
+  // printed 0 with a notice. The object now shows as the simulator's own shape, and a bare print(w) names the radio as well.
+  it('printing the WLAN object shows a repr and names Wi-Fi, not [object Object]', () => {
+    const r = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint(w)');
+    expect(r.out).toEqual(['<WLAN object>']);
+    expect(r.notices.map((n) => n.summary).join('|')).toMatch(/Wi-Fi/);
+    const inList = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint([w])');
+    expect(inList.out.join('')).not.toMatch(/object Object/);
+    expect(inList.out.join('')).toMatch(/WLAN object/);
+  });
+
   it('one notice per call, not one per loop turn', () => {
     const r = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nfor i in range(3):\n    print(w.isconnected())');
     expect(r.out).toEqual(['0', '0', '0']);
-    expect(r.notices.filter((n) => /isconnected/.test(n.summary))).toHaveLength(1);
+    const seen = r.notices.filter((n) => /isconnected/.test(n.summary));
+    expect(seen).toHaveLength(1);
+    // the surviving notice has to name Wi-Fi, so this case cannot pass on the old generic notice
+    expect(seen[0].summary).toMatch(/Wi-Fi/);
   });
 
   it('a program that waits for isconnected() never leaves the loop, and the engine still returns each step', () => {

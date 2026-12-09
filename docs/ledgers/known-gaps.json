@@ -2725,6 +2725,17 @@
       "evidence": "src/__tests__/mpyNetworkWifi.test.tsx",
       "nextStep": "Phase 10 of docs/PLAN-RASPBERRY-PI.md: our own CYW43439 model (gSPI, firmware download, scan and join a virtual access point, DHCP, TCP and UDP), three to five weeks and not before the December 18 delivery. Until then the named notice is the honest answer, and the board card says the radio is not available.",
       "added": "2026-12-09"
+    },
+    {
+      "id": "ui-canvas-wifi-chip-unqualified",
+      "area": "canvas",
+      "summary": "The canvas draws a Wi-Fi chip on the Pico W board, next to the USB connector, with nothing saying the simulator has no radio for it, while the board card and the boards page now say \"Wi-Fi not available yet.\" (the PI-P1 slice). Two surfaces disagreeing is how a user decides the card is stale. Reported by reviewer B on 0b5dc5138 and not independently located in the canvas code by the lead, so the first step is to find the drawing rather than to trust this line. The simulator does not model the CYW43439 radio: every MicroPython network call is a named notice (fw-mpy-wifi-not-modelled), and Phase 10 of docs/PLAN-RASPBERRY-PI.md is where the radio itself would come from.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/catalog/mcuCatalog.ts",
+      "nextStep": "Find where the Pico W's on-board hardware is drawn on the canvas and give the Wi-Fi chip the same qualifier the card carries, in the same words, as one visible change with a case that pins the string; it is a UI change, so it does not ride on a firmware branch.",
+      "added": "2026-12-09"
     }
   ]
 }

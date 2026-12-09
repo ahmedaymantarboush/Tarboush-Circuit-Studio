@@ -2158,6 +2158,8 @@ const pyStrRepr = (s: string): string => {
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
   if (typeof v === 'string') return pyStrRepr(v);
   if (v && typeof v === 'object' && typeof (v as any).__pyRepr === 'function') return (v as any).__pyRepr();
+  // A WLAN object is the simulator's own shape, not a python object with a __repr__: it shows as such rather than [object Object]
+  if (v && typeof v === 'object' && (v as any).__mpyWlan !== undefined) return '<WLAN object>';
   if (isPyList(v)) {
     if (seen.includes(v)) return '[...]';
     if (depth >= 8 || ++budget.n > MAX_PY_REPR_NODES) return '[...]';
@@ -7848,6 +7850,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // int/float representation gap this runtime documents elsewhere.
         if ((typeof obj === 'number' || typeof obj === 'boolean') && (expr.prop === 'real' || expr.prop === 'imag')) return expr.prop === 'real' ? Number(obj) : 0;
         if (isPyList(obj)) return this.libcFail('list attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a list is not modelled (use len(l) or a list method); 0 was returned`, 0);
+        // A WLAN object's attributes are not modelled either. Before this, `print(w.status)` printed 0 with nothing on the Sim
+        // bus, where the base tree at least said it was reading the attribute of a number, so a program that read an attribute
+        // instead of calling it got a wrong value in silence (reviewer B, block 1 on 0b5dc5138).
+        if (obj && typeof obj === 'object' && (obj as any).__mpyWlan !== undefined) return this.mpyWifi(`network.WLAN.${String(expr.prop)}`);
         if (obj && typeof obj === 'object' && hostDenied(obj, expr.prop)) return this.libcFail('object attribute', `reading the attribute ${JSON.stringify(expr.prop)} is not allowed (it is not a field the simulator models); 0 was returned`, 0);
         // The gate below is the one that decides whether this read is a notice at all (it is what keeps the modelled module
         // constants such as machine.Pin.OUT silent). Inside it, a number says which attribute of a number it could not give,
@@ -8774,7 +8780,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const sep = args[0] === undefined ? ' ' : t0(args[0]);
         const end = args[1] === undefined ? '\n' : t0(args[1]);
         if (sep === undefined || end === undefined) return this.libcFail('print', 'sep and end must be text here; nothing was printed', 0);
-        const shown = args.slice(2).map((a) => (a === undefined || isPyList(a) || a instanceof PyTuple || typeof a === 'boolean' ? pyRepr(a) : typeof a === 'number' ? mpyNumText(a) : String(a)));
+        const shown = args.slice(2).map((a) => {
+          // printing the WLAN object itself is not a modelled value: name the radio rather than print [object Object] silently
+          if (a && typeof a === 'object' && (a as any).__mpyWlan !== undefined) {
+            this.mpyWifi(`network.WLAN(${(a as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`);
+            return '<WLAN object>';
+          }
+          return a === undefined || isPyList(a) || a instanceof PyTuple || typeof a === 'boolean' ? pyRepr(a) : typeof a === 'number' ? mpyNumText(a) : String(a);
+        });
         this.callbacks.onSerialOut(shown.join(sep) + end.replace(/\n/g, '\r\n'));
         return 0;
       }
@@ -9443,7 +9456,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
 
       // ---- MicroPython builtins ----
       case 'print': {
-        this.callbacks.onSerialOut(args.map((a, i) => (this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : typeof a === 'number' && this.languageMode === 'micropython' ? mpyNumText(a, this.isFloatArg(argNodes?.[i], scope)) : String(a))).join(' ') + '\r\n');
+        this.callbacks.onSerialOut(args.map((a, i) => {
+          // the WLAN object is not a modelled value: name the radio rather than print [object Object] with nothing on the bus
+          if (a && typeof a === 'object' && (a as any).__mpyWlan !== undefined) {
+            this.mpyWifi(`network.WLAN(${(a as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`);
+            return '<WLAN object>';
+          }
+          return this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : typeof a === 'number' && this.languageMode === 'micropython' ? mpyNumText(a, this.isFloatArg(argNodes?.[i], scope)) : String(a);
+        }).join(' ') + '\r\n');
         return 0;
       }
       case 'Pin': {
