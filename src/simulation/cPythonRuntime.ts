@@ -4815,9 +4815,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // MicroPython's network module. STA_IF and AP_IF are the interface numbers MicroPython hands a program (0 and 1), so a program
     // that passes network.STA_IF passes what the board passes. WLAN() itself is not modelled: see mpyWifi().
     if (this.languageMode === 'micropython') g.set('network', { __mpyNetwork: 1, STA_IF: 0, AP_IF: 1 });
-    // The rp2 port's reset causes (ports/rp2/modmachine.c: RP2_RESET_PWRON 1, RP2_RESET_WDT 3). Read as 0 they would be a wrong
-    // value that says nothing, which is the shape this slice removes; on other ports the numbers differ, so they are not set.
-    if (this.boardDef.kind.startsWith('rp2')) Object.assign(g.get('machine'), { PWRON_RESET: 1, WDT_RESET: 3 });
+    // The reset causes of the MicroPython ports this simulator has read: rp2 (ports/rp2/modmachine.c:60-61, RP2_RESET_PWRON 1,
+    // RP2_RESET_WDT 3) and esp32 (ports/esp32/modmachine.c:82-84, MP_PWRON_RESET 1, MP_HARD_RESET, MP_WDT_RESET 3,
+    // MP_DEEPSLEEP_RESET, MP_SOFT_RESET), both files read 2026-12-09 and both published as machine.PWRON_RESET and
+    // machine.WDT_RESET. Read as 0 they would be a wrong value that says nothing, which is the shape this slice removes.
+    // Gated on the port the chip belongs to, not on a kind prefix: xiao-rp2040, feather-rp2040, thing-plus-rp2040 and the
+    // Badger 2350 are the same rp2 port as the three Picos, and every ESP32 board is the esp32 port. Not set on the esp8266
+    // port, which maps these names to the SDK's REASON_DEFAULT_RST and REASON_WDT_RST (numbers not read here), nor on the samd,
+    // stm32, nrf, ch32v or Linux boards, whose ports have not been read.
+    if (/^RP(2040|2350)/.test(this.boardDef.cpu) ||
+        ((this.boardDef.family === 'esp-xtensa' || this.boardDef.family === 'esp-riscv') && !this.isEsp8266()))
+      Object.assign(g.get('machine'), { PWRON_RESET: 1, WDT_RESET: 3 });
     // STM32 / Tiva style pin names (PA0, PB1, PC13): the Arduino pin number of that pin on THIS board. Not on AVR, where PB5 etc. are avr/io.h bit numbers.
     if (this.boardDef.family !== 'avr8') for (const p of this.boardDef.pins) if (PIN_NAME_RE.test(p.id) && p.gpioNumber !== undefined) g.set(p.id, p.gpioNumber);
     // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
