@@ -2749,6 +2749,17 @@
       "added": "2026-12-09"
     },
     {
+      "id": "fw-mpy-pin-constants-unread-ports",
+      "area": "firmware",
+      "summary": "machine.Pin's constants are the port's own on rp2 and esp32, and a guess everywhere else: every board that is not on those two ports gets one table, which is the rp2 numbers apart from the two irq entries, and it has no ALT key at all. Measured 2026-12-09 while landing PI-P3 (reviewer B): on stm32, whose own Pin does have ALT, machine.Pin.ALT is a notice rather than the port's number; on esp8266 machine.Pin.PULL_DOWN answers 2 where that port's machine_pin.c has PULL_DOWN commented out and the board raises AttributeError, and esp8266's irq entries are POSEDGE/NEGEDGE rather than the 1 and 2 this table gives.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Read each remaining port's machine_pin.h/.c (samd, stm32, nrf, ch32v, esp8266, the Linux boards) and gate the table on the port the way rp2 and esp32 are gated in mpyPinConst(), with the file and line cited per number. Until then the table is a guess that answers a number where some of those boards raise AttributeError.",
+      "added": "2026-12-09"
+    },
+    {
       "id": "fw-mpy-print-of-a-module-object-shows-js-repr",
       "area": "firmware",
       "summary": "Printing a modelled MicroPython module object shows a JavaScript object: measured 2026-12-09 on develop 28934bd87, rp2040-pico-w, `import machine` then `print(machine)` printed `[object Object]` with nothing on the Sim bus, where MicroPython prints `<module 'machine'>`. It is the same leak the WLAN object had before PI-P1 (`print(w)` printed `[object Object]`), and it is silent, so a program that logs its modules gets a value no MicroPython produces. The same leak covers a modelled class object: from PI-P3 on, `machine.Pin` reads as the Pin constant namespace, so `print(machine.Pin)` shows `[object Object]` where it printed a silent 0 before, and MicroPython prints `<class 'Pin'>`.",
