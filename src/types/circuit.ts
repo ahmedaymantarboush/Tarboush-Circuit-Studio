@@ -330,6 +330,12 @@ export interface BoardDefinition {
   hasWifi?: boolean;
   hasBle?: boolean;
   hasUsb?: boolean;
+  /**
+   * What this board cannot do in the simulator, in the words docs/PLAN-RASPBERRY-PI.md uses for it, shown wherever the board is
+   * offered (picker and boards page). It qualifies the hardware claim in `name`: the Pico W is a Wi-Fi board whose radio this
+   * simulator does not model, so its card says "Wi-Fi not available yet." rather than leaving the name to promise Wi-Fi.
+   */
+  simNote?: string;
   isBareMcu?: boolean;
   builtInLedGpio?: number;
   /**

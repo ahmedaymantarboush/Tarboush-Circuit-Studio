@@ -208,6 +208,9 @@ export const ComponentPickerModal: React.FC<Props> = ({
                           </span>
                         ))}
                       </div>
+                      {b.simNote && (
+                        <div dir="ltr" lang="en" style={{ fontSize: 11, color: 'var(--syn-warn)', marginTop: 6 }}>{b.simNote}</div>
+                      )}
                     </div>
                     <div style={{ display: 'flex', gap: 4 }}>
                       <button

@@ -2714,6 +2714,17 @@
       "evidence": "src/__tests__/mpyTupleValue.test.ts",
       "nextStep": "Nothing left on this row. A dict or set item in a header is loud rather than modelled, and a nested list item already iterates correctly. Indexing a number (x = 3, print(x[1]) prints 0 silently) is an older separate gap and is not tracked here.",
       "added": "2026-12-08"
+    },
+    {
+      "id": "fw-mpy-wifi-not-modelled",
+      "area": "firmware",
+      "summary": "MicroPython Wi-Fi is not modelled on any board, so network.WLAN(...) calls return 0 and do nothing. Measured 2026-12-09 before this branch on rp2040-pico-w: `import network` then `w = network.WLAN(network.STA_IF)` then `print(w.isconnected())` printed 0 with the generic notice 'The call returned 0 and did nothing. The simulator did not model this fully', which never said Wi-Fi, and the Pico W was offered in the picker as 'Raspberry Pi Pico W (Wi-Fi + BLE)' with no qualifier. Now every network call names the radio in its notice (the Pico W's CYW43439 wireless chip; on a board with no radio, that the board has none and that real MicroPython raises ImportError at `import network`), network.STA_IF is 0 and network.AP_IF is 1 as MicroPython has them, and the Pico W's card carries 'Wi-Fi not available yet.' in the picker and on the boards page. Still not modelled, and pinned as such in src/__tests__/mpyNetworkWifi.test.tsx: no association, no DHCP, no sockets; w.status(), w.scan(), w.config() and w.ipconfig() answer 0 with the notice; and a program that waits for isconnected() to turn true never leaves that loop, which the test pins by showing 'connected' is never printed while each simulation step still returns. The values are loud, not right: a Pico W program that would work on hardware sees isconnected() as 0 forever.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyNetworkWifi.test.tsx",
+      "nextStep": "Phase 10 of docs/PLAN-RASPBERRY-PI.md: our own CYW43439 model (gSPI, firmware download, scan and join a virtual access point, DHCP, TCP and UDP), three to five weeks and not before the December 18 delivery. Until then the named notice is the honest answer, and the board card says the radio is not available.",
+      "added": "2026-12-09"
     }
   ]
 }
