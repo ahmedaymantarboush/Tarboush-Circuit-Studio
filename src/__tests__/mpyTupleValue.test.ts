@@ -176,6 +176,12 @@ describe('a for header over a tuple literal iterates its items as values (fw-mpy
     ['nested_first', 'for i in ((1, 2), 3):\n    print(i)', ['(1, 2)', '3']],
     ['nested_both', 'for i in ((1, 2), (3, 4)):\n    print(i)', ['(1, 2)', '(3, 4)']],
     ['nested_single', 'for i in ((1, 2),):\n    print(i)', ['(1, 2)']],
+    // two levels: the item itself holds groups, which is where a one-level conversion answered silently wrong values
+    ['depth2_first', 'for i in (((1, 2), (3, 4)), 5):\n    print(i)', ['((1, 2), (3, 4))', '5']],
+    ['depth2_single', 'for i in (((1,), (2,)),):\n    print(i)', ['((1,), (2,))']],
+    ['depth2_mixed', 'for i in ((1, (2, 3)), 4):\n    print(i)', ['(1, (2, 3))', '4']],
+    ['empty_group', 'for i in (((), 1), 2):\n    print(i)', ['((), 1)', '2']],
+    ['empty_item', 'for i in ((), 1):\n    print(i)', ['()', '1']],
     ['paren_text', 'x = "ab"\nfor i in (x):\n    print(i)', ['a', 'b']],
     ['flat', 'for i in (1, 2):\n    print(i)', ['1', '2']],
     ['single', 'for i in (1,):\n    print(i)', ['1']],
