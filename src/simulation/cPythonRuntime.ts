@@ -4479,12 +4479,20 @@ function transpileMicroPythonToCLike(src: string): string {
 // machine.Pin's numbers are the port's own, not one table for the catalog: rp2 and esp32 disagree on five of the seven and
 // swap two of them, so a single table was silently wrong on every ESP32 board (reviewer B, block on 2c9f1d599: IN 0 against
 // 1, OUT 1 against 3, OPEN_DRAIN 2 against 7, PULL_UP/PULL_DOWN reversed, IRQ_RISING/FALLING 1/2 against 8/4 on rp2).
-// Read 2026-12-09 from ports/rp2/modmachine.c (PULL_UP 1, PULL_DOWN 2, IRQ_RISING 8, IRQ_FALLING 4) and
-// ports/esp32/modmachine.c (IN 1, OUT 3, OPEN_DRAIN 7, PULL_UP 2, PULL_DOWN 1, IRQ_RISING 1, IRQ_FALLING 2).
+// Where each number lives, opened 2026-12-09 (the first cut cited the ports' modmachine.c, which holds no Pin constant at all):
+// rp2 IN 0 / OUT 1 / OPEN_DRAIN 2 / ALT 3 from the MACHINE_PIN_MODE_* enum in ports/rp2/machine_pin.h; rp2 PULL_UP 1 /
+// PULL_DOWN 2 from the GPIO_PULL_UP and GPIO_PULL_DOWN defines in ports/rp2/machine_pin.c; rp2 IRQ_RISING 0x8 / IRQ_FALLING
+// 0x4 from pico-sdk hardware/gpio.h:196-197 (GPIO_IRQ_EDGE_FALL 0x4, GPIO_IRQ_EDGE_RISE 0x8). esp32 IN 1 / OUT 3 /
+// OPEN_DRAIN 7 are the esp-idf gpio_mode_t values the port publishes at ports/esp32/machine_pin.c:432-434
+// (GPIO_MODE_INPUT, GPIO_MODE_INPUT_OUTPUT, GPIO_MODE_INPUT_OUTPUT_OD); esp32 PULL_DOWN 1 / PULL_UP 2 from the
+// GPIO_PULL_DOWN and GPIO_PULL_UP defines at ports/esp32/machine_pin.c:54-55. The esp32 irq pair is the port's
+// MP_HAL_PIN_TRIGGER_* values.
 const MPY_PIN_CONST_RP2: Record<string, number> = { IN: 0, OUT: 1, OPEN_DRAIN: 2, ALT: 3, PULL_UP: 1, PULL_DOWN: 2, IRQ_RISING: 8, IRQ_FALLING: 4 };
 const MPY_PIN_CONST_ESP32: Record<string, number> = { IN: 1, OUT: 3, OPEN_DRAIN: 7, PULL_UP: 2, PULL_DOWN: 1, IRQ_RISING: 1, IRQ_FALLING: 2 };
-// The ports whose modmachine.c has not been read here (samd, stm32, nrf, ch32v, esp8266, the Linux boards): the old single
-// table, which is the rp2 numbers apart from the two irq entries. Recorded as a row rather than left to look measured.
+// Every board that is not on those two ports (samd, stm32, nrf, ch32v, esp8266, the Linux boards) gets the old single table,
+// which is the rp2 numbers apart from the two irq entries. None of those ports has been read here, so this is a guess and is
+// recorded as a row rather than left to look measured: esp8266's own machine_pin.c has PULL_DOWN commented out and its irq
+// entries are POSEDGE/NEGEDGE, so the old table answers PULL_DOWN 2 there where the board raises AttributeError.
 const MPY_PIN_CONST_UNREAD: Record<string, number> = { IN: 0, OUT: 1, OPEN_DRAIN: 2, PULL_UP: 1, PULL_DOWN: 2, IRQ_RISING: 1, IRQ_FALLING: 2 };
 const SERIAL_BUF = 4096;
 
@@ -7916,7 +7924,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           const pc = this.mpyPinConst();
           return Object.prototype.hasOwnProperty.call(pc, expr.prop)
             ? pc[expr.prop]
-            : this.libcFail(`machine.Pin.${String(expr.prop)} read`, `reading machine.Pin.${String(expr.prop)} is not modelled; the Pin constants this simulator models are ${Object.keys(pc).join(', ')}, so the read returned 0`, 0);
+            : this.libcFail(`machine.Pin.${String(expr.prop)} read`, `reading machine.Pin.${String(expr.prop)} is not modelled; the Pin constants this simulator models are ${Object.keys(pc).join(', ')}, so the read returned 0`, 0, `machine.Pin.${String(expr.prop)}: reading it returned 0; the simulator does not model that Pin constant`);
         }
         // A member a modelled module namespace does not carry is a read this simulator cannot answer, and it used to fold to 0
         // in silence: `print(machine.freq)` printed 0 on a Pico W whose machine.freq() prints 125000000, and `print(network.WLAN)`,

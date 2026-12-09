@@ -196,8 +196,11 @@ describe('the other module namespaces: a member read names itself too', () => {
 });
 
 // machine.Pin's numbers are the port's own (reviewer B, block on 2c9f1d599): one table served rp2 and esp32, and on esp32
-// five of the seven were wrong with two swapped, silently. The values below are the ports' own: ports/rp2/modmachine.c and
-// ports/esp32/modmachine.c, read 2026-12-09. The esp32 case is the one that would have caught the old table.
+// five of the seven were wrong with two swapped, silently. The values below are the ports' own, opened 2026-12-09: rp2 modes
+// from the MACHINE_PIN_MODE_* enum in ports/rp2/machine_pin.h, rp2 pulls from the GPIO_PULL_UP/GPIO_PULL_DOWN defines in
+// ports/rp2/machine_pin.c, rp2 irq from pico-sdk hardware/gpio.h:196-197, esp32 modes from the globals table at
+// ports/esp32/machine_pin.c:432-434 and esp32 pulls from the defines at :54-55. The esp32 case is the one that would have
+// caught the old table.
 describe('machine.Pin constants are the port\'s, not one table for the catalog', () => {
   it('an ESP32-S3 prints its own numbers: OUT 3, IN 1, PULL_UP 2', () => {
     const r = run('esp32-s3', 'import machine\nprint(machine.Pin.OUT, machine.Pin.IN, machine.Pin.PULL_UP)');
