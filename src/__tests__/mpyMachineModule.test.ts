@@ -6,6 +6,7 @@
 // headline (and this app's catalog clock), not what MicroPython reports.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
+import { MCU_CATALOG } from '../catalog/mcuCatalog';
 
 const PICO_W = 'rp2040-pico-w';
 const PICO = 'rp2040-pico';
@@ -51,8 +52,8 @@ describe('machine.freq() answers what the board prints', () => {
 
 describe('the rest of the module: a value or a named notice, never a silent 0', () => {
   it('machine.idle() does nothing and returns None, silently, as on hardware', () => {
-    const r = run(PICO_W, 'import machine\nfor i in range(2):\n    machine.idle()\nprint("after")');
-    expect(r.out).toEqual(['after']);
+    const r = run(PICO_W, 'import machine\nfor i in range(2):\n    machine.idle()\nprint("after")\nprint(machine.idle())');
+    expect(r.out).toEqual(['after', 'None']);
     expect(r.notices).toEqual([]);
   });
 
@@ -85,10 +86,22 @@ describe('the rest of the module: a value or a named notice, never a silent 0', 
     expect(r.notices.join('|')).toMatch(/unique_id\(\).*bytes object/);
   });
 
-  it('the rp2 reset causes are the port\'s numbers, not 0', () => {
-    for (const board of [PICO_W, PICO]) {
-      expect(run(board, 'import machine\nprint(machine.PWRON_RESET)\nprint(machine.WDT_RESET)').out, board).toEqual(['1', '3']);
+  it('the reset causes are the port\'s numbers on every board of that port, not 0', () => {
+    // The port is a property of the chip, not of the kind string: gating on kind.startsWith('rp2') covered the three Picos and
+    // left xiao-rp2040, feather-rp2040, thing-plus-rp2040 and the Badger 2350 printing 0 and 0 with nothing on the bus, where
+    // the same rp2 port prints 1 and 3. Every ESP32 board is the esp32 port, which publishes the same two numbers
+    // (ports/esp32/modmachine.c:82-84, read 2026-12-09). The list is derived from the catalog so a new board on either port is
+    // covered without editing this case.
+    const onPort = MCU_CATALOG.filter((b) => b.supportedLanguages.includes('micropython') &&
+      (/^RP(2040|2350)/.test(b.cpu) || ((b.family === 'esp-xtensa' || b.family === 'esp-riscv') && !/esp8266|wemos-d1/.test(b.kind))));
+    expect(onPort.length, 'the catalog still lists the boards this case covers').toBe(27);
+    for (const b of onPort) {
+      const r = run(b.kind, 'import machine\nprint(machine.PWRON_RESET)\nprint(machine.WDT_RESET)');
+      expect(r.out, b.kind).toEqual(['1', '3']);
+      expect(r.notices, b.kind).toEqual([]);
     }
+    // Off those two ports the numbers are still 0 and the row records it: the samd port has not been read.
+    expect(run('xiao-samd21', 'import machine\nprint(machine.PWRON_RESET)\nprint(machine.WDT_RESET)').out).toEqual(['0', '0']);
   });
 
   it('Pin, PWM and ADC still work: the survey did not take the modelled members with it', () => {
