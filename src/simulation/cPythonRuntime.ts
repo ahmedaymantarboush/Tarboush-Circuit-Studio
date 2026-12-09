@@ -4736,6 +4736,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (hasSecondI2cController(this.boardDef)) g.set('Wire1', { __wire: 1, __port: 1 });
     if (this.languageMode === 'micropython') { g.set('True', true); g.set('False', false); }
     if (this.languageMode === 'micropython') g.set('__None', undefined); // Python None
+    // MicroPython's network module. STA_IF and AP_IF are the interface numbers MicroPython hands a program (0 and 1), so a program
+    // that passes network.STA_IF passes what the board passes. WLAN() itself is not modelled: see mpyWifi().
+    if (this.languageMode === 'micropython') g.set('network', { __mpyNetwork: 1, STA_IF: 0, AP_IF: 1 });
     // STM32 / Tiva style pin names (PA0, PB1, PC13): the Arduino pin number of that pin on THIS board. Not on AVR, where PB5 etc. are avr/io.h bit numbers.
     if (this.boardDef.family !== 'avr8') for (const p of this.boardDef.pins) if (PIN_NAME_RE.test(p.id) && p.gpioNumber !== undefined) g.set(p.id, p.gpioNumber);
     // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
@@ -9565,6 +9568,28 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${name}: the value is right, the way it is shown differs`, detail });
   }
 
+  /**
+   * A MicroPython network call on a board whose Wi-Fi this simulator does not model. The generic notice never said Wi-Fi:
+   * measured 2026-12-09 on rp2040-pico-w, `network.WLAN(network.STA_IF).isconnected()` printed 0 with "The call returned 0 and
+   * did nothing", so neither the program nor its author could tell a missing radio from any other missing function. The summary
+   * names Wi-Fi; the detail names the radio, per board: the Pico W's CYW43439, or a board that has no radio at all (where real
+   * MicroPython has no network module, so `import network` is an ImportError).
+   */
+  private mpyWifi(name: string): any {
+    const board = this.boardDef.name;
+    if (this.boardDef.hasWifi) {
+      const radio = this.boardDef.kind === 'rp2040-pico-w'
+        ? "the Pico W's Wi-Fi radio (the CYW43439 wireless chip)"
+        : `${board}'s Wi-Fi radio`;
+      return this.libcFail(name,
+        `${name}() needs ${radio}, and this simulator does not model Wi-Fi for MicroPython yet, so it returned 0 where the board reports the Wi-Fi state`,
+        0, `${name}(): Wi-Fi is not modelled on this board, so it returned 0`);
+    }
+    return this.libcFail(name,
+      `${name}() needs a Wi-Fi radio and ${board} has none: on real hardware import network fails with ImportError on this board, so it returned 0 here`,
+      0, `${name}(): this board has no Wi-Fi radio, so it returned 0`);
+  }
+
   private libcFail(name: string, reason: string, fallback: any, summary?: string): any {
     if (name !== 'except') this.fbCount++;
     const key = `${name}:${reason}`;
@@ -10596,6 +10621,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (method === 'sleep_ms') throw new YieldSleepSignal(Math.max(1, cleanMs(Number(args[0] ?? 10))));
       if (method === 'ticks_ms') return Math.round(this.simTimeMs);
     }
+    // MicroPython network module, and the WLAN object it hands back: the radio is not modelled, so every call names it
+    // (ledger row fw-mpy-wifi-not-modelled).
+    if (obj.__mpyNetwork) {
+      if (method === 'WLAN') return { __mpyWlan: Number(args[0] ?? 0) };
+      return this.mpyWifi(`network.${method}`);
+    }
+    if (obj.__mpyWlan !== undefined) return this.mpyWifi(`network.WLAN.${method}`);
     if (obj.__machine) {
       if (method === 'Pin') return this.invokeBuiltin('Pin', args);
       if (method === 'PWM') return this.invokeBuiltin('PWM', args);

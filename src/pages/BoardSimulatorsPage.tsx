@@ -78,6 +78,9 @@ export const BoardSimulatorsPage: React.FC<Props> = ({ lang, onLaunchBoard, onOp
                   ))}
                   {b.isBareMcu && <span className="chip chip-purple">{t('bdBare')}</span>}
                 </div>
+                {b.simNote && (
+                  <div dir="ltr" lang="en" style={{ fontSize: 11.5, color: 'var(--syn-warn)', marginTop: 6 }}>{b.simNote}</div>
+                )}
               </div>
               <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
                 <button className="btn btn-sm btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={() => onLaunchBoard(b)}>

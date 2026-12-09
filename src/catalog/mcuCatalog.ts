@@ -2696,6 +2696,8 @@ export const MCU_CATALOG: BoardDefinition[] = [
     hasWifi: true,
     hasBle: true,
     hasUsb: true,
+    // The plan's own string (docs/PLAN-RASPBERRY-PI.md, "What the UI will say, per model"), until Phase 10 builds the radio.
+    simNote: 'Wi-Fi not available yet.',
     // The user LED is WL_GPIO0 on the wireless chip (Pico W datasheet); GPIO25 there is the wireless SPI chip select. 100 is the simulator's own number for it.
     internalLed: { gpio: 100, name: 'WL_GPIO0', label: 'Wireless-chip LED (WL_GPIO0)', labelAr: 'الـ LED الموصول بشريحة الواي فاي (WL_GPIO0)', aliases: ['LED', 'WL_GPIO0'] },
   },
