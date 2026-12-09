@@ -89,6 +89,42 @@ describe('the Wi-Fi notice names the radio', () => {
     expect(inList.out.join('')).toMatch(/WLAN object/);
   });
 
+  it('an f-string on the WLAN object shows the repr, and no shape leaks [object Object]', () => {
+    const shown = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint(f"{w!s}")');
+    expect(shown.out).toEqual(['<WLAN object>']);
+    expect(shown.notices.map((n) => n.summary).join('|')).toMatch(/f-string field on the WLAN object shows <WLAN object>/);
+    // The shapes the format engine cannot take are loud with an empty field, not silent; fw-mpy-wifi-not-modelled records them.
+    for (const field of ['f"{w}"', 'f"{w!r}"', '"{}".format(w)', 'f"{w:>12}"']) {
+      const r = run(PICO_W, `import network\nw = network.WLAN(network.STA_IF)\nprint(${field})`);
+      expect(r.out, field).toEqual([]);
+      expect(r.notices.map((n) => n.summary).join('|'), field).toMatch(/Wi-Fi/);
+      expect(r.notices.map((n) => n.summary).join('|'), field).not.toMatch(/object Object/);
+    }
+    const inList = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint(f"{[w]}")');
+    expect(inList.out).toEqual(['[<WLAN object>]']);
+  });
+
+  it('the print notice says what was shown, and claims no value it did not produce', () => {
+    const r = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint(w)');
+    const joined = r.notices.map((n) => `${n.summary} ${n.detail ?? ''}`).join('|');
+    expect(joined).toMatch(/printing the WLAN object shows <WLAN object>/);
+    expect(joined).not.toMatch(/returned 0/);
+    expect(joined).not.toMatch(/WLAN\(STA_IF\)\(\)/);
+  });
+
+  it('the attribute-read notice says it was a read, not a call', () => {
+    const r = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint(w.status)');
+    const joined = r.notices.map((n) => n.summary).join('|');
+    expect(joined).toMatch(/network\.WLAN\(STA_IF\)\.status: reading it returned 0/);
+    expect(joined).not.toMatch(/\.status\(\)/);
+  });
+
+  it('a property the program set on the object is read back, not shadowed by the notice', () => {
+    const r = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nw.status = 7\nprint(w.status)');
+    expect(r.out).toEqual(['7']);
+    expect(r.notices).toEqual([]);
+  });
+
   it('one notice per call, not one per loop turn', () => {
     const r = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nfor i in range(3):\n    print(w.isconnected())');
     expect(r.out).toEqual(['0', '0', '0']);

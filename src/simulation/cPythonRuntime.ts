@@ -1929,7 +1929,9 @@ function pyFormatField(v: any, specIn: string, conv: string): FmtResult {
   let value = v instanceof CChar ? String.fromCharCode(v.num()) : v;
   if (conv === 'r') value = typeof value === 'string' ? `'${value}'` : value;
   if (typeof value === 'boolean') value = specIn === '' || conv === 'r' || conv === 's' ? (value ? 'True' : 'False') : Number(value); // a bool formats as its bare name with no spec (also !r), as the int 1 or 0 with one
-  if (conv === 's' && typeof value !== 'string') value = value === undefined ? 'None' : isPyList(value) ? pyRepr(value) : typeof value === 'boolean' ? (value ? 'True' : 'False') : typeof value === 'number' ? mpyNumText(value) : String(value);
+  // A WLAN object is not a value this engine can format. !s took the String(value) fall-through and printed [object Object] with
+  // nothing on the Sim bus; it shows the same repr pyRepr gives instead (reviewer B, block 1 on 3cf0cd75b).
+  if (conv === 's' && typeof value !== 'string') value = value === undefined ? 'None' : (value as any).__mpyWlan !== undefined ? '<WLAN object>' : isPyList(value) ? pyRepr(value) : typeof value === 'boolean' ? (value ? 'True' : 'False') : typeof value === 'number' ? mpyNumText(value) : String(value);
   const m = /^(?:(.)?([<>=^]))?([+\- ])?(#)?(0)?(\d+)?([,_])?(?:\.(\d+))?([bdeEfFosxX%])?$/s.exec(specIn);
   if (!m) return { err: `the format spec ${JSON.stringify(specIn)} is not modelled` };
   const [, fill0, align0, sign = '-', alt, zero, widthS, group, precS, type] = m;
@@ -7853,7 +7855,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // A WLAN object's attributes are not modelled either. Before this, `print(w.status)` printed 0 with nothing on the Sim
         // bus, where the base tree at least said it was reading the attribute of a number, so a program that read an attribute
         // instead of calling it got a wrong value in silence (reviewer B, block 1 on 0b5dc5138).
-        if (obj && typeof obj === 'object' && (obj as any).__mpyWlan !== undefined) return this.mpyWifi(`network.WLAN.${String(expr.prop)}`);
+        // A property the program itself set on the object is read back, not shadowed by this notice: real MicroPython raises
+        // AttributeError there, so no tree was faithful, and 7 back beats 0 with a notice about Wi-Fi (reviewer B, note on 3cf0cd75b).
+        if (obj && typeof obj === 'object' && (obj as any).__mpyWlan !== undefined && (obj as any)[expr.prop] === undefined)
+          return this.mpyWifi(`network.WLAN(${(obj as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'}).${String(expr.prop)}`, 'read');
         if (obj && typeof obj === 'object' && hostDenied(obj, expr.prop)) return this.libcFail('object attribute', `reading the attribute ${JSON.stringify(expr.prop)} is not allowed (it is not a field the simulator models); 0 was returned`, 0);
         // The gate below is the one that decides whether this read is a notice at all (it is what keeps the modelled module
         // constants such as machine.Pin.OUT silent). Inside it, a number says which attribute of a number it could not give,
@@ -8783,7 +8788,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const shown = args.slice(2).map((a) => {
           // printing the WLAN object itself is not a modelled value: name the radio rather than print [object Object] silently
           if (a && typeof a === 'object' && (a as any).__mpyWlan !== undefined) {
-            this.mpyWifi(`network.WLAN(${(a as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`);
+            this.mpyWifi(`network.WLAN(${(a as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`, 'show', 'printing the WLAN object');
             return '<WLAN object>';
           }
           return a === undefined || isPyList(a) || a instanceof PyTuple || typeof a === 'boolean' ? pyRepr(a) : typeof a === 'number' ? mpyNumText(a) : String(a);
@@ -9459,7 +9464,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         this.callbacks.onSerialOut(args.map((a, i) => {
           // the WLAN object is not a modelled value: name the radio rather than print [object Object] with nothing on the bus
           if (a && typeof a === 'object' && (a as any).__mpyWlan !== undefined) {
-            this.mpyWifi(`network.WLAN(${(a as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`);
+            this.mpyWifi(`network.WLAN(${(a as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`, 'show', 'printing the WLAN object');
             return '<WLAN object>';
           }
           return this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : typeof a === 'number' && this.languageMode === 'micropython' ? mpyNumText(a, this.isFloatArg(argNodes?.[i], scope)) : String(a);
@@ -9642,16 +9647,41 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * names Wi-Fi; the detail names the radio, per board: the Pico W's CYW43439, or a board that has no radio at all (where real
    * MicroPython has no network module, so `import network` is an ImportError).
    */
-  private mpyWifi(name: string): any {
+  private mpyWifi(name: string, kind: 'call' | 'read' | 'show' = 'call', how = 'printing'): any {
     const board = this.boardDef.name;
+    const radio = this.boardDef.kind === 'rp2040-pico-w'
+      ? "the Pico W's Wi-Fi radio (the CYW43439 wireless chip)"
+      : `${board}'s Wi-Fi radio`;
+    // The notice says what happened, not what a call would have returned: printing or formatting the object produces no value, so
+    // the old "network.WLAN(STA_IF)(): ... so it returned 0" named a call the program never made and a value it never got
+    // (reviewer B, block 2 on 3cf0cd75b). A read says it was a read, and keeps the 0 that it really returned.
+    if (kind === 'show') {
+      const summary = `${name}: ${how} shows <WLAN object>; Wi-Fi is not modelled on this board`;
+      const key = `wifi-show:${summary}`;
+      if (!this.unsupportedSeen.has(key)) {
+        this.unsupportedSeen.add(key);
+        this.callbacks.onProtocolEvent({
+          bus: 'Sim',
+          boardId: this.board.id,
+          summary,
+          detail: this.boardDef.hasWifi
+            ? `${name} needs ${radio}, and this simulator does not model Wi-Fi for MicroPython yet, so the object is shown as <WLAN object> rather than as a JavaScript object.`
+            : `${name} needs a Wi-Fi radio and ${board} has none (on real hardware import network fails with ImportError on this board), so the object is shown as <WLAN object> rather than as a JavaScript object.`,
+        });
+      }
+      return undefined;
+    }
     if (this.boardDef.hasWifi) {
-      const radio = this.boardDef.kind === 'rp2040-pico-w'
-        ? "the Pico W's Wi-Fi radio (the CYW43439 wireless chip)"
-        : `${board}'s Wi-Fi radio`;
+      if (kind === 'read') return this.libcFail(name,
+        `${name} needs ${radio}, and this simulator does not model Wi-Fi for MicroPython yet, so reading it returned 0 where the board reports the Wi-Fi state`,
+        0, `${name}: reading it returned 0; Wi-Fi is not modelled on this board`);
       return this.libcFail(name,
         `${name}() needs ${radio}, and this simulator does not model Wi-Fi for MicroPython yet, so it returned 0 where the board reports the Wi-Fi state`,
         0, `${name}(): Wi-Fi is not modelled on this board, so it returned 0`);
     }
+    if (kind === 'read') return this.libcFail(name,
+      `${name} needs a Wi-Fi radio and ${board} has none: on real hardware import network fails with ImportError on this board, so reading it returned 0 here`,
+      0, `${name}: this board has no Wi-Fi radio, so reading it returned 0`);
     return this.libcFail(name,
       `${name}() needs a Wi-Fi radio and ${board} has none: on real hardware import network fails with ImportError on this board, so it returned 0 here`,
       0, `${name}(): this board has no Wi-Fi radio, so it returned 0`);
@@ -10415,6 +10445,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return k;
       }
       case 'format': {
+        // An f-string is expanded to this call, so a WLAN object in a field arrives here. Name the radio once for the whole
+        // text: the !s field now shows <WLAN object>, and the shapes the engine cannot format are loud with an empty field.
+        const wlan = args.find((a) => a && typeof a === 'object' && (a as any).__mpyWlan !== undefined);
+        if (wlan) this.mpyWifi(`network.WLAN(${(wlan as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`, 'show', 'an f-string field on the WLAN object');
         const r = pyStrFormat(str, args);
         return typeof r === 'string' ? r : this.libcFail('str.format', `${r.err}; an empty text was returned`, '');
       }
