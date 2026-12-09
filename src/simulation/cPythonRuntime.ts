@@ -9746,12 +9746,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       0, `${name}(): this board has no Wi-Fi radio, so it returned 0`);
   }
 
-  /**
-   * The rest of MicroPython's machine module: the honest value where this simulator has one, a named notice everywhere else.
-   * Measured 2026-12-09 on rp2040-pico-w and rp2040-pico, before this branch: machine.freq(), machine.unique_id() and
-   * machine.reset_cause() each printed 0 with nothing on the Sim bus at all, so a program could read a 0 Hz CPU as a fact.
-   * The member list is the one extmod/modmachine.c and ports/rp2/modmachine.c publish (read 2026-12-09), not a list from memory.
-   */
   /** The module name of a modelled module namespace object (the objects `import` binds), or undefined for any other value. */
   private mpyModuleNs(obj: any): string | undefined {
     if (!obj || typeof obj !== 'object') return undefined;
@@ -9761,6 +9755,12 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return undefined;
   }
 
+  /**
+   * The rest of MicroPython's machine module: the honest value where this simulator has one, a named notice everywhere else.
+   * Measured 2026-12-09 on rp2040-pico-w and rp2040-pico, before this branch: machine.freq(), machine.unique_id() and
+   * machine.reset_cause() each printed 0 with nothing on the Sim bus at all, so a program could read a 0 Hz CPU as a fact.
+   * The member list is the one extmod/modmachine.c and ports/rp2/modmachine.c publish (read 2026-12-09), not a list from memory.
+   */
   private mpyMachineMember(method: string, args: any[]): any {
     if (method === 'freq') {
       const hz = this.mpyBootClockHz();
