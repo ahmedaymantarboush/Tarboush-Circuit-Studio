@@ -157,3 +157,40 @@ describe('a machine member read: the value it produced, or a notice that names t
     expect(r.notices).toEqual([]);
   });
 });
+
+// The same shape on every module namespace the simulator binds, not just machine: measured on the branch that added the
+// machine arm, `print(network.WLAN)`, `print(network.nosuch)`, `print(time.sleep)` and `print(esp.flash_size)` each printed 0
+// with nothing on the Sim bus, and `print(os.uname)` printed 0 under a notice that never named the read.
+describe('the other module namespaces: a member read names itself too', () => {
+  const cases: Array<[string, string, string]> = [
+    ['network.WLAN', PICO_W, 'import network\nprint(network.WLAN)'],
+    ['network.nosuch', PICO_W, 'import network\nprint(network.nosuch)'],
+    ['time.sleep', PICO_W, 'import time\nprint(time.sleep)'],
+    ['esp.flash_size', 'esp32', 'import esp\nprint(esp.flash_size)'],
+  ];
+  it('each read prints the 0 it produced and names itself', () => {
+    for (const [name, board, body] of cases) {
+      const r = run(board, body);
+      expect(r.out, name).toEqual(['0']);
+      expect(r.notices.join('|'), name).toContain(`${name}: reading it returned 0`);
+    }
+  });
+
+  it('the values those modules do carry are still silent: network.STA_IF is 0 and AP_IF is 1', () => {
+    const r = run(PICO_W, 'import network\nprint(network.STA_IF, network.AP_IF)');
+    expect(r.out).toEqual(['0 1']);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('the call forms are still silent: time.sleep(0.01) waits and prints nothing', () => {
+    const r = run(PICO_W, 'import time\nprint("a")\ntime.sleep(0.01)\nprint("b")');
+    expect(r.out).toEqual(['a', 'b']);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('a module the simulator does not model at all names the read in its notice', () => {
+    const r = run(PICO_W, 'import os\nprint(os.uname)');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toContain('uname: reading it returned 0');
+  });
+});

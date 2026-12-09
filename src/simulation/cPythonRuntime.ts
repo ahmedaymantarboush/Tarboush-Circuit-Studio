@@ -430,7 +430,10 @@ const PY_NOT_A_NAME = new Set(['False','None','True','and','as','assert','async'
 // interpreter binds in every module. A hand list here is what let `compile` and `delattr` read as undefined.
 const PY_BUILTIN_NAMES = new Set<string>([...MPY_BUILTIN_NAMES, '__name__']);
 
-const PY_UNMODELLED_MODULES = new Set(['sys', 'usys', 'os', 'uos', 'gc', 'io', 'uio', 'json', 'ujson', 're', 'ure', 'struct', 'ustruct', 'binascii', 'ubinascii', 'collections', 'ucollections', 'random', 'urandom', 'hashlib', 'uhashlib']);
+const PY_UNMODELLED_MODULES = new Set(['sys', 'usys', 'os', 'uos', 'gc', 'io', 'uio', 'json', 'ujson', 're', 'ure', 'struct', 'ustruct', 'binascii', 'ubinascii', 'collections', 'ucollections', 'random', 'urandom', 'hashlib', 'uhashlib',
+  // esp is the ESP32's own module (esp.flash_size, esp.osdebug): a read of one of its members printed 0 with nothing on the Sim
+  // bus, the same silent 0 as machine.freq (PI-P3). Its members are functions, so a read is always a notice.
+  'esp', 'esp32']);
 /**
  * The MicroPython machine module's functions that this simulator does not model, each with what the real call does, so the notice
  * can say which one it was instead of the generic "did not model this". The list is extmod/modmachine.c's globals table plus the
@@ -7903,19 +7906,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           return Object.prototype.hasOwnProperty.call(MPY_PIN_CONST, expr.prop)
             ? MPY_PIN_CONST[expr.prop]
             : this.libcFail(`machine.Pin.${String(expr.prop)} read`, `reading machine.Pin.${String(expr.prop)} is not modelled; the Pin constants this simulator models are ${Object.keys(MPY_PIN_CONST).join(', ')}, so the read returned 0`, 0);
-        // A machine member the module object does not carry is a read this simulator cannot answer, and it used to fold to 0
-        // in silence: `print(machine.freq)` printed 0 on a Pico W whose machine.freq() prints 125000000. A read is not a call,
-        // so the notice names the read and the 0 it really returned, never a call the program did not make, and the callee of
-        // a call never reaches this case, so it fires only when the read happens (PI-P3).
-        if (obj && typeof obj === 'object' && (obj as any).__machine !== undefined && (obj as any)[expr.prop] === undefined)
-          return this.libcFail(`machine.${String(expr.prop)} read`, `reading the machine member ${String(expr.prop)} is not modelled; this simulator gives a machine member only when it is called (machine.${String(expr.prop)}()), so the read returned 0`, 0, `machine.${String(expr.prop)}: reading it returned 0; this simulator gives a machine member only when it is called`);
+        // A member a modelled module namespace does not carry is a read this simulator cannot answer, and it used to fold to 0
+        // in silence: `print(machine.freq)` printed 0 on a Pico W whose machine.freq() prints 125000000, and `print(network.WLAN)`,
+        // `print(time.sleep)` and `print(esp.flash_size)` printed 0 with nothing on the Sim bus. A read is not a call, so the
+        // notice names the read and the 0 it really returned and never a call the program did not make, and the callee of a
+        // call never reaches this case, so it fires only when the read happens (PI-P3).
+        const ns = this.mpyModuleNs(obj);
+        if (ns !== undefined && (obj as any)[expr.prop] === undefined)
+          return this.libcFail(`${ns}.${String(expr.prop)} read`, `reading the ${ns} member ${String(expr.prop)} is not modelled in this simulator, so the read returned 0`, 0, `${ns}.${String(expr.prop)}: reading it returned 0; the simulator does not model that member as a value`);
         if (obj && typeof obj === 'object' && hostDenied(obj, expr.prop)) return this.libcFail('object attribute', `reading the attribute ${JSON.stringify(expr.prop)} is not allowed (it is not a field the simulator models); 0 was returned`, 0);
         // The gate below is the one that decides whether this read is a notice at all (it is what keeps the modelled module
         // constants such as machine.Pin.OUT silent). Inside it, a number says which attribute of a number it could not give,
         // rather than claiming a value the simulator models perfectly well is a value it does not.
         if (this.languageMode === 'micropython' && !(obj && typeof obj === 'object' && obj[expr.prop] !== undefined) && this.pyUnmodelledAttr(expr.obj, scope)) {
-          if ((typeof obj === 'number' || typeof obj === 'boolean') && typeof expr.prop === 'string') return this.libcFail('number attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a number is not modelled; 0 was returned`, 0);
-          return this.libcFail('attribute', `reading the attribute ${JSON.stringify(expr.prop.replace(/[^\w]/g, ''))} of a value or module the simulator does not model; 0 was returned`, 0);
+          // the notice names the read as the program spelled it (os.uname, esp.flash_size), not just the last attribute
+          let readRoot: any = expr.obj;
+          while (readRoot && readRoot.kind === 'member') readRoot = readRoot.obj;
+          const readName = readRoot && readRoot.kind === 'id' ? `${String(readRoot.name)}.${String(expr.prop)}` : String(expr.prop);
+          if ((typeof obj === 'number' || typeof obj === 'boolean') && typeof expr.prop === 'string') return this.libcFail('number attribute', `reading the attribute ${JSON.stringify(expr.prop)} of a number is not modelled; 0 was returned`, 0, `${readName}: reading it returned 0; the simulator does not model that attribute`);
+          return this.libcFail('attribute', `reading the attribute ${JSON.stringify(expr.prop.replace(/[^\w]/g, ''))} of a value or module the simulator does not model; 0 was returned`, 0, `${readName}: reading it returned 0; the simulator does not model that module or value`);
         }
         if (obj && typeof obj === 'object') return obj[expr.prop] ?? 0;
         return 0;
@@ -9743,6 +9752,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * machine.reset_cause() each printed 0 with nothing on the Sim bus at all, so a program could read a 0 Hz CPU as a fact.
    * The member list is the one extmod/modmachine.c and ports/rp2/modmachine.c publish (read 2026-12-09), not a list from memory.
    */
+  /** The module name of a modelled module namespace object (the objects `import` binds), or undefined for any other value. */
+  private mpyModuleNs(obj: any): string | undefined {
+    if (!obj || typeof obj !== 'object') return undefined;
+    if (obj.__machine !== undefined) return 'machine';
+    if (obj.__mpyNetwork !== undefined) return 'network';
+    if (obj.__time !== undefined) return 'time';
+    return undefined;
+  }
+
   private mpyMachineMember(method: string, args: any[]): any {
     if (method === 'freq') {
       const hz = this.mpyBootClockHz();
