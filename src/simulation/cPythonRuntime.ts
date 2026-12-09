@@ -431,6 +431,31 @@ const PY_NOT_A_NAME = new Set(['False','None','True','and','as','assert','async'
 const PY_BUILTIN_NAMES = new Set<string>([...MPY_BUILTIN_NAMES, '__name__']);
 
 const PY_UNMODELLED_MODULES = new Set(['sys', 'usys', 'os', 'uos', 'gc', 'io', 'uio', 'json', 'ujson', 're', 'ure', 'struct', 'ustruct', 'binascii', 'ubinascii', 'collections', 'ucollections', 'random', 'urandom', 'hashlib', 'uhashlib']);
+/**
+ * The MicroPython machine module's functions that this simulator does not model, each with what the real call does, so the notice
+ * can say which one it was instead of the generic "did not model this". The list is extmod/modmachine.c's globals table plus the
+ * rp2 port's extras, read 2026-12-09; Pin, PWM, ADC, freq and idle are handled separately because they are modelled or answered.
+ */
+const MACHINE_CALLS: Record<string, string> = {
+  reset: 'restarting the board',
+  soft_reset: 'a soft reset',
+  bootloader: 'entering the bootloader',
+  reset_cause: 'reporting the cause of the last reset',
+  unique_id: 'reading the board unique id (MicroPython returns a bytes object, and this runtime has no bytes value for it)',
+  lightsleep: 'light sleep',
+  deepsleep: 'deep sleep',
+  disable_irq: 'masking interrupts',
+  enable_irq: 'unmasking interrupts',
+  time_pulse_us: 'timing a pulse on a pin',
+  bitstream: 'bit-banging a bit stream on a pin',
+  mem8: 'raw 8-bit memory access',
+  mem16: 'raw 16-bit memory access',
+  mem32: 'raw 32-bit memory access',
+  mem_backup: 'backup memory access',
+  dht_readinto: 'reading a DHT sensor into a buffer',
+};
+/** The machine module's classes this simulator does not model (extmod/modmachine.c globals table, read 2026-12-09). */
+const MACHINE_CLASSES = new Set(['Signal', 'Timer', 'RTC', 'WDT', 'I2C', 'SoftI2C', 'SPI', 'SoftSPI', 'UART', 'ADCBlock', 'DAC', 'I2S', 'CAN', 'SDCard', 'USBDevice', 'PinBase']);
 const PY_EXC_PARENT: Record<string, string> = {
   BaseException: '', Exception: 'BaseException', KeyboardInterrupt: 'BaseException', SystemExit: 'BaseException', GeneratorExit: 'BaseException',
   ArithmeticError: 'Exception', ZeroDivisionError: 'ArithmeticError', OverflowError: 'ArithmeticError', AssertionError: 'Exception', AttributeError: 'Exception',
@@ -4736,6 +4761,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (hasSecondI2cController(this.boardDef)) g.set('Wire1', { __wire: 1, __port: 1 });
     if (this.languageMode === 'micropython') { g.set('True', true); g.set('False', false); }
     if (this.languageMode === 'micropython') g.set('__None', undefined); // Python None
+    // The rp2 port's reset causes (ports/rp2/modmachine.c: RP2_RESET_PWRON 1, RP2_RESET_WDT 3). Read as 0 they would be a wrong
+    // value that says nothing, which is the shape this slice removes; on other ports the numbers differ, so they are not set.
+    if (this.boardDef.kind.startsWith('rp2')) Object.assign(g.get('machine'), { PWRON_RESET: 1, WDT_RESET: 3 });
     // STM32 / Tiva style pin names (PA0, PB1, PC13): the Arduino pin number of that pin on THIS board. Not on AVR, where PB5 etc. are avr/io.h bit numbers.
     if (this.boardDef.family !== 'avr8') for (const p of this.boardDef.pins) if (PIN_NAME_RE.test(p.id) && p.gpioNumber !== undefined) g.set(p.id, p.gpioNumber);
     // A0..An follow the board: the Mega has A0 = 54, the Uno 14. Boards the catalog does not describe keep the Uno numbers above.
@@ -9565,6 +9593,52 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     this.callbacks.onProtocolEvent({ bus: 'Sim', boardId: this.board.id, summary: `${name}: the value is right, the way it is shown differs`, detail });
   }
 
+  /**
+   * The rest of MicroPython's machine module: the honest value where this simulator has one, a named notice everywhere else.
+   * Measured 2026-12-09 on rp2040-pico-w and rp2040-pico, before this branch: machine.freq(), machine.unique_id() and
+   * machine.reset_cause() each printed 0 with nothing on the Sim bus at all, so a program could read a 0 Hz CPU as a fact.
+   * The member list is the one extmod/modmachine.c and ports/rp2/modmachine.c publish (read 2026-12-09), not a list from memory.
+   */
+  private mpyMachineMember(method: string, args: any[]): any {
+    if (method === 'freq') {
+      const hz = this.mpyBootClockHz();
+      if (hz === undefined) {
+        return this.libcFail('machine.freq', `this board's MicroPython boot clock is not verified in this simulator, so machine.freq() returned 0 rather than a number nobody measured`,
+          0, 'machine.freq(): this board\'s MicroPython clock is not verified, so it returned 0');
+      }
+      if (args.length === 0) return hz;
+      const want = Number(args[0]);
+      // machine.freq(125000000) on a board already at 125 MHz changes nothing, and that is what the board does too.
+      if (want === hz && args.length === 1) return undefined;
+      return this.libcFail('machine.freq', `setting the CPU frequency is not modelled: the board stays at ${hz} Hz and the timing the simulator uses does not change, so machine.freq(${want}) did nothing`,
+        undefined, `machine.freq(${want}): changing the CPU frequency is not modelled, the board stays at ${hz} Hz`);
+    }
+    // machine.idle() waits for an interrupt and returns None. There is nothing to wait for here and nothing observable changes,
+    // so this one is a real no-op rather than a gap: pinned in mpyMachineModule.test.ts.
+    if (method === 'idle') return undefined;
+    const does = MACHINE_CALLS[method];
+    if (does) {
+      return this.libcFail(`machine.${method}`, `machine.${method}() ${does} is not modelled in this simulator, so it did nothing and returned 0`,
+        0, `machine.${method}(): not modelled, so it did nothing`);
+    }
+    if (MACHINE_CLASSES.has(method)) {
+      return this.libcFail(`machine.${method}`, `machine.${method} is a class this simulator does not model, so nothing was created and it returned 0`,
+        0, `machine.${method}: not modelled, nothing was created`);
+    }
+    return this.libcFail(`machine.${method}`, `machine.${method} is not a member of the MicroPython machine module this simulator models, so it did nothing and returned 0`,
+      0, `machine.${method}(): not modelled, so it did nothing`);
+  }
+
+  /**
+   * The clock MicroPython boots this board at, in Hz, where this simulator has verified it. The rp2 port boots at 125 MHz, not at
+   * the Pico's 133 MHz datasheet headline: docs.micropython.org/en/latest/rp2/quickref.html, machine.freq(), "The default at boot
+   * time is 125 MHz", and ports/rp2/clocks_extra.c, "CLK SYS = PLL SYS (usually) 125MHz / 1 = 125MHz"; ports/rp2/modmachine.c
+   * answers machine.freq() from that boot clock. undefined for every other board, whose answer is then a notice, not a guess.
+   */
+  private mpyBootClockHz(): number | undefined {
+    return this.boardDef.kind === 'rp2040-pico' || this.boardDef.kind === 'rp2040-pico-w' ? 125000000 : undefined;
+  }
+
   private libcFail(name: string, reason: string, fallback: any, summary?: string): any {
     if (name !== 'except') this.fbCount++;
     const key = `${name}:${reason}`;
@@ -10600,6 +10674,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (method === 'Pin') return this.invokeBuiltin('Pin', args);
       if (method === 'PWM') return this.invokeBuiltin('PWM', args);
       if (method === 'ADC') return this.invokeBuiltin('ADC', args);
+      return this.mpyMachineMember(method, args);
     }
     if (obj.__pyPin !== undefined) {
       switch (method) {
