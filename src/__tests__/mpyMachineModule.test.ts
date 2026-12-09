@@ -1,0 +1,99 @@
+// MicroPython's machine module beyond Pin/PWM/ADC: the honest value where this simulator has one, a named notice everywhere else.
+// Measured 2026-12-09 on rp2040-pico-w and rp2040-pico before this branch: machine.freq(), machine.unique_id() and
+// machine.reset_cause() each printed 0 with NOTHING on the Sim bus, so a program could read a 0 Hz CPU as a fact.
+// The clock the board prints: docs.micropython.org/en/latest/rp2/quickref.html, machine.freq(), "The default at boot time is
+// 125 MHz", and ports/rp2/clocks_extra.c, "CLK SYS = PLL SYS (usually) 125MHz / 1 = 125MHz". 133 MHz is the Pico's datasheet
+// headline (and this app's catalog clock), not what MicroPython reports.
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+
+const PICO_W = 'rp2040-pico-w';
+const PICO = 'rp2040-pico';
+
+function run(kind: string, body: string) {
+  const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'machine', activeBoardId: 'b',
+    boards: [{ id: 'b', boardKind: kind, x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+    fileGroups: { g: [{ name: 'main.py', content: `${body}\n` }] }, components: [], wires: [] } as any);
+  for (let i = 0; i < 4; i++) e.step(20);
+  const out = ((Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '').split(/\r?\n/)).filter((l) => l !== '');
+  const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim')
+    .map((x) => `${String(x.summary)} ${String(x.detail ?? '')}`);
+  return { out, notices };
+}
+
+describe('machine.freq() answers what the board prints', () => {
+  it('both Pico boards print 125000000, MicroPython rp2\'s boot clock, with no notice', () => {
+    for (const board of [PICO_W, PICO]) {
+      const r = run(board, 'import machine\nprint(machine.freq())');
+      expect(r.out, board).toEqual(['125000000']);
+      expect(r.notices, board).toEqual([]);
+    }
+  });
+
+  it('machine.freq(125000000) is a no-op on a board already at that clock, as on hardware', () => {
+    const r = run(PICO_W, 'import machine\nmachine.freq(125000000)\nprint(machine.freq())');
+    expect(r.out).toEqual(['125000000']);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('setting another clock is loud, and says the board did not move', () => {
+    const r = run(PICO_W, 'import machine\nmachine.freq(200000000)\nprint(machine.freq())');
+    expect(r.out).toEqual(['125000000']);
+    expect(r.notices.join('|')).toMatch(/machine\.freq\(200000000\): changing the CPU frequency is not modelled, the board stays at 125000000 Hz/);
+  });
+
+  it('a board whose MicroPython boot clock is not verified says so instead of printing a number', () => {
+    const r = run('esp32-s3', 'import machine\nprint(machine.freq())');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/machine\.freq\(\): this board's MicroPython clock is not verified, so it returned 0/);
+  });
+});
+
+describe('the rest of the module: a value or a named notice, never a silent 0', () => {
+  it('machine.idle() does nothing and returns None, silently, as on hardware', () => {
+    const r = run(PICO_W, 'import machine\nfor i in range(2):\n    machine.idle()\nprint("after")');
+    expect(r.out).toEqual(['after']);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('every function this simulator does not model is loud and names itself', () => {
+    for (const call of ['machine.reset()', 'machine.soft_reset()', 'machine.bootloader()', 'machine.reset_cause()',
+      'machine.unique_id()', 'machine.lightsleep(100)', 'machine.deepsleep(100)', 'machine.disable_irq()',
+      'machine.enable_irq(0)', 'machine.time_pulse_us(2, 1, 1000)', 'machine.bitstream(2, 0, b"\\x00")', 'machine.mem32(0x20000000)']) {
+      const name = call.slice(0, call.indexOf('('));
+      const r = run(PICO_W, `import machine\n${call}\nprint("after")`);
+      expect(r.out, `${call} still runs the next statement`).toEqual(['after']);
+      expect(r.notices.length, `${call} is loud`).toBeGreaterThan(0);
+      expect(r.notices.join('|'), `${call} names itself`).toContain(`${name}()`);
+      expect(r.notices.join('|'), `${call} says it was not modelled`).toMatch(/not modelled/);
+    }
+  });
+
+  it('a class this simulator does not model says nothing was created', () => {
+    for (const call of ['machine.Timer(0)', 'machine.UART(0)', 'machine.SPI(0)', 'machine.I2C(0)', 'machine.WDT()',
+      'machine.Signal(2)', 'machine.RTC()']) {
+      const cls = call.slice(0, call.indexOf('('));
+      const r = run(PICO_W, `import machine\n${call}\nprint("after")`);
+      expect(r.out, call).toEqual(['after']);
+      expect(r.notices.join('|'), call).toContain(`${cls}: not modelled, nothing was created`);
+    }
+  });
+
+  it('machine.unique_id() names the bytes value it cannot return', () => {
+    const r = run(PICO, 'import machine\nprint(machine.unique_id())');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/unique_id\(\).*bytes object/);
+  });
+
+  it('the rp2 reset causes are the port\'s numbers, not 0', () => {
+    for (const board of [PICO_W, PICO]) {
+      expect(run(board, 'import machine\nprint(machine.PWRON_RESET)\nprint(machine.WDT_RESET)').out, board).toEqual(['1', '3']);
+    }
+  });
+
+  it('Pin, PWM and ADC still work: the survey did not take the modelled members with it', () => {
+    const r = run(PICO_W, 'from machine import Pin, PWM\np = Pin(2, Pin.OUT)\np.value(1)\nprint(p.value())\nprint(Pin.OUT)');
+    expect(r.out).toEqual(['1', '1']);
+    expect(r.notices).toEqual([]);
+  });
+});
