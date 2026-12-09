@@ -7895,6 +7895,20 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // AttributeError there, so no tree was faithful, and 7 back beats 0 with a notice about Wi-Fi (reviewer B, note on 3cf0cd75b).
         if (obj && typeof obj === 'object' && (obj as any).__mpyWlan !== undefined && (obj as any)[expr.prop] === undefined)
           return this.mpyWifi(`network.WLAN(${(obj as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'}).${String(expr.prop)}`, 'read');
+        // machine.Pin is the class, and its mode/pull constants are the values Pin() is configured with: `machine.Pin(25,
+        // machine.Pin.OUT)` read OUT as 0 (IN) before this, so the pin was set up as an input in silence. The namespace hands
+        // back the same MPY_PIN_CONST table the bare `Pin.OUT` name uses, so both spellings agree.
+        if (obj && typeof obj === 'object' && (obj as any).__machine !== undefined && expr.prop === 'Pin') return { __mpyPinNs: 1 };
+        if (obj && typeof obj === 'object' && (obj as any).__mpyPinNs !== undefined)
+          return Object.prototype.hasOwnProperty.call(MPY_PIN_CONST, expr.prop)
+            ? MPY_PIN_CONST[expr.prop]
+            : this.libcFail(`machine.Pin.${String(expr.prop)} read`, `reading machine.Pin.${String(expr.prop)} is not modelled; the Pin constants this simulator models are ${Object.keys(MPY_PIN_CONST).join(', ')}, so the read returned 0`, 0);
+        // A machine member the module object does not carry is a read this simulator cannot answer, and it used to fold to 0
+        // in silence: `print(machine.freq)` printed 0 on a Pico W whose machine.freq() prints 125000000. A read is not a call,
+        // so the notice names the read and the 0 it really returned, never a call the program did not make, and the callee of
+        // a call never reaches this case, so it fires only when the read happens (PI-P3).
+        if (obj && typeof obj === 'object' && (obj as any).__machine !== undefined && (obj as any)[expr.prop] === undefined)
+          return this.libcFail(`machine.${String(expr.prop)} read`, `reading the machine member ${String(expr.prop)} is not modelled; this simulator gives a machine member only when it is called (machine.${String(expr.prop)}()), so the read returned 0`, 0, `machine.${String(expr.prop)}: reading it returned 0; this simulator gives a machine member only when it is called`);
         if (obj && typeof obj === 'object' && hostDenied(obj, expr.prop)) return this.libcFail('object attribute', `reading the attribute ${JSON.stringify(expr.prop)} is not allowed (it is not a field the simulator models); 0 was returned`, 0);
         // The gate below is the one that decides whether this read is a notice at all (it is what keeps the modelled module
         // constants such as machine.Pin.OUT silent). Inside it, a number says which attribute of a number it could not give,
