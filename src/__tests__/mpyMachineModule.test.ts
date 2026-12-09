@@ -110,3 +110,50 @@ describe('the rest of the module: a value or a named notice, never a silent 0', 
     expect(r.notices).toEqual([]);
   });
 });
+
+// PI-P3: a member read is a value or a named notice, never a silent 0.
+// Measured on develop 28934bd87 before this branch, rp2040-pico-w and esp32-s3: `print(machine.freq)`, `print(machine.Pin)`,
+// `print(machine.reset_cause)` and `print(machine.nosuch)` each printed 0 with NOTHING on the Sim bus, and
+// `print(machine.Pin.OUT)` printed 0 where Pin.OUT is 1, so `machine.Pin(25, machine.Pin.OUT)` set the pin up as an input.
+// The direct form is the one a person types and the one the probe found silent, so it is the shape these tests press.
+describe('a machine member read: the value it produced, or a notice that names the read', () => {
+  it('print(machine.freq) prints the 0 it produced and names the read, on a Pico W and an ESP32-S3', () => {
+    for (const board of [PICO_W, 'esp32-s3']) {
+      const r = run(board, 'import machine\nprint(machine.freq)');
+      expect(r.out, board).toEqual(['0']);
+      expect(r.notices.join('|'), board).toMatch(/machine\.freq: reading it returned 0/);
+      // it names the read, not a call the program never made
+      expect(r.notices.join('|'), board).not.toMatch(/machine\.freq\(\): reading/);
+    }
+  });
+
+  it('a receiver held in a variable reads the same way', () => {
+    const r = run(PICO_W, 'import machine\nm = machine\nprint(m.freq)');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/machine\.freq: reading it returned 0/);
+  });
+
+  it('it fires only when the read happens: machine.freq() on a Pico W is still silent and prints the clock', () => {
+    const r = run(PICO_W, 'import machine\nprint(machine.freq())');
+    expect(r.out).toEqual(['125000000']);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('machine.Pin.OUT is 1, the value Pin() is configured with, not a silent 0 (IN)', () => {
+    const r = run(PICO_W, 'import machine\nprint(machine.Pin.OUT, machine.Pin.IN, machine.Pin.PULL_UP)');
+    expect(r.out).toEqual(['1 0 1']);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('a member that does not exist names itself instead of folding to 0', () => {
+    const r = run(PICO_W, 'import machine\nprint(machine.nosuch)');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(/machine\.nosuch: reading it returned 0/);
+  });
+
+  it('the constants the module does carry are still silent values', () => {
+    const r = run(PICO_W, 'import machine\nprint(machine.PWRON_RESET)');
+    expect(r.out).toEqual(['1']);
+    expect(r.notices).toEqual([]);
+  });
+});
