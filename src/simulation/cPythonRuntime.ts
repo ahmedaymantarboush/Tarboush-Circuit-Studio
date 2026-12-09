@@ -2262,7 +2262,8 @@ function rewriteLists(line: string): { text: string; slice: boolean } {
 /** Guard mutations: every guard in the tuple rewrite can be switched off by name, so the case that holds it can be shown to
  *  fail when it is gone. Nothing sets this in a run; only a test does, and it clears it again. */
 export const GUARD_MUTATIONS = ['tuple-for-line', 'tuple-unpacking-target', 'tuple-call-arg', 'tuple-colon',
-  'tuple-group-comma', 'tuple-empty-group', 'tuple-bare-comma', 'tuple-lambda-wrap', 'tuple-note'] as const;
+  'tuple-group-comma', 'tuple-empty-group', 'tuple-bare-comma', 'tuple-lambda-wrap', 'tuple-note',
+  'for-header-tuple'] as const;
 let disabledGuards: ReadonlySet<string> = new Set();
 /** Switch guard mutations on or off by name; a test uses this to show its pin bites. */
 export function setGuardMutations(names: readonly string[]): void { disabledGuards = new Set(names); }
@@ -4073,6 +4074,49 @@ function transpileMicroPythonToCLike(src: string): string {
         });
       }
       if (lr.slice) emit('__note("slicing a list or string (x[a:b]) is not modelled; the value printed here is not the slice");');
+    }
+    // for x in (a, b):  ->  the tuple's items as values, so `for i in ((1, 2), 3)` binds (1, 2) and then 3, as python does.
+    // Before this the header literal was not a name, so the line reached the C-ish parser, which walked the items flat and printed
+    // 1 and 2 for `for i in ((1, 2), 3)` and 0 for `for i in (lambda: 1,)`, both silently. A header whose items are not plain
+    // literals (a lambda, a dict, a set, a slice) cannot be converted item by item, so the whole loop is skipped loudly instead.
+    {
+      const ft = /^for\s+([A-Za-z_]\w*)\s+in\s+(\(.*\))\s*:$/.exec(line);
+      if (ft && guardOn('for-header-tuple') && !ft[2].startsWith('__tuple(') && !ft[2].startsWith('__list(')) {
+        const inner = ft[2].slice(1, -1);
+        const items = pySplitTopLevel(inner).map((s) => s.trim()).filter((s) => s !== '');
+        const masked = pyBlankText(inner);
+        const blocked = /\blambda\b/.test(masked) || /[:{}]/.test(masked) || items.some((s) => /^[[{]/.test(s));
+        if (blocked) {
+          emit('__note("a for loop over a tuple whose items are not plain literals (a lambda, a dict, a set or a slice) is not modelled; the loop was skipped, so its body did not run");');
+          forSkip = indent;
+          continue;
+        }
+        // a top-level comma is what makes the group a tuple: (1,) is a one-item tuple and must still iterate once, while (x) is
+        // just a parenthesised value and is left to the name path below
+        if (tupleTopComma(inner) >= 0) {
+          const converted = items.map((s) => (/^\(.*\)$/.test(s) && pySplitTopLevel(s.slice(1, -1)).length > 1 ? `__tuple(${s.slice(1, -1)})` : s));
+          const hid = `__fi${forN++}`;
+          const sid = `__fs${forN++}`;
+          if (defDepth === 0) modAssigned.add(ft[1]);
+          emit(`${sid} = __tuple(${converted.join(', ')});`);
+          emit(`for (int ${hid} = 0; ${hid} < len(${sid}); ${hid}++) {`);
+          indentStack.push(indent + 4);
+          frames.push(false);
+          emit(`${ft[1]} = ${sid}[${hid}];`);
+          continue;
+        }
+        // (x) is not a tuple: python3 iterates x itself, so the parentheses are dropped and the plain name path below runs.
+        const lone = inner.trim();
+        if (/^[A-Za-z_]\w*$/.test(lone)) {
+          const hid = `__fi${forN++}`;
+          if (defDepth === 0) modAssigned.add(ft[1]);
+          emit(`for (int ${hid} = 0; ${hid} < len(${lone}); ${hid}++) {`);
+          indentStack.push(indent + 4);
+          frames.push(false);
+          emit(`${ft[1]} = ${lone}[${hid}];`);
+          continue;
+        }
+      }
     }
     // for x in name:  ->  iterate by index
     {

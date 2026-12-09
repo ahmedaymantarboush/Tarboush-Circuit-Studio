@@ -168,6 +168,43 @@ describe('a modelled tuple is quiet', () => {
   }
 });
 
+// The for header over a tuple literal iterates the tuple's items, each item a value. The `want` column is python3 3.10.12's
+// output for the same source, measured on 2026-12-09. Before this slice the header was read as one flat sequence, so
+// for i in ((1, 2), 3) printed 1 then 2 and for i in (lambda: 1,) printed 0, both with nothing on the Sim bus.
+describe('a for header over a tuple literal iterates its items as values (fw-mpy-for-header-nested-tuple)', () => {
+  const HEADERS: Array<[string, string, string[]]> = [
+    ['nested_first', 'for i in ((1, 2), 3):\n    print(i)', ['(1, 2)', '3']],
+    ['nested_both', 'for i in ((1, 2), (3, 4)):\n    print(i)', ['(1, 2)', '(3, 4)']],
+    ['nested_single', 'for i in ((1, 2),):\n    print(i)', ['(1, 2)']],
+    ['paren_text', 'x = "ab"\nfor i in (x):\n    print(i)', ['a', 'b']],
+    ['flat', 'for i in (1, 2):\n    print(i)', ['1', '2']],
+    ['single', 'for i in (1,):\n    print(i)', ['1']],
+    ['text_items', 'for i in ("ab", "cd"):\n    print(i)', ['ab', 'cd']],
+    ['names', 'a = 5\nb = 6\nfor i in (a, b):\n    print(i)', ['5', '6']],
+    ['sum', 's = 0\nfor i in (10, 20, 30):\n    s = s + i\nprint(s)', ['60']],
+  ];
+  for (const [name, src, want] of HEADERS) {
+    for (const b of BOARDS) it(`${name} on ${b}`, () => {
+      const r = run(src, b);
+      expect(r.out).toEqual(want);
+      expect(r.notices).toBe('');
+    });
+  }
+  // Items that cannot be told apart as literals (a lambda, a dict, a set, a slice) are not modelled, so the whole loop is skipped
+  // loudly and the statement after it still runs. python3 prints the function object itself here, which this slice does not claim.
+  for (const b of BOARDS) it(`a lambda in the header is loud on ${b}`, () => {
+    const r = run('for i in (lambda: 1,):\n    print(i)\nprint("end")', b);
+    expect(r.notices).toMatch(/for loop over a tuple/);
+    expect(r.out).toEqual(['end']);
+  });
+  // python3 raises TypeError for a header over something that is not iterable, so a notice and no body is right here, not a value.
+  for (const b of BOARDS) it(`a header over a number is loud on ${b}`, () => {
+    const r = run('x = 5\nfor i in (x):\n    print(i)', b);
+    expect(r.notices).not.toBe('');
+    expect(r.out).toEqual([]);
+  });
+});
+
 // The float display gap is older than this slice and belongs to fw-mpy-float-value-model: a whole-number float prints without the
 // ".0" inside a container, silently, for a list as much as for a tuple. Pinned on both so that fixing the display updates the row
 // and this case together instead of leaving a stale claim in either place.
@@ -242,6 +279,7 @@ describe('every guard in the tuple rewrite is held by a case that fails without 
     ['tuple-bare-comma', 't = 1, 2\nprint(t)', ['(1, 2)']],
     ['tuple-lambda-wrap', 'def f():\n    return 1, lambda a, b: a\nprint(f())', ['1']],
     ['tuple-note', 'def f():\n    return 1, lambda a, b: a\nprint(f())', ['1']],
+    ['for-header-tuple', 'for i in ((1, 2), 3):\n    print(i)', ['(1, 2)', '3']],
   ];
   const snap = (src: string) => { const r = run(src, 'esp32-s3'); return JSON.stringify([r.out, r.notices]); };
   for (const [guard, src, want] of HELD) {
