@@ -93,12 +93,15 @@ describe('the Wi-Fi notice names the radio', () => {
     const shown = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint(f"{w!s}")');
     expect(shown.out).toEqual(['<WLAN object>']);
     expect(shown.notices.map((n) => n.summary).join('|')).toMatch(/f-string field on the WLAN object shows <WLAN object>/);
-    // The shapes the format engine cannot take are loud with an empty field, not silent; fw-mpy-wifi-not-modelled records them.
-    for (const field of ['f"{w}"', 'f"{w!r}"', '"{}".format(w)', 'f"{w:>12}"']) {
+    // The shapes the format engine cannot take print an empty field and keep the str.format notice, which is true and loud.
+    // What they must NOT do is carry the Wi-Fi notice that says the field shows the repr: that claim was false on a4c8b4d13.
+    for (const field of ['f"{w}"', 'f"{w!r}"', '"{}".format(w)', 'f"{w:>12}"', 'f"{w}|{w!s}"']) {
       const r = run(PICO_W, `import network\nw = network.WLAN(network.STA_IF)\nprint(${field})`);
+      const joined = r.notices.map((n) => n.summary).join('|');
       expect(r.out, field).toEqual([]);
-      expect(r.notices.map((n) => n.summary).join('|'), field).toMatch(/Wi-Fi/);
-      expect(r.notices.map((n) => n.summary).join('|'), field).not.toMatch(/object Object/);
+      expect(r.notices.length, `${field} is loud`).toBeGreaterThan(0);
+      expect(joined, field).not.toMatch(/shows <WLAN object>/);
+      expect(joined, field).not.toMatch(/object Object/);
     }
     const inList = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint(f"{[w]}")');
     expect(inList.out).toEqual(['[<WLAN object>]']);

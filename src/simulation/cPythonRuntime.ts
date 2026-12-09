@@ -10445,11 +10445,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return k;
       }
       case 'format': {
-        // An f-string is expanded to this call, so a WLAN object in a field arrives here. Name the radio once for the whole
-        // text: the !s field now shows <WLAN object>, and the shapes the engine cannot format are loud with an empty field.
-        const wlan = args.find((a) => a && typeof a === 'object' && (a as any).__mpyWlan !== undefined);
-        if (wlan) this.mpyWifi(`network.WLAN(${(wlan as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`, 'show', 'an f-string field on the WLAN object');
         const r = pyStrFormat(str, args);
+        // An f-string is expanded to this call, so a WLAN object in a field arrives here. The radio is named only when the field
+        // actually rendered the repr: firing it from the arguments alone said "shows <WLAN object>" for the shapes the engine
+        // cannot format, where the field is empty (reviewer B, block on a4c8b4d13). Those shapes keep the str.format notice,
+        // which is true and loud.
+        if (typeof r === 'string' && r.includes('<WLAN object>')) {
+          const wlan = args.find((a) => a && typeof a === 'object' && (a as any).__mpyWlan !== undefined);
+          if (wlan) this.mpyWifi(`network.WLAN(${(wlan as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`, 'show', 'an f-string field on the WLAN object');
+        }
         return typeof r === 'string' ? r : this.libcFail('str.format', `${r.err}; an empty text was returned`, '');
       }
       case 'isdigit': return this.pyb(/^[0-9]+$/.test(str));
