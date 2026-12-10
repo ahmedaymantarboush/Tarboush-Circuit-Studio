@@ -1,16 +1,27 @@
-// The served-asset bridge: the engine and the mask ROMs published under /esp32sim/ by scripts/esp32simAssets.mjs, resolved
-// from the origin that served this page. This is what makes the engine reachable on a host that is not loopback, which is
-// where a built copy of the app runs. Same shape as the other bridges, so activateEsp32sim does not know the difference.
-// Nothing is trusted because it was served: every file is checked against manifest.json (byte length and SHA-256), and the
-// manifest is generated from engines/esp32sim/pin.json, so a truncated, swapped or stale file is refused rather than run.
+// The served-asset bridge: the engine and the mask ROMs published under the app's base by scripts/esp32simAssets.mjs,
+// resolved from the origin that served this page. This is what makes the engine reachable on a host that is not loopback,
+// which is where a built copy of the app runs. Same shape as the other bridges, so activateEsp32sim does not know the
+// difference.
+//
+// The page checks each file's length and SHA-256 against manifest.json from the same origin. That catches a truncated,
+// corrupted or partially deployed file; it does not authenticate the origin, which already controls the page's own code.
+// The pin's hashes are enforced at publish time, not in the page.
 import type { Esp32simBridge } from './register';
 
 type FetchLike = (url: string, init?: { cache?: 'no-store'; credentials?: 'omit' }) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown>; arrayBuffer(): Promise<ArrayBuffer> }>;
 
-/** Where the published files sit under the app root. `npm start` and the build publish them there. */
-export const SERVED_PREFIX = '/esp32sim/';
+/**
+ * Where the published files sit under the app's base. Vite's base is `./`, so a copy served from a sub-path resolves its
+ * assets the way every other asset in the build does, and a root-only deployment gets the same string it had before.
+ */
+export function servedPrefix(base?: string): string {
+  const b = base ?? (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  const root = typeof b === 'string' && b.length > 0 ? b : '/';
+  return `${root.endsWith('/') ? root : `${root}/`}esp32sim/`;
+}
+export const SERVED_PREFIX = servedPrefix();
 export interface ServedEntry { file: string; sha256: string; bytes: number }
-export interface ServedManifest { pin?: string; engine?: ServedEntry; roms?: Record<string, ServedEntry> }
+export interface ServedManifest { engine?: ServedEntry; roms?: Record<string, ServedEntry> }
 
 /** Why a served file was refused. 'not-served': the server does not have it. 'missing': it is there but not the pinned file. */
 export type ServedFault = 'not-served' | 'missing';
@@ -23,7 +34,7 @@ function readManifest(v: unknown): ServedManifest | null {
   if (!isRec(v) || !isEntry(v.engine)) return null;
   const roms: Record<string, ServedEntry> = {};
   if (isRec(v.roms)) for (const [chip, e] of Object.entries(v.roms)) if (isEntry(e)) roms[chip] = e;
-  return { pin: typeof v.pin === 'string' ? v.pin : undefined, engine: v.engine, roms };
+  return { engine: v.engine, roms };
 }
 
 /** SHA-256 of bytes as lowercase hex, or null where the page cannot compute one (crypto.subtle is missing outside a secure context). */

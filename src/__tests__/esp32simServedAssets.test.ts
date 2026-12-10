@@ -2,10 +2,10 @@
 // SHA-256s before anything runs. Every case here uses fakes (no real engine, no real ROM), so what is pinned is the check
 // and the words, not a file on disk.
 // @vitest-environment node
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import crypto from 'node:crypto';
 import { buildManifest } from '../../scripts/esp32simAssets.mjs';
-import { createServedBridge, fetchVerified, sha256Hex } from '../simulation/esp32sim/servedAssets';
+import { createServedBridge, fetchVerified, servedPrefix, sha256Hex } from '../simulation/esp32sim/servedAssets';
 import { pickBridge } from '../simulation/esp32sim/webBridge';
 import { activateEsp32sim } from '../simulation/esp32sim/register';
 import { esp32RomFallbackReason, getEsp32simFactory, registerEsp32simFactory, setEsp32simRom, setEsp32simRomIssue, setEsp32simStatus } from '../simulation/esp32sim/engineSelect';
@@ -79,12 +79,31 @@ describe('a published file is used only when it is the file the pin names', () =
   it('computes the same SHA-256 the pin carries', async () => {
     expect(await sha256Hex(ROM_S3)).toBe(sha(ROM_S3));
   });
+
+  it('refuses a file it cannot check when the page has no SHA-256, and says that is why', async () => {
+    const entry = { file: 'a.elf', sha256: sha(ROM_S3), bytes: ROM_S3.length };
+    const real = globalThis.crypto;
+    vi.stubGlobal('crypto', {});
+    try {
+      const r = await fetchVerified(page({ '/a.elf': ROM_S3 }).fetchFn, '/a.elf', entry);
+      expect(r.ok).toBe(false);
+      expect((r as { romIssue: string }).romIssue).toBe('missing');
+      expect((r as { message: string }).message).toContain('secure context');
+    } finally { vi.stubGlobal('crypto', real); }
+  });
+
+  it('takes its prefix from the app base, so a copy served from a sub-path resolves the same files', () => {
+    expect(servedPrefix('/')).toBe('/esp32sim/');
+    expect(servedPrefix('./')).toBe('./esp32sim/');
+    expect(servedPrefix('/studio/')).toBe('/studio/esp32sim/');
+    expect(servedPrefix('')).toBe('/esp32sim/');
+  });
 });
 
 describe('the served bridge resolves the engine and both ROMs from the page it came from', () => {
   it('serves status, engine bytes and each chip ROM', async () => {
     const p = page(published());
-    const b = createServedBridge(p.fetchFn)!;
+    const b = createServedBridge(p.fetchFn, '/esp32sim/')!;
     expect(await b.status()).toMatchObject({ ok: true, data: { installed: true } });
     const e = await b.engine!() as { ok: boolean; data: { wasm: Uint8Array } };
     expect(e.ok).toBe(true);
@@ -97,23 +116,24 @@ describe('the served bridge resolves the engine and both ROMs from the page it c
 
   it('says not-served for a chip the manifest does not publish, and for a page with no manifest at all', async () => {
     const partial = page(published(manifestOf({ esp32s3: ROM_S3 })));
-    const b = createServedBridge(partial.fetchFn)!;
+    const b = createServedBridge(partial.fetchFn, '/esp32sim/')!;
     const cl = await b.romClassic!() as { ok: boolean; romIssue: string };
     expect(cl.ok).toBe(false);
     expect(cl.romIssue).toBe('not-served');
-    const bare = createServedBridge(page({}).fetchFn)!;
+    const bare = createServedBridge(page({}).fetchFn, '/esp32sim/')!;
     const s3 = await bare.romS3!() as { ok: boolean; romIssue: string };
     expect(s3.romIssue).toBe('not-served');
     expect(((await bare.engine!()) as { ok: boolean }).ok).toBe(false);
   });
 
-  it('refuses a ROM the server swapped after the manifest was written', async () => {
+  it('refuses a ROM that does not match its manifest: a stale manifest beside a fresh file is a failed check, not a run', async () => {
     const files = published();
     const tampered = ROM_S3.slice(); tampered[7] = 0x42;
     files['/esp32sim/roms/esp32s3.elf'] = tampered;
-    const s3 = await createServedBridge(page(files).fetchFn)!.romS3!() as { ok: boolean; romIssue: string };
+    const s3 = await createServedBridge(page(files).fetchFn, '/esp32sim/')!.romS3!() as { ok: boolean; romIssue: string; error: { message: string } };
     expect(s3.ok).toBe(false);
     expect(s3.romIssue).toBe('missing');
+    expect(s3.error.message).toContain('SHA-256');
   });
 });
 
@@ -136,7 +156,7 @@ describe('a missing served ROM is a deployment fault, worded differently from a 
     const m = manifestOf({ esp32: ROM_CLASSIC });
     const files = published(m);
     delete (files as Record<string, unknown>)['/esp32sim/roms/esp32s3.elf'];
-    const api = createServedBridge(page(files).fetchFn);
+    const api = createServedBridge(page(files).fetchFn, '/esp32sim/');
     const act = await activateEsp32sim({
       api, slots: new WorkerSlots(4), createPort: () => ({ postMessage() {}, onmessage: null, onerror: null, terminate() {} }) as never,
       createFallback: () => ({ engineName: 'x', engineKind: 'generic-hex', step() {}, getPinDrives: () => ({}), getDebugSnapshot: () => ({}), dispose() {} }) as never,
