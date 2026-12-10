@@ -30,7 +30,8 @@ describe('a statement the transpiler cannot model no longer stops the program', 
   it('the reported repro: print a, y = {1: 2}, print b', () => {
     const { out, notes } = run("print('a')\ny = {1: 2}\nprint('b')");
     expect(out).toEqual(['a', 'b']); // b runs: the rest of the program is not lost
-    expect(notes.some((n) => /a dict or set literal/.test(n))).toBe(true); // and it is still said, once
+    // said once: one notice for the one literal, not one per line of the program
+    expect(notes.filter((n) => /a dict or set literal/.test(n))).toHaveLength(1);
   });
 
   for (const [name, code] of CONSTRUCTS) {
