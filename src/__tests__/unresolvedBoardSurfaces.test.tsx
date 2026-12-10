@@ -228,6 +228,9 @@ describe('the surfaces around an unresolved board', () => {
       expect(text, 'the undefined board is not on the network').not.toContain('no-such-board');
       expect(text, 'and the count is the boards that exist').toContain('Connected Boards (1)');
       expect(text, 'the board that exists still has its address').toContain('192.168.4.10');
+      // B's mutant: with the empty-state condition forced true, the sentence is drawn beside a listed board and every other
+      // case in this file still passes. This line is what fails it.
+      expect(text, 'no empty-state claim beside a listed board').not.toContain('No board that exists');
     } finally {
       await act(async () => { root.unmount(); });
       fetchSpy.mockRestore();
