@@ -2039,9 +2039,13 @@ export function App() {
                   <button className="btn" onClick={() => setShowCustomChipModal(true)}>
                     <Cpu size={14} /> {ebt('buildChip')}
                   </button>
-                  <button className="btn" onClick={() => setDatasheetModal({ query: activeBoardDef?.shortName || 'ESP32-S3', url: activeBoardDef?.datasheetUrl })}>
-                    <BookOpen size={14} /> {ebt('mobDatasheets')}
-                  </button>
+                  {/* No datasheet for a board nothing defines. This button fell back to 'ESP32-S3' when the board had no
+                      short name, which named a chip this board is not. */}
+                  {!activeBoardDef?.unresolved && (
+                    <button className="btn" onClick={() => setDatasheetModal({ query: activeBoardDef?.shortName || 'ESP32-S3', url: activeBoardDef?.datasheetUrl })}>
+                      <BookOpen size={14} /> {ebt('mobDatasheets')}
+                    </button>
+                  )}
                   <button className="btn" onClick={() => setVerifyModalTab('verify')}>
                     <ShieldCheck size={14} color="#4ade80" /> {ebt('checkCircuit')}
                   </button>
