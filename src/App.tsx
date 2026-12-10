@@ -568,7 +568,35 @@ export function App() {
   const mergedComponents = useMemo(() => mergeParts(customComponents), [customComponents]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const builtProjectRef = useRef<TcsProject | undefined>(undefined);
+
+  /**
+   * Boards in this project whose kind nothing defines. It asks the live definition rather than the loader's diagnostic
+   * flag: a project opened from the saved store, a share link or an AI reply never went through normalizeTcsProject,
+   * and a custom board can stop being defined after the project was loaded. Nothing may run such a project.
+   */
+  const unresolvedBoards = (proj: TcsProject) =>
+    proj.boards
+      .map((b) => ({ board: b, def: getBoardDefinition(b.boardKind, customBoards, b.revision) }))
+      .filter(({ def }) => def.unresolved);
+
+  /** The refusal, in the same words the loader uses, on screen where a run would have reported. */
+  const showRunRefusal = (proj: TcsProject, found: ReturnType<typeof unresolvedBoards>) => {
+    const lines = found.map(({ board, def }) => `Project "${proj.name}", board "${board.label ?? board.id}": ${unknownBoardKindMessage(board.unresolvedBoardKind ?? def.kind)}`);
+    setBuildLogs(lines);
+    setBottomDockOpen(true);
+    setDockTab('build');
+    showToast(lines[0]);
+    return false;
+  };
+
   const rebuildEngine = (proj: TcsProject, parts: ComponentDefinition[] = mergedComponents) => {
+    // No engine for a project nothing can run: building one would run the fallback board in silence.
+    if (unresolvedBoards(proj).length > 0) {
+      engineRef.current = null;
+      builtProjectRef.current = undefined;
+      setIsRunning(false);
+      return;
+    }
     const engine = new SimulationEngine(proj, customBoards, parts);
     engineRef.current = engine;
     radioHubRef.current?.attach(engine);
@@ -685,15 +713,10 @@ export function App() {
   const handleCompile = (openConsole = true) => {
     // A board whose kind nothing defines is kept by the loader so its wires survive, but nothing may run it: the run stops
     // here, naming the project and the kind, instead of quietly running the fallback board and reporting its answers.
-    const unresolved = project.boards.filter((b) => b.unresolvedBoardKind);
-    if (unresolved.length > 0) {
-      const lines = unresolved.map((b) => `Project "${project.name}", board "${b.label ?? b.id}": ${unknownBoardKindMessage(b.unresolvedBoardKind!)}`);
-      setBuildLogs(lines);
-      setBottomDockOpen(true);
-      setDockTab('build');
-      showToast(lines[0]);
-      return false;
-    }
+    // This asks the live definition, not the loader's diagnostic flag: a project opened from the saved store, a share
+    // link or an AI reply never went through normalizeTcsProject, and a custom board can stop being defined after load.
+    const unresolved = unresolvedBoards(project);
+    if (unresolved.length > 0) return showRunRefusal(project, unresolved);
     const report = buildReport({
       projectName: project.name,
       now: new Date(),
@@ -728,6 +751,9 @@ export function App() {
 
   const handleToggleRun = () => {
     if (!isRunning) {
+      // A board nothing defines cannot start, resume or step: the shortcut below would otherwise run the fallback board.
+      const blocked = unresolvedBoards(project);
+      if (blocked.length > 0) { showRunRefusal(project, blocked); return; }
       // Resume after Pause: keep the running engine and sim time when firmware is unchanged.
       if (engineRef.current && !needsRebuildOnRun(builtProjectRef.current, project)) {
         setIsRunning(true);
@@ -741,6 +767,8 @@ export function App() {
 
   const handleStepOnce = () => {
     setIsRunning(false);
+    const blocked = unresolvedBoards(project);
+    if (blocked.length > 0) { showRunRefusal(project, blocked); return; }
     if (!engineRef.current) rebuildEngine(project);
     engineRef.current?.step(50);
     setSimTimeMs((t) => t + 50);

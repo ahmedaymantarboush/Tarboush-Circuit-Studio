@@ -4122,9 +4122,10 @@ export function getBoardDefinition(
 
 /**
  * The board a project's `boardKind` names, or `undefined` when nothing defines it.
- * `getBoardDefinition` falls back to `MCU_CATALOG[0]` so drawing code always has a pin table to draw; that fallback is
- * silent, which is how a typo ran as an Arduino Uno R3. Anything that reads a saved or incoming project asks this
- * first, so an unknown kind is refused by name instead of becoming a different board.
+ * This is the plain catalog lookup: it answers what exists and nothing else, so a caller can ask whether a kind is
+ * defined without being handed a stand-in. `getBoardDefinition` is the drawing path: it never falls back to another
+ * board, and returns `unresolvedBoardDefinition(kind)` for a kind nothing defines, which draws a neutral card and
+ * refuses to run. Anything that decides whether a board may run asks `getBoardDefinition(...).unresolved`.
  */
 export function findBoardDefinition(kind: string, customBoards: BoardDefinition[] = []): BoardDefinition | undefined {
   const normalized = kind === 'esp32' ? 'esp32-devkit-v1' : kind;
