@@ -2764,11 +2764,100 @@
       "area": "firmware",
       "summary": "Printing a modelled MicroPython module object shows a JavaScript object: measured 2026-12-09 on develop 28934bd87, rp2040-pico-w, `import machine` then `print(machine)` printed `[object Object]` with nothing on the Sim bus, where MicroPython prints `<module 'machine'>`. It is the same leak the WLAN object had before PI-P1 (`print(w)` printed `[object Object]`), and it is silent, so a program that logs its modules gets a value no MicroPython produces. The same leak covers a modelled class object: from PI-P3 on, `machine.Pin` reads as the Pin constant namespace, so `print(machine.Pin)` shows `[object Object]` where it printed a silent 0 before, and MicroPython prints `<class 'Pin'>`.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "firmware",
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Give the module objects a repr the way pyRepr now gives the WLAN object one (`<WLAN object>`): `<module 'machine'>` and the same for the other modelled modules, with a case pinning `print(machine)` on a Pico and an ESP32 board. Check network and time for the same leak before closing it.",
-      "added": "2026-12-09"
+      "added": "2026-12-09",
+      "closedReason": "Closed by 953f4edde on develop (PI-P4): print(machine), print(machine.Pin), print(network), print(time), repr(), str(), the %s format, the f-string field and a list holding a module all print the board's text on a Pico W and an ESP32-S3, and the repr is held in a WeakMap so no member read reaches it (print(machine.__pyRepr) answers 0 under the unmodelled-member notice, as develop did). The shapes this unit did not answer are filed as their own rows: fw-mpy-pin-instance-repr, fw-mpy-format-builtin-absent, fw-mpy-percent-r-and-a-not-modelled, fw-mpy-exception-of-a-module-shows-js-object, fw-mpy-fstring-repr-of-a-class-instance-empty and fw-mpy-repl-echo-missing."
+    },
+    {
+      "id": "fw-mpy-pin-pull-down-not-modelled",
+      "area": "firmware",
+      "summary": "machine.Pin.PULL_DOWN is refused rather than modelled: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `p = machine.Pin(15, machine.Pin.IN, machine.Pin.PULL_DOWN)` then `print(p.value())` printed `0` and the notice \"Pin.PULL_DOWN is not modelled; the pin was configured with no pull\", so the input is left floating. A pull-down button is the first circuit anyone builds: on a board the pin reads 0 while the button is open and 1 when it is pressed, and here the same circuit floats, so the button reads whatever the floating input happens to see. Both ports this simulator supports declare the constant (rp2 and esp32 each define PULL_UP and PULL_DOWN) and the refusal is in the shared mpyPinConfig, so every board is affected, not only the Pico.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Model pull-down as a real input state per port: the pin holds 0 when nothing drives it, reads 1 when something drives it high, and the solver sees the pull. Then the Pin repr can print pull=PULL_DOWN from the live state instead of refusing it.",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "fw-mpy-pin-open-drain-is-push-pull",
+      "area": "firmware",
+      "summary": "machine.Pin.OPEN_DRAIN is accepted and modelled as a push-pull output: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `p = machine.Pin(15, machine.Pin.OPEN_DRAIN)` then `p.value(1)` and `print(p.value())` printed `1` with the notice \"Pin.OPEN_DRAIN is modelled as a push-pull output (the pin does not float when it is high)\". On a board an open-drain pin released high is floating, so a shared bus or an external pull-up behaves differently, and a true mode label on top of a pin that drives the wrong way would still be a wrong circuit.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Model open-drain as drive-low and float-high, and let the solver see the float, so the Pin repr can print OPEN_DRAIN without lying about what the pin does.",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "fw-mpy-format-builtin-absent",
+      "area": "firmware",
+      "summary": "This engine has no `format` builtin at all: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `print(format(machine))` printed `0` with the notice \"format: the simulator has no assignment for this name ... it reads it as 0 and carries on\", where MicroPython prints `<module 'machine'>`. So format(machine) is not a repr gap PI-P4 could close: every format(value, spec) call reads 0. The general builtin row is fw-mpy-builtins-not-implemented; this row names format because it is the plainest spelling of a repr and it is what a reader of the repr row will try next.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Add format(value[, spec]) to the builtin table: the native repr for an empty spec, the existing format-spec path otherwise, then pin format(machine) and format(machine.Pin).",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "fw-mpy-percent-r-and-a-not-modelled",
+      "area": "firmware",
+      "summary": "The %r and %a codes of the percent format are not modelled: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `print(\"%r\" % machine)` printed an empty line with the notice \"the %r and %a codes are not modelled; an empty text was returned\", where MicroPython prints `<module 'machine'>`. %s now prints the board's text (PI-P4); %r and %a are the same repr spelled with another code.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Route %r through pyRepr, so a module, a class and an instance answer as they do in repr(), and %a through the ASCII-escaped form; pin a case for each on a module and on a class.",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "fw-mpy-exception-of-a-module-shows-js-object",
+      "area": "firmware",
+      "summary": "An exception built from a modelled module shows the JavaScript object: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `print(Exception(machine))` printed `[object Object]` with nothing on the Sim bus, where MicroPython shows the argument's str, `<module 'machine'>`. It is the same leak PI-P4 closed for print and repr, on the path that turns an argument into an exception's message.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Build the exception message with the same str the print paths use, then pin Exception(machine) and Exception(machine.Pin).",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "fw-mpy-fstring-repr-of-a-class-instance-empty",
+      "area": "firmware",
+      "summary": "An f-string conversion of a Python class instance prints nothing: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, a class P whose __repr__ returns \"R!\", then `print(f\"{p!r}\")` printed an empty line with the notice \"str.format(): ... this value cannot be formatted here; an empty text was returned\", where MicroPython prints `R!`. The plain field f\"{p}\" works; the !r conversion does not.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Route the !r conversion through pyRepr for a Python object the way the plain field goes through str, and pin it with a class that defines both __str__ and __repr__.",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "fw-mpy-pin-instance-repr",
+      "area": "firmware",
+      "summary": "A Pin instance has no repr: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `p = machine.Pin(25)` then `print(p)` printed `[object Object]` with nothing on the Sim bus, and `print(repr(p))`, `print(str(p))` and `print(f\"{p}\")` each printed an empty line under their own not-modelled notice. On a board rp2's machine_pin_print prints `Pin(GPIO25, mode=IN)` and esp32's prints `Pin(25, mode=Pin.IN)`: rp2 prints the board pin name and bare mode words, esp32 prints the gpio number and qualifies the mode and pull with `Pin.`. A Python-defined function is a separate shape with its own row (fw-mpy-print-function-zero-loud: print of a def prints 0 loudly), and a builtin function value does not exist in this engine yet (a read of machine.freq is a notice and a 0).",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Give a Pin instance the port's own print shape, held in the same WeakMap the module repr uses so no member read reaches it, with the live mode and pull the pin actually holds rather than the defaults. Read which ESP-IDF the vendored engine pin tracks before choosing esp32's shape: the 5.5 and later branch prints differently from the older one. Pin both ports, including a pin set OUT with a pull-up.",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "fw-mpy-repl-echo-missing",
+      "area": "firmware",
+      "summary": "A bare expression at the prompt prints nothing and says nothing: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, a program whose last line is `machine` after `import machine`, or `2+3`, or a bare name after `x = 5`, or `machine.Pin(25)`, printed no output and raised no notice, where MicroPython's prompt echoes the repr of each expression (`<module 'machine'>`, `5`, the value, the Pin). A statement correctly echoes nothing. The runtime executes the whole source, so a bare expression statement is dropped in silence, and typing a module at the prompt is the first thing a new user does.",
+      "severity": "high",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Echo the repr of a bare expression statement through the same native repr PI-P4 gave print, repr, str and %s, and echo nothing for a statement; pin one case per shape, including a bare module, a bare number and a bare instance.",
+      "added": "2026-12-10"
     }
   ]
 }
