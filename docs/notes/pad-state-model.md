@@ -56,6 +56,22 @@ Print (`machine_pin_print`, `ESP_IDF_VERSION >= 5.5.0`): `Pin(%u` with the gpio 
 | `irq(...)` | interrupt only | unchanged |
 | `deinit()` | **no such member**: `AttributeError` | - |
 
+## `init()` on a pin that is already configured
+
+Read from both `init_helper` bodies, because it decides what the pad state has to remember: does an unnamed field get reset or preserved?
+
+| | rp2 | esp32 |
+| --- | --- | --- |
+| `mode` not given | direction untouched | direction untouched (and `rtc_gpio_deinit` is skipped, since it runs only when a mode is given) |
+| `mode` given | `mp_hal_pin_input` / `mp_hal_pin_output` / `mp_hal_pin_open_drain_with_value`, or the alternate function | `esp_rom_gpio_pad_select_gpio` returns the pad to GPIO, then `gpio_set_direction` |
+| `pull` not given | **reset to no pull**: "Configure pull (unconditionally because None means no-pull)", `gpio_set_pulls(self->id, 0, 0)` | **preserved**: the default is `-1` and the whole pull block is skipped |
+| `pull=None` | no pull (same as not given) | both pulls disabled |
+| `value` not given | the latch is untouched | the latch is untouched |
+| open-drain bit | `GPIO_DISABLE_OPEN_DRAIN` is called **only** in the alternate-function branch, so `init(IN)` or `init(OUT)` on a pin that was open-drain leaves the bit set - and the print tests open-drain first, so it still says `OPEN_DRAIN` | the direction argument carries the OD bit (`GPIO_MODE_INPUT_OUTPUT_OD`), so `init(OUT)` on an OD pin clears it |
+| `drive` not given | - (no drive argument on rp2) | preserved |
+
+So the state cannot be rebuilt from the call: it has to be stored, and `init()` has to write exactly the fields its arguments name, with rp2 clearing the pull and esp32 leaving it.
+
 ## The member surface, compared
 
 | member | rp2 | esp32 | sim today |
@@ -63,10 +79,10 @@ Print (`machine_pin_print`, `ESP_IDF_VERSION >= 5.5.0`): `Pin(%u` with the gpio 
 | `init` | yes | yes | yes (the constructor path) |
 | `value` | yes | yes | yes |
 | `on` / `off` | yes | yes | yes |
-| `low` / `high` | yes | **no** | yes, for every board |
+| `low` / `high` | yes | **no** | yes, for every board - on esp32 these must raise `AttributeError` (rule 3) |
 | `toggle` | yes | yes | yes, but refuses unless `mode === 'output'` - neither port restricts it |
 | `irq` | yes | yes | no: refused as not modelled |
-| `deinit` | **no** | **no** | no: refused as not modelled (should be `AttributeError`) |
+| `deinit` | **no** | **no** | no: refused as not modelled - must raise `AttributeError` on both ports, and the notice-and-zero path goes away (rule 3) |
 | class attr `board` | yes | yes | - |
 | class attr `cpu` | yes | **no** | - |
 | `ALT`, `ALT_*`, `IRQ_*`, `WAKE_*`, `DRIVE_*` constants | `ALT`, `ALT_SPI`... | `IRQ_RISING`, `WAKE_LOW`, `DRIVE_0..3`... | the mode and pull constants only |
@@ -78,7 +94,7 @@ Print (`machine_pin_print`, `ESP_IDF_VERSION >= 5.5.0`): `Pin(%u` with the gpio 
 | `fw-mpy-pin-pull-down-not-modelled` | rp2 `init(pull=)` / `pull=PULL_DOWN`; esp32 `init(pull=)` / `pull=Pin.PULL_DOWN` |
 | `fw-mpy-pin-open-drain-is-push-pull` | rp2 `value()`/`on()`/`off()`/`toggle()` on an open-drain pin: the direction **is** the state |
 | PWM printing `IN` | `PWM(pin)`: rp2 `ALT`, esp32 `OUT` |
-| released PWM printing `IN` | `PWM.deinit()`: neither port resets the function |
+| released PWM printing `IN` | `PWM.deinit()`: neither port resets the function. Note for the next reader: "deinit leaving the function set" is `PWM.deinit` and ADC deinit, **not** `Pin.deinit` - neither port has a per-pin deinit |
 | ADC on rp2 printing `IN` | `ADC(pin)`: `adc_gpio_init` puts the pad on the ADC function, so `ALT` |
 | `value(1)` on an input turning it into an output | `value()`: both ports write a latch, neither writes a direction |
 
