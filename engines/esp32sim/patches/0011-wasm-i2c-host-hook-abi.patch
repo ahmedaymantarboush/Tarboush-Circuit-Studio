@@ -403,9 +403,40 @@ index efdec51f..934ada7e 100644
 +}
 +
 +
+diff --git a/esp-soc/src/board.rs b/esp-soc/src/board.rs
+index 4fde0b3a..13263959 100644
+--- a/esp-soc/src/board.rs
++++ b/esp-soc/src/board.rs
+@@ -734,6 +734,26 @@ mod configurable_tests {
+         }
+     }
+ 
++    /// Known behaviour, filed as fw-i2c-reattach-resets-local-device-state: the device list is rebuilt from the board's
++    /// specs on every attach or detach, so a model a sketch has configured comes back at its power-on default. This
++    /// pins that, and it must go red when the reset is fixed.
++    #[test]
++    fn reattaching_devices_rebuilds_every_local_i2c_model() {
++        let mut board = ConfigurableBoard::new(vec![DeviceSpec::parse("0:0x76:bmp280").unwrap()], 1_000_000_000);
++        let mut devices = board.i2c_devices();
++        {
++            let d = &mut devices[0].2;
++            d.start(false); d.write(0xF4); d.write(0x27); // a configuration register the sketch sets
++            d.start(false); d.write(0xF4); d.start(true);
++            assert_eq!(d.read(), 0x27, "the model holds what the sketch wrote");
++        }
++        // The same board, asked for its devices again: this is what attach_board_devices does after a reattach.
++        let mut fresh = board.i2c_devices();
++        let d = &mut fresh[0].2;
++        d.start(false); d.write(0xF4); d.start(true);
++        assert_eq!(d.read(), 0x00, "a rebuilt model is back at its power-on default, which is the reset this row records");
++    }
++
+     #[test]
+     fn parses_each_bus_into_its_own_shape() {
+         assert_eq!(DeviceSpec::parse("0:0x76:bmp280").unwrap(),
 diff --git a/esp-soc/src/i2c_hook.rs b/esp-soc/src/i2c_hook.rs
 new file mode 100644
-index 00000000..1ac93ddd
+index 00000000..e111ec11
 --- /dev/null
 +++ b/esp-soc/src/i2c_hook.rs
 @@ -0,0 +1,282 @@
@@ -665,7 +696,7 @@ index 00000000..1ac93ddd
 +        let hook = new_hook();
 +        let mut dev = HostI2cDevice::new(0, 0x76, hook.clone());
 +        assert!(!dev.start_address(0x76, 0x76, true), "nothing answered yet, so nothing ACKs");
-+        assert!(dev.host_txn(&txn(0x76, true, &[0xed], 2)), "the controller must park");
++        assert!(dev.host_txn(&txn(0x76, true, &[0xed], 2)).is_some(), "the controller must park");
 +        assert_eq!(hook.borrow().pending_count(), 1);
 +        assert!(dev.host_txn_answer(true, &[0xd0, 0x55]));
 +        assert!(dev.start_address(0x76, 0x76, true));
@@ -678,7 +709,7 @@ index 00000000..1ac93ddd
 +    fn a_nack_from_the_host_is_a_nack_on_the_bus() {
 +        let hook = new_hook();
 +        let mut dev = HostI2cDevice::new(0, 0x76, hook);
-+        assert!(dev.host_txn(&txn(0x76, false, &[0xec], 0)));
++        assert!(dev.host_txn(&txn(0x76, false, &[0xec], 0)).is_some());
 +        assert!(dev.host_txn_answer(false, &[]));
 +        assert!(!dev.start_address(0x76, 0x76, false));
 +    }

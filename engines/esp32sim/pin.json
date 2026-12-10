@@ -46,7 +46,7 @@
     },
     {
       "file": "patches/0011-wasm-i2c-host-hook-abi.patch",
-      "sha256": "ab58329f93b8b7a6e8687faa589dd85408d5e1214609c3cace6d4b14566647e6"
+      "sha256": "644d99799cfbc14c8939d6b12a98feb8554ace23b6e04c29840324fd3957d938"
     }
   ],
   "memoryMaxPages": 2048,
