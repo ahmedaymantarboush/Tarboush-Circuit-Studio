@@ -2,8 +2,8 @@
 // Sources: docs/notes/pad-state-model.md, read from ports/rp2 and ports/esp32 machine_pin.c on 2026-12-10.
 import { describe, expect, it } from 'vitest';
 import {
-  newPad, padAdcInit, padHasMember, padInit, padModeWord, padPwmDeinit, padPwmInit, padRepr, padToggle, padWriteHigh,
-  padWriteLow, padWriteValue, PadStore,
+  newPad, padAdcInit, padHasMember, padInit, padModeWord, padPwmDeinit, padPwmInit, padRead, padRepr, padToggle,
+  padWriteHigh, padWriteLow, padWriteValue, PadStore,
 } from '../simulation/mpyPad';
 
 const rp2 = () => newPad('rp2');
@@ -150,5 +150,30 @@ describe("the rule's three failure modes, on the Pin surface", () => {
     expect(padHasMember('rp2', 'high')).toBe(true);
     expect(padHasMember('esp32', 'low')).toBe(false);
     expect(padHasMember('esp32', 'high')).toBe(false);
+  });
+});
+
+describe('reading a pin reads the pad, not the latch', () => {
+  it('the solved line wins over the latch on both ports', () => {
+    for (const port of ['rp2', 'esp32'] as const) {
+      const p = padWriteValue(padInit(newPad(port), { mode: 'OUT' }), true);
+      expect(p.latch).toBe(true);
+      expect(padRead(p, 0.2)).toBe(0); // the wire is low: the read is low
+      expect(padRead(p, 3.1)).toBe(1);
+    }
+  });
+  it('with no wire the pad pull decides, and a pull-up beats a low latch', () => {
+    const up = padInit(rp2(), { mode: 'IN', pull: 'UP' });
+    expect(padRead(up)).toBe(1);
+    expect(padRead({ ...up, latch: false })).toBe(1);
+    const down = padInit(rp2(), { mode: 'IN', pull: 'DOWN' });
+    expect(padRead({ ...down, latch: true })).toBe(0);
+  });
+  it('both pulls or neither is floating, and the model says so rather than inventing a level', () => {
+    const both = { ...padInit(esp32(), { mode: 'IN', pull: 'UP' }), pullDown: true };
+    expect(padRead(both)).toBeUndefined();
+    expect(padRead(newPad('rp2'))).toBeUndefined();
+    // and a solved line still answers on a floating pad
+    expect(padRead(both, 0)).toBe(0);
   });
 });
