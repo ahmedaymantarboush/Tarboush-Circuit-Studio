@@ -270,3 +270,32 @@ describe('printing a module or a class prints what a board prints', () => {
     expect(r.notices).toEqual([]);
   });
 });
+
+// The repr lives in a WeakMap, not on the object, so no member name can read it back. Reviewer B, block 1 on 52c22917b:
+// with the markers as own properties, print(machine.__pyRepr) printed () => "<module 'machine'>" with nothing on the Sim
+// bus, where develop said the member was not modelled and returned 0.
+describe('the repr of a module or a class cannot be read back as a member', () => {
+  const UNMODELLED = /reading it returned 0; the simulator does not model that member as a value/;
+  it('machine.__pyRepr answers like any name the module does not carry: 0 and a notice', () => {
+    const r = run(PICO_W, 'import machine\nprint(machine.__pyRepr)');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(UNMODELLED);
+  });
+  it('machine.__mpyNativeRepr answers the same way, so no marker name leaks the repr', () => {
+    const r = run(PICO_W, 'import machine\nprint(machine.__mpyNativeRepr)');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(UNMODELLED);
+  });
+  it('a name the module does not carry answers identically, which is the rule the marker names follow', () => {
+    const r = run(PICO_W, 'import machine\nprint(machine.__nope)');
+    expect(r.out).toEqual(['0']);
+    expect(r.notices.join('|')).toMatch(UNMODELLED);
+  });
+  it('the repr itself still prints on both boards', () => {
+    for (const board of [PICO_W, 'esp32-s3-devkitc-1']) {
+      const r = run(board, 'import machine\nprint(machine)\nprint(machine.Pin)');
+      expect(r.out, board).toEqual(["<module 'machine'>", "<class 'Pin'>"]);
+      expect(r.notices, board).toEqual([]);
+    }
+  });
+});

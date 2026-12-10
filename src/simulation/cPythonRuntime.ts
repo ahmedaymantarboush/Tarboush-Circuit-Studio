@@ -1960,7 +1960,7 @@ function pyFormatField(v: any, specIn: string, conv: string): FmtResult {
   // __mpyNativeRepr take this path: a Python class instance also carries __pyRepr, and its {p} has to keep using __str__
   // (mpyClass.test.ts caught that when this check was written against __pyRepr).
   let fromRepr = false;
-  if (value && typeof value === 'object' && !isPyList(value) && typeof (value as any).__mpyNativeRepr === 'function') { value = (value as any).__mpyNativeRepr(); fromRepr = true; }
+  if (value && typeof value === 'object' && !isPyList(value)) { const nativeRepr = mpyNativeReprOf(value); if (nativeRepr !== undefined) { value = nativeRepr; fromRepr = true; } }
   if (conv === 'r' && !fromRepr) value = typeof value === 'string' ? `'${value}'` : value;
   if (typeof value === 'boolean') value = specIn === '' || conv === 'r' || conv === 's' ? (value ? 'True' : 'False') : Number(value); // a bool formats as its bare name with no spec (also !r), as the int 1 or 0 with one
   // A WLAN object is not a value this engine can format. !s took the String(value) fall-through and printed [object Object] with
@@ -2191,8 +2191,17 @@ const pyStrRepr = (s: string): string => {
   }
   return q + out + q;
 };
+// What MicroPython prints for a modelled native object (a module, a class) is held here rather than on the object: an own
+// property would let `print(machine.__pyRepr)` read a JavaScript function body onto the console with nothing on the Sim bus,
+// where develop said the member was not modelled and returned 0 (reviewer B, block 1 on 52c22917b). A WeakMap leaves no
+// member to read, so the member path answers exactly what it answers for any other name the object does not carry.
+const MPY_NATIVE_REPR = new WeakMap<object, () => string>();
+const mpyNativeReprOf = (v: any): string | undefined => (v && typeof v === 'object' ? MPY_NATIVE_REPR.get(v)?.() : undefined);
+const mpyNativeReprSet = <T extends object>(v: T, text: string): T => { MPY_NATIVE_REPR.set(v, () => text); return v; };
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
   if (typeof v === 'string') return pyStrRepr(v);
+  const nativeRepr = mpyNativeReprOf(v);
+  if (nativeRepr !== undefined) return nativeRepr;
   if (v && typeof v === 'object' && typeof (v as any).__pyRepr === 'function') return (v as any).__pyRepr();
   // A WLAN object is the simulator's own shape, not a python object with a __repr__: it shows as such rather than [object Object]
   if (v && typeof v === 'object' && (v as any).__mpyWlan !== undefined) return '<WLAN object>';
@@ -4830,8 +4839,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       SPI: { __spi: 1 },
       SD: { __sd: 1 },
       GPIO: { __rpiGpio: 1, OUT: 1, IN: 0, BCM: 11, BOARD: 10, HIGH: 1, LOW: 0 },
-      machine: { __machine: 1, __pyRepr: () => "<module 'machine'>", __mpyNativeRepr: () => "<module 'machine'>" },
-      time: { __time: 1, __pyRepr: () => "<module 'time'>", __mpyNativeRepr: () => "<module 'time'>" },
+      machine: mpyNativeReprSet({ __machine: 1 }, "<module 'machine'>"),
+      time: mpyNativeReprSet({ __time: 1 }, "<module 'time'>"),
     };
     for (const [k, v] of Object.entries(constants)) g.set(k, v);
     // Wire1 only where the chip has a second I2C controller (per-chip ESP-IDF I2C guides, opened 2026-12-02:
@@ -4841,7 +4850,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.languageMode === 'micropython') g.set('__None', undefined); // Python None
     // MicroPython's network module. STA_IF and AP_IF are the interface numbers MicroPython hands a program (0 and 1), so a program
     // that passes network.STA_IF passes what the board passes. WLAN() itself is not modelled: see mpyWifi().
-    if (this.languageMode === 'micropython') g.set('network', { __mpyNetwork: 1, STA_IF: 0, AP_IF: 1, __pyRepr: () => "<module 'network'>", __mpyNativeRepr: () => "<module 'network'>" });
+    if (this.languageMode === 'micropython') g.set('network', mpyNativeReprSet({ __mpyNetwork: 1, STA_IF: 0, AP_IF: 1 }, "<module 'network'>"));
     // The reset causes of the MicroPython ports this simulator has read: rp2 (ports/rp2/modmachine.c:60-61, RP2_RESET_PWRON 1,
     // RP2_RESET_WDT 3) and esp32 (ports/esp32/modmachine.c:82-84, MP_PWRON_RESET 1, MP_HARD_RESET, MP_WDT_RESET 3,
     // MP_DEEPSLEEP_RESET, MP_SOFT_RESET), both files read 2026-12-09 and both published as machine.PWRON_RESET and
@@ -7926,7 +7935,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // machine.Pin is the class, and its mode/pull constants are the values Pin() is configured with: `machine.Pin(25,
         // machine.Pin.OUT)` read OUT as 0 (IN) before this, so the pin was set up as an input in silence. The namespace hands
         // back the port's own Pin table, the same one the bare `Pin.OUT` name reads, so both spellings agree.
-        if (obj && typeof obj === 'object' && (obj as any).__machine !== undefined && expr.prop === 'Pin') return { __mpyPinNs: 1, __pyRepr: () => "<class 'Pin'>", __mpyNativeRepr: () => "<class 'Pin'>" };
+        if (obj && typeof obj === 'object' && (obj as any).__machine !== undefined && expr.prop === 'Pin') return mpyNativeReprSet({ __mpyPinNs: 1 }, "<class 'Pin'>");
         if (obj && typeof obj === 'object' && (obj as any).__mpyPinNs !== undefined) {
           const pc = this.mpyPinConst();
           return Object.prototype.hasOwnProperty.call(pc, expr.prop)
@@ -8879,7 +8888,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.mpyWifi(`network.WLAN(${(a as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`, 'show', 'printing the WLAN object');
             return '<WLAN object>';
           }
-          return a === undefined || isPyList(a) || a instanceof PyTuple || typeof a === 'boolean' ? pyRepr(a) : typeof a === 'number' ? mpyNumText(a) : a && typeof a === 'object' && typeof (a as any).__mpyNativeRepr === 'function' ? (a as any).__mpyNativeRepr() : String(a);
+          return a === undefined || isPyList(a) || a instanceof PyTuple || typeof a === 'boolean' ? pyRepr(a) : typeof a === 'number' ? mpyNumText(a) : a && typeof a === 'object' && mpyNativeReprOf(a) !== undefined ? mpyNativeReprOf(a) as string : String(a);
         });
         this.callbacks.onSerialOut(shown.join(sep) + end.replace(/\n/g, '\r\n'));
         return 0;
@@ -9555,7 +9564,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             this.mpyWifi(`network.WLAN(${(a as any).__mpyWlan === 1 ? 'AP_IF' : 'STA_IF'})`, 'show', 'printing the WLAN object');
             return '<WLAN object>';
           }
-          return this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : typeof a === 'number' && this.languageMode === 'micropython' ? mpyNumText(a, this.isFloatArg(argNodes?.[i], scope)) : a && typeof a === 'object' && typeof (a as any).__mpyNativeRepr === 'function' ? (a as any).__mpyNativeRepr() : String(a);
+          return this.languageMode === 'micropython' && (a === undefined || isPyList(a) || typeof a === 'boolean') ? pyRepr(a) : typeof a === 'number' && this.languageMode === 'micropython' ? mpyNumText(a, this.isFloatArg(argNodes?.[i], scope)) : a && typeof a === 'object' && mpyNativeReprOf(a) !== undefined ? mpyNativeReprOf(a) as string : String(a);
         }).join(' ') + '\r\n');
         return 0;
       }
