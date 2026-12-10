@@ -2880,7 +2880,7 @@
       "status": "open",
       "owner": "engine",
       "evidence": "engines/esp32sim/patches/0011-wasm-i2c-host-hook-abi.patch",
-      "nextStep": "Give the model a divider that can reach Standard mode at 100 kHz, as its own change with its own gate and review, not folded into patch 0011: either a wider NUM or the fractional A/B path the real chip uses, SCL = 80 MHz / ((NUM+1)*A + B), which the register encoding allows and clock_ticks currently cancels. Test first, in the model: at whatever divider encodes 100 kHz, ticks_until_parked across one 1-byte write transaction must come out near 1.6 times the NUM=255 measurement above, about 18000 APB ticks or about 225 us, and a mutant that keeps the 8-bit-only path must go red. Until then no row, note or test may say the engine runs a 100 kHz I2C bus.",
+      "nextStep": "Give the model a divider that can reach Standard mode at 100 kHz, as its own change with its own gate and review, not folded into patch 0011: either a wider NUM or the fractional A/B path the real chip uses, SCL = 80 MHz / ((NUM+1)*A + B), which the register encoding allows and clock_ticks currently cancels. Test first, in the model: at whatever divider encodes 100 kHz, ticks_until_parked across one 1-byte write transaction must come out 1.5625 times the NUM=255 measurement above (156250 / 100000), which is 11266 x 1.5625 = 17603 APB ticks, about 220 us, and a mutant that keeps the 8-bit-only path must go red. Until then no row, note or test may say the engine runs a 100 kHz I2C bus.",
       "added": "2026-12-06"
     }
   ]
