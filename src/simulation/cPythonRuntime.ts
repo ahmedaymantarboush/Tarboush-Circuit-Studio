@@ -5922,10 +5922,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * `Pin(25, mode=Pin.IN, pull=Pin.PULL_UP)`. The pull is the live pad state, not what the constructor was asked for. */
   private mpyPinReprText(gpio: number): string {
     const d = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
-    const mode = d?.mode === 'output' ? 'OUT' : 'IN';
+    const isRp2 = /^RP(2040|2350)/.test(this.boardDef.cpu);
+    // PWM: rp2's funcsel is no longer GPIO_FUNC_SIO there so its print says ALT; esp32's print reads oe and PWM sets
+    // GPIO_MODE_INPUT_OUTPUT, so it says OUT. A pin driving PWM must not print IN.
+    const mode = d?.mode === 'pwm' ? (isRp2 ? 'ALT' : 'OUT') : d?.mode === 'output' ? 'OUT' : 'IN';
     const pull = d?.mode === 'input_pullup' ? 'PULL_UP' : undefined;
-    if (/^RP(2040|2350)/.test(this.boardDef.cpu)) return `Pin(GPIO${gpio}, mode=${mode}${pull ? `, pull=${pull}` : ''})`;
+    // rp2 prints the board pin name, and on the Pico W the user LED is WL_GPIO0 on the wireless chip, not a GPIO<n>
+    if (isRp2) {
+      const led = this.boardDef.internalLed;
+      const name = led && gpio === led.gpio ? led.name : `GPIO${gpio}`;
+      return `Pin(${name}, mode=${mode}${pull ? `, pull=${pull}` : ''})`;
+    }
     return `Pin(${gpio}, mode=Pin.${mode}${pull ? `, pull=Pin.${pull}` : ''})`;
+  }
+
+  /** Whether this engine has read the port's own Pin print function, so a Pin instance can print what the board prints. Only
+   * rp2 (ports/rp2/machine_pin.c) and esp32 (ports/esp32/machine_pin.c) have been read; the other ports keep the loud
+   * not-modelled answer rather than printing a format their port never uses. */
+  private mpyPinReprKnown(): boolean {
+    return /^RP(2040|2350)/.test(this.boardDef.cpu) || ((this.boardDef.family === 'esp-xtensa' || this.boardDef.family === 'esp-riscv') && !this.isEsp8266());
   }
 
   /** The level of a pin as machine.Pin.value() reports it: an output pin reads back what it drives. */
@@ -5963,9 +5978,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const { pos, kw } = this.mpyArgs(argNodes, scope);
       if (ctor === 'Pin') {
         const gpio = this.pinNumber(pos[0] ?? kw.id);
+        // rp2 and esp32 both raise ValueError("not a valid pin identifier") for a name that is not in the board's pin table,
+        // and a NaN here would print as Pin(NaN, mode=IN), which reads as a pin number instead of a refusal
+        if (Number.isNaN(gpio)) throw new PyException('ValueError', 'not a valid pin identifier');
         this.mpyPinConfig(gpio, pos.slice(1), kw, 'Pin()');
         // the repr is read at print time, so a pin that Pin.init() reconfigures prints its new mode
-        return { v: mpyNativeReprSetFn({ __pyPin: gpio }, () => this.mpyPinReprText(gpio)) };
+        const pinObj = { __pyPin: gpio };
+        // a port whose print function this engine has not read says so and prints nothing, rather than printing [object Object]
+        return { v: this.mpyPinReprKnown()
+          ? mpyNativeReprSetFn(pinObj, () => this.mpyPinReprText(gpio))
+          : mpyNativeReprSetFn(pinObj, () => this.libcFail('Pin repr', `printing a Pin is not modelled on the ${this.boardDef.kind} board: its port's print function has not been read, so the text it prints is not known here; an empty text was returned`, '')) };
       }
       const gpio = Number(pos[0]?.__pyPin ?? pos[0] ?? 2);
       const pwm: any = { __pyPwm: gpio };

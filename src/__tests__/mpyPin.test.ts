@@ -121,7 +121,7 @@ describe('machine.ADC', () => {
 // bus and repr(p), str(p) and f"{p}" each printed an empty line under their own not-modelled notice (measured 2026-12-10).
 describe('a Pin instance prints what the board prints', () => {
   const PW = 'rp2040-pico-w';
-  const S3B = 'esp32-s3-devkitc-1';
+  const S3B = 'esp32-s3'; // a real catalog kind: 'esp32-s3-devkitc-1' is not one, and getBoardDefinition fell back to the Arduino Nano in silence
   it('rp2 prints the board pin name and the bare mode word', () => {
     expect(run(PW, 'p = Pin(25)\nprint(p)')).toMatchObject({ out: ['Pin(GPIO25, mode=IN)'], notices: [] });
     expect(run(PW, 'p = Pin(15, Pin.OUT)\nprint(p)')).toMatchObject({ out: ['Pin(GPIO15, mode=OUT)'], notices: [] });
@@ -140,6 +140,27 @@ describe('a Pin instance prints what the board prints', () => {
   it('repr(), str(), the f-string field and a list all print it the same way', () => {
     expect(run(PW, 'p = Pin(25)\nprint(repr(p))\nprint(str(p))\nprint(f"{p}")\nprint([p])').out)
       .toEqual(['Pin(GPIO25, mode=IN)', 'Pin(GPIO25, mode=IN)', 'Pin(GPIO25, mode=IN)', '[Pin(GPIO25, mode=IN)]']);
+  });
+  it('the Pico W user LED prints the name the port gives it, and the plain Pico LED its GPIO', () => {
+    expect(run(PW, 'p = Pin("LED", Pin.OUT)\nprint(p)')).toMatchObject({ out: ['Pin(WL_GPIO0, mode=OUT)'], notices: [] });
+    expect(run('rp2040-pico', 'p = Pin("LED", Pin.OUT)\nprint(p)')).toMatchObject({ out: ['Pin(GPIO25, mode=OUT)'], notices: [] });
+  });
+  it('a pin name the board does not have raises ValueError, as both ports do, on every port', () => {
+    for (const board of [PW, S3B]) {
+      const r = run(board, 'p = Pin("NOPE")');
+      expect(r.out, board).toContain('ValueError: not a valid pin identifier');
+    }
+  });
+  it('a pin driving PWM prints ALT on rp2 and OUT on esp32, never IN', () => {
+    expect(run(PW, 'p = Pin(15)\nPWM(p).duty_u16(32768)\nprint(p)').out).toEqual(['Pin(GPIO15, mode=ALT)']);
+    expect(run(S3B, 'p = Pin(15)\nPWM(p).duty_u16(32768)\nprint(p)').out).toEqual(['Pin(15, mode=Pin.OUT)']);
+  });
+  it('a port whose print function has not been read says so instead of printing a format it never uses', () => {
+    for (const board of ['stm32f103-bluepill', 'arduino-nano', 'esp8266-nodemcu']) {
+      const r = run(board, 'p = Pin(2)\nprint(p)');
+      expect(r.out, board).toEqual([]);
+      expect(r.notices.join('|'), board).toMatch(/printing a Pin is not modelled on the /);
+    }
   });
   it('no marker name on the instance reads back a repr: it answers what any unknown member answers', () => {
     // the repr is in a WeakMap, so there is no member to read; the answer matches the control read of a name nothing defines.
