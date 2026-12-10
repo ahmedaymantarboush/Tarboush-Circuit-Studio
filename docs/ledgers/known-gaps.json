@@ -2087,9 +2087,9 @@
       "status": "closed",
       "owner": "firmware",
       "evidence": "src/__tests__/mpyDictHalt.test.ts",
-      "nextStep": "Close on the landing sha with closedReason naming the skip fix (branch p0/mpy-dict-halt). The rule now lives in cPythonRuntime.ts: a dict/set statement is skipped before emit(line + ';'), a for line whose iterable holds a brace sets forSkip and drops the loop body, and a statement sharing its line says the whole line was skipped, which is true whether the other statement is before or after the literal. Limits still open: the other statement on that line is still dropped, before or after the literal (python runs it; print('a'); x = {1: 2} prints nothing here and a on python3), which is loud now but not fixed; The while header carrying a set literal is a separate defect, recorded as fw-mpy-while-in-set-literal-halts (high, open), so this row can close on its landing sha without an asterisk once the dict-literal shapes above are gated and landed.",
+      "nextStep": "Closed: see closedReason. The same-line sibling shape it left open is fw-mpy-dict-literal-drops-line-siblings.",
       "added": "2026-12-05",
-      "closedReason": "Closed by the skip fix on develop: f9f407ae9 skips a dict/set literal statement with its one notice and carries the rest of the line with it, and 93bb604a9 says the whole line went whichever side the other statement is on; both are ancestors of a9390c701, so branch p0/mpy-dict-halt (cf70dcc43) is superseded and was not landed again. Measured at a9390c701: src/__tests__/mpyDictHalt.test.ts, 14 tests, all pass, one case per construct the row listed (a dict literal assignment, a dict literal as a call argument, a dict literal then a read of it, a set literal, a for loop over a dict literal, and a for loop whose body has side effects), each asserting that 'b' prints after the construct and that the notice is raised once. What stays open is filed elsewhere and not closed by this row: the other statement sharing the line is still dropped, and the while header carrying a set literal is fw-mpy-while-in-set-literal-halts. Linux only: Windows, macOS and real hardware UNVERIFIED."
+      "closedReason": "Closed by the skip fix on develop: f9f407ae9 skips a dict/set literal statement with its one notice and carries the rest of the line with it, and 93bb604a9 says the whole line went whichever side the other statement is on; both are ancestors of a9390c701, so branch p0/mpy-dict-halt (cf70dcc43, my own record of that branch head rather than a sha a reviewer can check here) is superseded and was not landed again. Measured at a9390c701: src/__tests__/mpyDictHalt.test.ts, 14 tests, all pass, one case per construct the row listed (a dict literal assignment, a dict literal as a call argument, a dict literal then a read of it, a set literal, a for loop over a dict literal, and a for loop whose body has side effects), each asserting that 'b' prints after the construct and that the notice is raised once. What stays open is not this row and is not closed by it: the other statement sharing the line is still dropped, filed as fw-mpy-dict-literal-drops-line-siblings, and the while header carrying a set literal is fw-mpy-while-in-set-literal-halts. Linux only: Windows, macOS and real hardware UNVERIFIED."
     },
     {
       "id": "fw-mpy-unmodelled-expr-placeholder-value",
@@ -2859,6 +2859,17 @@
       "owner": "firmware",
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Echo the repr of a bare expression statement through the same native repr PI-P4 gave print, repr, str and %s, and echo nothing for a statement; pin one case per shape, including a bare module, a bare number and a bare instance.",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "fw-mpy-dict-literal-drops-line-siblings",
+      "area": "firmware",
+      "summary": "A dict or set literal statement that shares its line with another statement takes that statement with it: the whole line is skipped, so a statement python3 runs does not run. Measured at a9390c701, esp32-s3, each with a print('b') after it: print('a'); x = {1: 2} prints only b, and x = {1: 2}; print('a') prints only b, where python3 prints a then b for both. The notice is loud and true about the line (\"a dict or set literal ({...}) is not modelled; the whole line was skipped\"), so nothing is silent, but the a is lost either way. The multi-line shape is right (x = {1: 2} alone, then print of a and b, prints a and b) and so is a for loop over a dict literal (the loop body does not run and the line after it does), which is what the skip fix landed for. Found by Reviewer B on 2026-12-10 while closing fw-mpy-dict-literal-truncates-file, and re-measured here in the same run that filed it. Linux only: Windows, macOS and real hardware UNVERIFIED.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpyDictHalt.test.ts",
+      "nextStep": "A dict or set literal statement sharing a line with another statement must skip only the literal and run the other statement. Test first from python3: print('a'); x = {1: 2} then print('b') must print a then b, and x = {1: 2}; print('a') then print('b') must print a then b, on both sides of the literal. Keep the multi-line shape and the for-over-dict shape green, and make a mutant that skips the whole line again go red.",
       "added": "2026-12-10"
     }
   ]
