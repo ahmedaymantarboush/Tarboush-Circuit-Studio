@@ -55,8 +55,9 @@ export function buildReport(input: BuildReportInput): BuildReport {
         lines.push('  error: no firmware loaded. Upload a .hex/.bin/.uf2 file for this board.');
       } else {
         const total = b.flashKb * 1024;
-        const pct = ((b.firmwareBinary.totalBytes / Math.max(1, total)) * 100).toFixed(1);
-        lines.push(`  Loaded ${b.firmwareBinary.fileName} (${b.firmwareBinary.format}): ${b.firmwareBinary.totalBytes} / ${total} bytes (${pct}%)`);
+        // No percentage against a capacity of zero: Math.max(1, total) used to turn 0 KB into a plausible-looking share.
+        const pct = total > 0 ? ` (${((b.firmwareBinary.totalBytes / total) * 100).toFixed(1)}%)` : ' (no flash capacity to fill)';
+        lines.push(`  Loaded ${b.firmwareBinary.fileName} (${b.firmwareBinary.format}): ${b.firmwareBinary.totalBytes} / ${total} bytes${pct}`);
       }
       continue;
     }

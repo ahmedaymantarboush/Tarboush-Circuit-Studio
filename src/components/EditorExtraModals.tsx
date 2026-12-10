@@ -1,4 +1,5 @@
 import { makeBT, isolateLatin } from '../services/boardOptionsStrings';
+import { unknownBoardKindMessage } from '../catalog/mcuCatalog';
 import React, { useEffect, useMemo, useState } from 'react';
 import { checkCameraImage } from '../services/exportService';
 import { MAX_SHARE_URL_CHARS, SHARE_LINK_SENTENCE, buildShareUrl, encodeSharePayload } from '../services/shareLink';
@@ -539,11 +540,15 @@ export const WebSerialFlashModal: React.FC<{
   const [baud, setBaud] = useState(460800);
   const [flashing, setFlashing] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [log, setLog] = useState<string[]>([
-    `Target: ${boardDef.name} (${board.id})`,
-    `Toolchain protocol: ${isEspBoard(boardDef) ? 'esptool v4.7 (SLIP)' : boardDef.family === 'avr8' ? 'avrdude STK500' : 'OpenOCD / CMSIS-DAP'}`,
-    'Click "Connect USB & Flash" to flash over browser WebSerial or run offline dry-run.',
-  ]);
+  // Nothing is flashed for a board nothing defines: there is no toolchain to speak to it and no capacity to fill. The
+  // modal says that instead of naming a protocol, a language and a flash size, all of which would be invented.
+  const [log, setLog] = useState<string[]>(boardDef.unresolved
+    ? [unknownBoardKindMessage(boardDef.kind)]
+    : [
+        `Target: ${boardDef.name} (${board.id})`,
+        `Toolchain protocol: ${isEspBoard(boardDef) ? 'esptool v4.7 (SLIP)' : boardDef.family === 'avr8' ? 'avrdude STK500' : 'OpenOCD / CMSIS-DAP'}`,
+        'Click "Connect USB & Flash" to flash over browser WebSerial or run offline dry-run.',
+      ]);
 
   const handleFlash = async () => {
     setFlashing(true);
@@ -598,15 +603,19 @@ export const WebSerialFlashModal: React.FC<{
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 700, fontSize: 13 }}>{boardDef.name}</div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                Mode: {board.languageMode.toUpperCase()} · Flash: {boardDef.flashKb} KB
-              </div>
+              {!boardDef.unresolved && (
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  Mode: {board.languageMode.toUpperCase()} · Flash: {boardDef.flashKb} KB
+                </div>
+              )}
             </div>
-            <select className="select" value={baud} onChange={(e) => setBaud(Number(e.target.value))}>
-              <option value={115200}>115200 baud</option>
-              <option value={460800}>460800 baud</option>
-              <option value={921600}>921600 baud</option>
-            </select>
+            {!boardDef.unresolved && (
+              <select className="select" value={baud} onChange={(e) => setBaud(Number(e.target.value))}>
+                <option value={115200}>115200 baud</option>
+                <option value={460800}>460800 baud</option>
+                <option value={921600}>921600 baud</option>
+              </select>
+            )}
           </div>
 
           <div style={{ height: 7, background: 'var(--bg-deep)', borderRadius: 99, overflow: 'hidden', border: '1px solid var(--border)' }}>
@@ -619,9 +628,11 @@ export const WebSerialFlashModal: React.FC<{
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button className="btn btn-sm" onClick={onClose}>Close</button>
-            <button className="btn btn-sm btn-primary" disabled={flashing} onClick={handleFlash}>
-              <Upload size={12} /> {flashing ? 'Flashing...' : 'Connect USB & Flash'}
-            </button>
+            {!boardDef.unresolved && (
+              <button className="btn btn-sm btn-primary" disabled={flashing} onClick={handleFlash}>
+                <Upload size={12} /> {flashing ? 'Flashing...' : 'Connect USB & Flash'}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -758,7 +769,9 @@ export const BoardOptionsModal: React.FC<{
       </div>
       <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div dir="ltr" lang="en" style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'start' }}>
-          {boardDef.name} · {boardDef.cpu} · {boardDef.clockMhz} MHz · {boardDef.operatingVoltage}V IO
+          {boardDef.unresolved
+            ? unknownBoardKindMessage(boardDef.kind)
+            : `${boardDef.name} · ${boardDef.cpu} · ${boardDef.clockMhz} MHz · ${boardDef.operatingVoltage}V IO`}
         </div>
 
         <div>
@@ -772,6 +785,8 @@ export const BoardOptionsModal: React.FC<{
           />
         </div>
 
+        {/* No spec sheet for a board nothing defines: zeros in every field read as a datasheet. */}
+        {!boardDef.unresolved && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 12px', fontSize: 11.5, background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
           {([
             [t('family'), boardDef.familyLabel],
@@ -787,6 +802,7 @@ export const BoardOptionsModal: React.FC<{
             </div>
           ))}
         </div>
+        )}
 
         {boardDef.revisions && boardDef.revisions.length > 1 && (
           <div style={{ background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>

@@ -36,6 +36,18 @@ async function renderApp() {
   return { container, root };
 }
 
+/** Click Check code, then say what the check did: refused by name with nothing started. */
+async function checkAndRead(container: HTMLElement, kind: string) {
+  const check = buttonByText(container, /^Check code$/);
+  expect(check, 'the Check code button').toBeTruthy();
+  await act(async () => { check!.click(); });
+  await tick();
+  const text = document.body.textContent ?? '';
+  expect(text, 'the refusal names the kind').toContain(unknownBoardKindMessage(kind));
+  expect(text, 'nothing was checked: the report never started').not.toContain('Check started');
+  expect(text, 'and nothing claims the check passed').not.toContain('Check passed');
+}
+
 /** Click Compile & Run, then say what the run did: started, or refused by name with nothing started. */
 async function compileAndRead(container: HTMLElement, kind: string) {
   const run = buttonByText(container, /^Compile & Run$/);
@@ -75,6 +87,25 @@ describe('Compile & Run refuses a board nothing defines, whatever brought the pr
       await act(async () => { open!.click(); });
       await tick();
       await compileAndRead(container, 'acme-custom-esp32');
+    } finally {
+      await act(async () => { root.unmount(); });
+      fetchSpy.mockRestore();
+      localStorage.clear();
+      window.location.hash = '';
+    }
+  });
+
+  it('refuses it from Check code too, which is the other way into the same build report', async () => {
+    localStorage.setItem(SAVED_KEY, JSON.stringify([{ id: 's1', savedAt: new Date().toISOString(), project: projectWithKind('no-such-board') }]));
+    window.location.hash = '#/projects';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200 }));
+    const { container, root } = await renderApp();
+    try {
+      const open = buttonByText(container, /^Open Workspace/);
+      expect(open, 'the saved project must offer to open').toBeTruthy();
+      await act(async () => { open!.click(); });
+      await tick();
+      await checkAndRead(container, 'no-such-board');
     } finally {
       await act(async () => { root.unmount(); });
       fetchSpy.mockRestore();
