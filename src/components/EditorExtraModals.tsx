@@ -865,6 +865,10 @@ export const BoardOptionsModal: React.FC<{
         </div>
         )}
 
+        {/* No control that configures a board is drawn for a board nothing defines. This is a rule, not a judgement about
+            each control: the baud select used to stay here because it "writes a setting and claims nothing", which is an
+            argument that has to be made again on every surface. */}
+        {!boardDef.unresolved && (
         <div>
           <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('baud')}</label>
           <select
@@ -878,6 +882,7 @@ export const BoardOptionsModal: React.FC<{
             ))}
           </select>
         </div>
+        )}
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {isEspBoard(boardDef) && (

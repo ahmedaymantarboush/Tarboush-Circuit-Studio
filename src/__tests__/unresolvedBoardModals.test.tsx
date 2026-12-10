@@ -98,7 +98,8 @@ describe('Board Options', () => {
       expect(text, `the spec sheet must not be rendered: ${claim}`).not.toContain(claim);
     }
     expect(text, 'the language control is replaced by the refusal sentence').toContain('Board not found: no language runs on it');
-    expect(host.querySelectorAll('select').length, 'only the baud select is left').toBe(1);
+    expect(host.querySelectorAll('select').length, 'no control that configures a board is drawn').toBe(0);
+    expect(text, 'and no baud rate is offered').not.toContain('baud');
     expect(text, 'no firmware uploader is offered').not.toContain('Flash .HEX');
     expect([...host.querySelectorAll('button')].some((b) => /Flash \.HEX/.test(b.textContent ?? '')), 'and no button for it').toBe(false);
     host.remove();

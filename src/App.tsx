@@ -1004,6 +1004,15 @@ export function App() {
   };
 
   const handleFlashFirmware = (boardId: string, info: FirmwareBinaryInfo) => {
+    // A board nothing defines takes no firmware from any route. The drop on the canvas, the uploader dialog and the
+    // mobile panel all land here, so the guard sits here and returns before anything is written: no languageMode, no
+    // firmwareBinary, no "flashed" toast. The card and the notice would otherwise say the board was not found while the
+    // file panel said it was loaded.
+    const target = project.boards.find((b) => b.id === boardId);
+    if (target && getBoardDefinition(target.boardKind, customBoards, target.revision).unresolved) {
+      showRunRefusal(project, unresolvedBoards(project));
+      return;
+    }
     setIsRunning(false);
     const nextProject: TcsProject = {
       ...project,

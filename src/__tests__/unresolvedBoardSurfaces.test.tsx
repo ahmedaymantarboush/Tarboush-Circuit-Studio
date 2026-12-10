@@ -89,4 +89,35 @@ describe('the surfaces around an unresolved board', () => {
       window.location.hash = '';
     }
   });
+
+  it('takes no firmware dropped on it, and says nothing was loaded', async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ project: projectWithKind('no-such-board'), savedAt: Date.now() }));
+    window.location.hash = '';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200 }));
+    const { container, root } = await renderApp();
+    try {
+      const card = container.querySelector('.board-card') as HTMLElement;
+      expect(card, 'the board is drawn as a card').toBeTruthy();
+      // A valid Intel HEX image, so the drop parses and reaches the point where it would be written to the board: a file
+      // that failed to parse would make this case pass with nothing decided.
+      const bytes = new TextEncoder().encode(':0400000001020304F2\n:00000001FF\n');
+      const file = new File([bytes], 'fw.hex', { type: 'application/octet-stream' });
+      // jsdom's File has no arrayBuffer, and without one the drop handler throws before it decides anything - a test that
+      // would then pass because nothing happened, rather than because the guard refused.
+      Object.defineProperty(file, 'arrayBuffer', { value: async () => bytes.slice().buffer });
+      const ev = new Event('drop', { bubbles: true, cancelable: true }) as unknown as DragEvent;
+      Object.defineProperty(ev, 'dataTransfer', { value: { files: [file], items: [], types: ['Files'] } });
+      await act(async () => { card.dispatchEvent(ev); });
+      await tick();
+      const text = document.body.textContent ?? '';
+      expect(text, 'nothing was loaded onto it').not.toMatch(/Loaded fw\.hex[^]*onto/);
+      expect(text, 'and the board still says it was not found').toContain('Board not found (no-such-board): nothing runs on it');
+      expect(text).not.toContain('Loaded fw.hex');
+    } finally {
+      await act(async () => { root.unmount(); });
+      fetchSpy.mockRestore();
+      localStorage.clear();
+      window.location.hash = '';
+    }
+  });
 });
