@@ -133,6 +133,17 @@ describe('startup bridge choice', () => {
     expect(served).toBeDefined(); expect(served).not.toBe(desk); expect(served).not.toBe(w);
     expect(pickBridge({ location: { protocol: 'https:', hostname: 'example.com' } })).toBeUndefined();
   });
+
+  it('a loopback page asks the dev endpoint, never the published assets', async () => {
+    // Swapping the order to `served ?? loopback` left every other case green, because they only assert that a bridge exists.
+    // This one records what the chosen bridge actually requests.
+    const seen: string[] = [];
+    const rec = (async (u: string) => { seen.push(u); return { ok: false, status: 404, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) }; }) as never;
+    const b = pickBridge({ location: { protocol: 'http:', hostname: 'localhost' }, fetch: rec })!;
+    await b.status();
+    expect(seen[0]).toBe('/__esp32sim/status');
+    expect(seen).not.toContain('/esp32sim/manifest.json');
+  });
 });
 
 describe('browser fetch details', () => {
