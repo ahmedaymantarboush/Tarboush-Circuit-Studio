@@ -120,4 +120,48 @@ describe('the surfaces around an unresolved board', () => {
       window.location.hash = '';
     }
   });
+
+  it('draws no control that configures a board, and a defined board keeps every one of them', async () => {
+    // The mechanical rule: an unresolved board draws no control that configures a board. Each label below is a control
+    // that acts on the board - firmware, language, libraries, datasheet, Wi-Fi, SDK, virtual flash, pins, arduino-cli.
+    const CONFIGURING = [/Load firmware/, /Send to real board/, /^Libraries$/, /^Datasheets$/, /Build \(\.ino\)/, /Auto-Code/, /^Libs \(/, /\.HEX \/ Bin/, /Virtual FS/];
+    // Not in the list, and named here so the omission is a decision rather than an oversight: the canvas "Pins" button
+    // lists the pins of everything drawn, and the resistor on this canvas still has two. It configures no board.
+    const mount = async (kind: string) => {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ project: projectWithKind(kind), savedAt: Date.now() }));
+      window.location.hash = '';
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200 }));
+      const r = await renderApp();
+      return { ...r, fetchSpy };
+    };
+    const labels = (container: HTMLElement) =>
+      [...container.querySelectorAll('button')].map((b) => b.textContent?.trim() ?? '');
+
+    const un = await mount('no-such-board');
+    try {
+      const text = document.body.textContent ?? '';
+      const unLabels = labels(un.container);
+      for (const re of CONFIGURING) {
+        expect(unLabels.some((l) => re.test(l)), `drawn for an unresolved board: ${re}`).toBe(false);
+        expect(text, `drawn for an unresolved board: ${re}`).not.toMatch(re);
+      }
+    } finally {
+      await act(async () => { un.root.unmount(); });
+      un.fetchSpy.mockRestore();
+      localStorage.clear();
+    }
+
+    const uno = await mount('arduino-uno');
+    try {
+      const unoLabels = labels(uno.container);
+      for (const re of CONFIGURING) {
+        expect(unoLabels.some((l) => re.test(l)), `missing for a defined board: ${re}`).toBe(true);
+      }
+    } finally {
+      await act(async () => { uno.root.unmount(); });
+      uno.fetchSpy.mockRestore();
+      localStorage.clear();
+      window.location.hash = '';
+    }
+  });
 });

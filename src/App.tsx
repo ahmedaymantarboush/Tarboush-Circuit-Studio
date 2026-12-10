@@ -1582,24 +1582,32 @@ export function App() {
                       >
                         <Code2 size={12} /> {ebt('tabCode')}
                       </button>
+                      {/* No pane that configures a board is offered for a board nothing defines: no firmware pane, no
+                          SDK/CLI pane, no virtual flash filesystem. The code pane stays, with the refusal in it. */}
+                      {!activeBoardDef.unresolved && (
                       <button
                         className={`tab-btn ${leftPaneTab === 'hex' ? 'active' : ''}`}
                         onClick={() => setLeftPaneTab('hex')}
                       >
                         <FileCode2 size={12} /> .HEX / Bin
                       </button>
+                      )}
+                      {!activeBoardDef.unresolved && (
                       <button
                         className={`tab-btn ${leftPaneTab === 'cli' ? 'active' : ''}`}
                         onClick={() => setLeftPaneTab('cli')}
                       >
                         <Terminal size={12} /> {activeBoardDef.family === 'arm-cortex-a' ? ebt('tabBash') : ebt('tabCli')}
                       </button>
+                      )}
+                      {!activeBoardDef.unresolved && (
                       <button
                         className={`tab-btn ${leftPaneTab === 'vfs' ? 'active' : ''}`}
                         onClick={() => setLeftPaneTab('vfs')}
                       >
                         <HardDrive size={12} /> {ebt('tabVfs')}
                       </button>
+                      )}
                     </div>
                   </div>
 
@@ -1645,7 +1653,10 @@ export function App() {
                           </select>
                           )}
 
-                          {isEspBoard(activeBoardDef) && (
+                          {/* An unresolved board draws no control that configures a board: no sdkconfig, no arduino-cli
+                              build (its family is the placeholder's avr8, so the old family test let it through), no
+                              uploader. The mechanical rule, not a judgement per control. */}
+                          {!activeBoardDef.unresolved && isEspBoard(activeBoardDef) && (
                             <button className="btn btn-sm btn-warning" onClick={() => setSdkModalBoardId(activeBoard.id)}>
                               <Sliders size={11} /> sdkconfig
                             </button>
@@ -1655,16 +1666,19 @@ export function App() {
                               <Hammer size={11} /> Build (ESP-IDF)
                             </button>
                           )}
-                          {activeBoardDef.family === 'avr8' && (
+                          {!activeBoardDef.unresolved && activeBoardDef.family === 'avr8' && (
                             <button className="btn btn-sm" title="Compile a sketch (.ino) with the arduino-cli you installed, and load the hex it produces." onClick={() => setArduinoModalBoardId(activeBoard.id)}>
                               <Hammer size={11} /> Build (.ino)
                             </button>
                           )}
-                          <button className="btn btn-sm btn-primary" onClick={() => setHexModalBoardId(activeBoard.id)}>
-                            <Upload size={11} /> .HEX
-                          </button>
+                          {!activeBoardDef.unresolved && (
+                            <button className="btn btn-sm btn-primary" onClick={() => setHexModalBoardId(activeBoard.id)}>
+                              <Upload size={11} /> .HEX
+                            </button>
+                          )}
                         </div>
 
+                        {!activeBoardDef.unresolved && (
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                           <select
                             className="select"
@@ -1717,6 +1731,7 @@ export function App() {
                             </button>
                           )}
                         </div>
+                        )}
                       </div>
 
                       <SyntaxCodeEditor

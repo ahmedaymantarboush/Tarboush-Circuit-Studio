@@ -362,7 +362,7 @@ export const EditorMenuBar: React.FC<Props> = ({
                   <div className="dropdown-sep" />
                   {onOpenNoise && <button className="dropdown-item" onClick={() => { onOpenNoise(); setOpenMenu(null); }}>{t('noise')}</button>}
                   <button className="dropdown-item" onClick={() => { onOpenVerify('verify'); setOpenMenu(null); }}>{t('preflight')}</button>
-                  <button className="dropdown-item" onClick={() => { onOpenFlashUsb(); setOpenMenu(null); }}>{t('flashUsb')}</button>
+                  {!activeBoardDef?.unresolved && <button className="dropdown-item" onClick={() => { onOpenFlashUsb(); setOpenMenu(null); }}>{t('flashUsb')}</button>}
                 </div>
               )}
             </div>
@@ -372,14 +372,14 @@ export const EditorMenuBar: React.FC<Props> = ({
               {openMenu === 'tools' && (
                 <div className="dropdown-menu">
                   <button className="dropdown-item" onClick={() => { onOpenPicker(); setOpenMenu(null); }}>{t('addHw')}</button>
-                  <button className="dropdown-item" onClick={() => { onOpenHexUpload(); setOpenMenu(null); }}>{t('uploadHex')}</button>
-                  <button className="dropdown-item" onClick={() => { onOpenSdkConfig(); setOpenMenu(null); }}>{t('sdkEditor')}</button>
+                  {!activeBoardDef?.unresolved && <button className="dropdown-item" onClick={() => { onOpenHexUpload(); setOpenMenu(null); }}>{t('uploadHex')}</button>}
+                  {!activeBoardDef?.unresolved && <button className="dropdown-item" onClick={() => { onOpenSdkConfig(); setOpenMenu(null); }}>{t('sdkEditor')}</button>}
                   <button className="dropdown-item" onClick={() => { onOpenComponentStudio(); setOpenMenu(null); }}>{t('studioMenu')}</button>
                   <button className="dropdown-item" onClick={() => { onOpenCustomChip(); setOpenMenu(null); }}>{t('chipMenu')}</button>
                   <button className="dropdown-item" onClick={() => { onOpenToolchain(); setOpenMenu(null); }}>{t('toolchain')}</button>
-                  <button className="dropdown-item" onClick={() => { onOpenLibraries(); setOpenMenu(null); }}>{t('libMenu')}</button>
-                  <button className="dropdown-item" onClick={() => { onOpenDatasheets(); setOpenMenu(null); }}>{t('dsMenu')}</button>
-                  <button className="dropdown-item" onClick={() => { onOpenIotGateway(); setOpenMenu(null); }}>{t('iotMenu')}</button>
+                  {!activeBoardDef?.unresolved && <button className="dropdown-item" onClick={() => { onOpenLibraries(); setOpenMenu(null); }}>{t('libMenu')}</button>}
+                  {!activeBoardDef?.unresolved && <button className="dropdown-item" onClick={() => { onOpenDatasheets(); setOpenMenu(null); }}>{t('dsMenu')}</button>}
+                  {!activeBoardDef?.unresolved && <button className="dropdown-item" onClick={() => { onOpenIotGateway(); setOpenMenu(null); }}>{t('iotMenu')}</button>}
                   <button className="dropdown-item" onClick={() => { onOpenAiStudio(); setOpenMenu(null); }}>{t('aiMenu')}</button>
                   <button className="dropdown-item" onClick={() => { onNavigate('image-to-code'); setOpenMenu(null); }}>{t('oledMenu')}</button>
                 </div>
@@ -539,29 +539,39 @@ export const EditorMenuBar: React.FC<Props> = ({
           <button className="btn btn-sm btn-primary" onClick={onOpenPicker}>
             <Plus size={12} /> {t('addPart')}
           </button>
+          {/* An unresolved board draws no control that configures a board: no uploader, no libraries for a language it
+              does not run, no datasheet it has none of, no WebSerial flash for a board that is not there. */}
+          {!activeBoardDef?.unresolved && (
           <button className="btn btn-sm" onClick={onOpenHexUpload}>
             <Upload size={12} /> {t('loadFirmware')}
           </button>
+          )}
           {activeBoardDef && isEspBoard(activeBoardDef) && (
             <button className="btn btn-sm btn-warning" onClick={onOpenSdkConfig}>
               <Sliders size={11} /> {t('espSettings')}
             </button>
           )}
+          {!activeBoardDef?.unresolved && (
           <button className="btn btn-sm" onClick={onOpenLibraries}>
             <Package size={12} /> {t('libraries')}
           </button>
+          )}
           <button className="btn btn-sm" onClick={onOpenComponentStudio} title={t('tipBuildPart')}>
             <Wrench size={12} /> {t('buildPart')}
           </button>
           <button className="btn btn-sm" onClick={onOpenCustomChip} title={t('tipChip')}>
             <Cpu size={12} /> {t('buildChip')}
           </button>
+          {!activeBoardDef?.unresolved && (
           <button className="btn btn-sm" onClick={onOpenDatasheets}>
             <BookOpen size={12} /> {t('datasheets')}
           </button>
+          )}
+          {!activeBoardDef?.unresolved && (
           <button className="btn btn-sm" onClick={onOpenFlashUsb} title={t('tipFlash')}>
             <Usb size={12} /> {t('sendToBoard')}
           </button>
+          )}
           <button className="btn btn-sm" onClick={onOpenIotGateway} title={t('tipIot')}>
             <Wifi size={12} />
           </button>
