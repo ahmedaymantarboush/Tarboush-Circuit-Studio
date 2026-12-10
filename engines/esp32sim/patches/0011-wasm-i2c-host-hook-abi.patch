@@ -1,13 +1,17 @@
+diff --git a/esp-periph/src/i2c.rs b/esp-periph/src/i2c.rs
+index efdec51f..934ada7e 100644
 --- a/esp-periph/src/i2c.rs
 +++ b/esp-periph/src/i2c.rs
-@@ -25,6 +25,28 @@
+@@ -25,6 +25,30 @@ pub trait I2cDevice {
      /// One data byte to the master.
      fn read(&mut self) -> u8;
      fn stop(&mut self) {}
-+    /// Host-backed device (patch 0011): `true` when this device needs the host to answer `txn`, which is one whole
++    /// Host-backed device (patch 0011): `Some(seq)` when this device needs the host to answer `txn`, which is one whole
 +    /// transaction (address phase, the bytes the master will write, how many it will read). The controller parks
-+    /// before the address byte is clocked and the run returns, so the host answers a transaction in one hop.
-+    fn host_txn(&mut self, _txn: &HostTxn) -> bool { false }
++    /// before the address byte is clocked and the run returns, so the host answers a transaction in one hop. The seq is
++    /// the number the request record carries, and the answer has to carry it back: a board can have more than one
++    /// controller parked, and an answer must reach only the controller whose request it answers.
++    fn host_txn(&mut self, _txn: &HostTxn) -> Option<u64> { None }
 +    /// Host-backed device: the host's answer for the parked transaction. `ack` is the address phase's ACK, `data`
 +    /// holds the bytes the master will read, in order. `false` when nothing was pending.
 +    fn host_txn_answer(&mut self, _ack: bool, _data: &[u8]) -> bool { false }
@@ -29,19 +33,20 @@
  }
  
  pub const INT_END_DETECT: u32 = 1 << 3;
-@@ -51,6 +73,11 @@
+@@ -51,6 +75,12 @@ pub struct I2c<const N: usize = 8> {
      pub transactions: u64,
      command_index: u8,
      byte_index: u8,
-+    /// Set while the controller is parked on a host transaction: what the host must answer, and which device slots
-+    /// asked. While this is Some the controller clocks nothing and consumes no ticks.
-+    park: Option<(HostTxn, Vec<usize>)>,
++    /// Set while the controller is parked on a host transaction: the request's seq (which the answer must carry back),
++    /// what the host must answer, and which device slots asked. While this is Some the controller clocks nothing and
++    /// consumes no ticks.
++    park: Option<(u64, HostTxn, Vec<usize>)>,
 +    /// True once the host has answered the segment now on the bus, so the same segment is not asked for twice.
 +    primed: bool,
  }
  
  struct Program<const N: usize> {
-@@ -68,7 +95,7 @@
+@@ -68,7 +98,7 @@ impl I2c<$n> {
      fn with_slots() -> Self {
          I2c { regs: RegRam::new(), tx: VecDeque::new(), rx: VecDeque::new(), int_raw: 0, int_ena: 0, program: Box::new(Program { cmd: [0; $n], external_clock_config: None }),
                devices: Vec::new(), cur: Vec::new(), remaining: None, pins: None, expect_addr: false, nack: false, log: false, transactions: 0,
@@ -50,7 +55,7 @@
      }
      /// C6 supplies its PCR divider in the S3/C3 CLK_CONF layout.
      pub fn set_external_clock_config(&mut self, config: Option<u32>) { self.program.external_clock_config = config; }
-@@ -80,6 +107,59 @@
+@@ -80,6 +110,66 @@ impl I2c<$n> {
              None => self.devices.push((addr, dev)),
          }
      }
@@ -97,12 +102,19 @@
 +    /// True when the controller is parked on a host transaction: nothing is clocked until the host answers.
 +    pub fn is_parked(&self) -> bool { self.park.is_some() }
 +    /// The transaction the controller is parked on, if any.
-+    pub fn parked(&self) -> Option<&HostTxn> { self.park.as_ref().map(|(txn, _)| txn) }
-+    /// Deliver the host's answer for the parked transaction: the address phase's ACK and the bytes the master will
-+    /// read. Returns false when nothing was parked: an answer to a request the engine never made is an error, never
-+    /// silently ignored.
-+    pub fn host_txn_answer(&mut self, ack: bool, data: &[u8]) -> bool {
-+        let Some((_, slots)) = self.park.take() else { return false };
++    pub fn parked(&self) -> Option<&HostTxn> { self.park.as_ref().map(|(_, txn, _)| txn) }
++    /// The seq of the request the controller is parked on, if any.
++    pub fn parked_seq(&self) -> Option<u64> { self.park.as_ref().map(|(seq, _, _)| *seq) }
++    /// Deliver the host's answer for the request numbered `seq`: the address phase's ACK and the bytes the master will
++    /// read. Returns false when nothing is parked, or when this controller is parked on a different request: an answer
++    /// to a request the engine never made, or one meant for another controller, is refused, never silently ignored.
++    pub fn host_txn_answer(&mut self, seq: u64, ack: bool, data: &[u8]) -> bool {
++        let Some((parked_seq, txn, slots)) = self.park.take() else { return false };
++        if parked_seq != seq {
++            // Not this controller's request: leave it parked, untouched, for the answer that names it.
++            self.park = Some((parked_seq, txn, slots));
++            return false;
++        }
 +        for k in slots { self.devices[k].1.host_txn_answer(ack, data); }
 +        self.primed = true;
 +        true
@@ -110,7 +122,24 @@
      pub fn has_pinned_devices(&self) -> bool { self.devices.iter().any(|(_, d)| d.pins().is_some()) }
      /// Current controller route, supplied by the SoC before starting a command list.
      pub fn set_pins(&mut self, pins: Option<(u8, u8)>) {
-@@ -139,7 +219,7 @@
+@@ -94,9 +184,16 @@ impl I2c<$n> {
+         Some(self.devices.remove(index).1)
+     }
+     /// Remove every device without resetting registers, FIFOs or interrupt status.
++    ///
++    /// A park is dropped with the devices: it holds slot indexes into `devices`, so leaving it set after the list
++    /// changes would either index nothing (a panic in wasm, which kills the engine) or answer a device that took that
++    /// slot. The transaction is lost, which is what detaching a part mid-transaction means, and the answer that was
++    /// coming for it is refused rather than delivered to the wrong device.
+     pub fn clear_devices(&mut self) {
+         self.cur.clear();
+         self.devices.clear();
++        self.park = None;
++        self.primed = false;
+     }
+     pub fn has_device(&self, addr: u8) -> bool { self.devices.iter().any(|(attached, _)| *attached == addr) }
+     #[inline(always)]
+@@ -139,7 +236,7 @@ impl I2c<$n> {
                  let reset_mask = if $n == 16 { 0 } else { 1 << 10 };
                  let reset = v & reset_mask != 0;
                  self.regs.write(off, v & !((1 << 5) | reset_mask));
@@ -119,7 +148,7 @@
                  if v & (1 << 5) != 0 { self.run(); }
              }               // CTR.TRANS_START
              0x18 => { if v & (1 << 13) != 0 { self.tx.clear(); } if v & (1 << 12) != 0 { self.rx.clear(); } self.regs.write(off, v & !(3 << 12)); }
-@@ -200,6 +280,7 @@
+@@ -200,6 +297,7 @@ impl I2c<$n> {
      fn run(&mut self) {
          if self.is_active() { return; }
          self.nack = false;
@@ -127,7 +156,7 @@
          self.transactions += 1;
          self.command_index = 0;
          self.byte_index = 0;
-@@ -211,19 +292,34 @@
+@@ -211,19 +309,35 @@ impl I2c<$n> {
  
      fn advance(&mut self, mut ticks: u64) {
          while let Some(remaining) = self.remaining {
@@ -146,12 +175,13 @@
 +        if self.park.is_none() {
 +            if let Some(txn) = self.host_txn_here() {
 +                let mut asking = Vec::new();
++                let mut seq = None;
 +                for (k, (configured, device)) in self.devices.iter_mut().enumerate() {
 +                    if device.pins().is_some() && device.pins() != self.pins { continue; }
 +                    if device.address(*configured) != txn.addr { continue; }
-+                    if device.host_txn(&txn) { asking.push(k); }
++                    if let Some(s) = device.host_txn(&txn) { asking.push(k); seq = seq.or(Some(s)); }
 +                }
-+                if !asking.is_empty() { self.park = Some((txn, asking)); return; }
++                if let Some(s) = seq { self.park = Some((s, txn, asking)); return; }
 +            }
 +        }
          let i = usize::from(self.command_index);
@@ -163,7 +193,7 @@
              1 if self.byte_index < n => {
                  let b = self.tx.pop_front().unwrap_or(0);
                  let ack = if self.expect_addr {
-@@ -330,3 +426,192 @@
+@@ -330,3 +444,209 @@ mod classic_tests {
          assert_ne!(modern.int_raw & INT_TRANS_COMPLETE, 0);
      }
  }
@@ -185,10 +215,10 @@
 +    }
 +
 +    impl I2cDevice for HostDev {
-+        fn host_txn(&mut self, txn: &HostTxn) -> bool {
++        fn host_txn(&mut self, txn: &HostTxn) -> Option<u64> {
 +            self.asked.borrow_mut().push(txn.clone());
 +            self.read_pos = 0;
-+            true
++            Some(1)
 +        }
 +        fn host_txn_answer(&mut self, ack: bool, data: &[u8]) -> bool {
 +            self.answer = Some((ack, data.to_vec()));
@@ -250,13 +280,30 @@
 +        assert_eq!(i2c.int_raw & INT_TRANS_COMPLETE, 0, "nothing completes while parked");
 +
 +        // One answer for the whole transaction: it runs to completion with no second park.
-+        assert!(i2c.host_txn_answer(true, &[]), "the answer is accepted");
++        assert!(i2c.host_txn_answer(1, true, &[]), "the answer is accepted");
 +        i2c.advance(1_000_000);
 +        assert!(!i2c.is_parked(), "one hop finishes the transaction: no per-byte parks");
 +        assert_ne!(i2c.int_raw & INT_TRANS_COMPLETE, 0, "TRANS_COMPLETE once the stop runs");
 +        assert_eq!(*seen.borrow(), vec![0x10], "the data byte reaches the device exactly once");
 +        assert_eq!(asked.borrow().len(), 1, "exactly one request for the whole transaction");
-+        assert!(!i2c.host_txn_answer(true, &[]), "an answer with nothing parked is refused, not ignored");
++        assert!(!i2c.host_txn_answer(1, true, &[]), "an answer with nothing parked is refused, not ignored");
++    }
++
++    #[test]
++    fn a_device_list_change_drops_the_park_and_refuses_the_answer_that_was_coming() {
++        let mut i2c = I2c::new();
++        let (dev, _asked, seen) = host_device();
++        i2c.attach(0x76, dev);
++        program_write_one_byte(&mut i2c);
++        i2c.advance(1_000_000);
++        assert!(i2c.is_parked(), "parked on the transaction");
++        let seq = i2c.parked_seq().expect("a park carries the request's seq");
++
++        // Detaching a part mid-transaction changes the device list under the park, whose slots index into it.
++        i2c.clear_devices();
++        assert!(!i2c.is_parked(), "a park cannot outlive the devices its slots index");
++        assert!(!i2c.host_txn_answer(seq, true, &[]), "the answer for a dropped park is refused, not delivered");
++        assert!(seen.borrow().is_empty(), "no byte reaches a device that was never clocked");
 +    }
 +
 +    #[test]
@@ -268,12 +315,12 @@
 +        i2c.advance(1_000_000);
 +        assert!(i2c.is_parked());
 +        assert_eq!(i2c.parked().map(|t| t.reads), Some(0), "the first segment is the write, with no reads");
-+        i2c.host_txn_answer(true, &[]);
++        i2c.host_txn_answer(1, true, &[]);
 +        i2c.advance(1_000_000);
 +        // The repeated start ends the segment: the read is a second request, answered with its own data.
 +        assert!(i2c.is_parked(), "the read after the repeated start is its own request");
 +        assert_eq!(i2c.parked().map(|t| t.reads), Some(2));
-+        i2c.host_txn_answer(true, &[0xab, 0xcd]);
++        i2c.host_txn_answer(1, true, &[0xab, 0xcd]);
 +        i2c.advance(1_000_000);
 +        assert!(!i2c.is_parked());
 +        assert_ne!(i2c.int_raw & INT_TRANS_COMPLETE, 0);
@@ -288,7 +335,7 @@
 +        i2c.attach(0x76, dev);
 +        program_write_one_byte(&mut i2c);
 +        i2c.advance(1_000_000);
-+        assert!(i2c.host_txn_answer(false, &[]), "NACK the address");
++        assert!(i2c.host_txn_answer(1, false, &[]), "NACK the address");
 +        i2c.advance(1_000_000);
 +        assert_ne!(i2c.int_raw & INT_NACK, 0, "the controller raises NACK, as it does for a missing device");
 +        assert!(seen.borrow().is_empty(), "nothing is written to a device that NACKed its address");
@@ -346,7 +393,7 @@
 +            i2c.write(0x54, num);
 +            program_write_one_byte(&mut i2c);
 +            let to_park = ticks_until(&mut i2c, 10_000_000, true);
-+            i2c.host_txn_answer(true, &[]);
++            i2c.host_txn_answer(1, true, &[]);
 +            let to_done = ticks_until(&mut i2c, 10_000_000, false);
 +            let total = to_park + to_done;
 +            let us = total as f64 / 80.0;
@@ -356,9 +403,12 @@
 +}
 +
 +
---- a/esp-soc/src/i2c_hook.rs
+diff --git a/esp-soc/src/i2c_hook.rs b/esp-soc/src/i2c_hook.rs
+new file mode 100644
+index 00000000..1ac93ddd
+--- /dev/null
 +++ b/esp-soc/src/i2c_hook.rs
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,282 @@
 +//! Host-backed I2C devices (patch 0011). A part whose behaviour lives in the page rather than in a Rust model: the
 +//! controller parks on a whole transaction (esp-periph/src/i2c.rs), this device hands the request to the shared hook
 +//! state, and the wasm exports read it and hand the answer back. One hop per transaction, not one per byte.
@@ -466,9 +516,8 @@
 +impl I2cDevice for HostI2cDevice {
 +    fn address(&self, _configured: u8) -> u8 { self.addr }
 +
-+    fn host_txn(&mut self, txn: &HostTxn) -> bool {
-+        self.hook.borrow_mut().request(self.bus, txn);
-+        true
++    fn host_txn(&mut self, txn: &HostTxn) -> Option<u64> {
++        Some(self.hook.borrow_mut().request(self.bus, txn))
 +    }
 +
 +    fn host_txn_answer(&mut self, ack: bool, data: &[u8]) -> bool {
@@ -642,9 +691,11 @@
 +        assert!(!dev.start_address(0x76, 0x77, false));
 +    }
 +}
+diff --git a/esp-soc/src/lib.rs b/esp-soc/src/lib.rs
+index 624e9471..e6145caa 100644
 --- a/esp-soc/src/lib.rs
 +++ b/esp-soc/src/lib.rs
-@@ -28,6 +28,7 @@
+@@ -28,6 +28,7 @@ pub mod rom;
  pub mod soc;
  pub mod uart;
  pub mod uart_hook;
@@ -652,9 +703,11 @@
  pub mod uart_tcp;
  pub mod usb_host;
  pub mod web;
+diff --git a/esp-soc/src/soc.rs b/esp-soc/src/soc.rs
+index 1779eecd..2c3aed31 100644
 --- a/esp-soc/src/soc.rs
 +++ b/esp-soc/src/soc.rs
-@@ -184,6 +184,14 @@
+@@ -184,6 +184,14 @@ pub trait SocBus: Bus {
      /// transmission starting): `Machine::run_until_cycle` stops its round there and returns
      /// `RunUntil::Yield`. Reading it clears it.
      fn take_host_event(&mut self) -> bool { false }
@@ -663,15 +716,17 @@
 +    fn i2c_parked(&mut self) -> Option<esp_periph::i2c::HostTxn> { None }
 +    /// Deliver the host's answer to the parked I2C transaction: the address phase's ACK and the bytes the master
 +    /// will read. False when nothing was parked.
-+    fn i2c_answer(&mut self, _ack: bool, _data: &[u8]) -> bool { false }
++    fn i2c_answer(&mut self, _seq: u64, _ack: bool, _data: &[u8]) -> bool { false }
 +    /// The host attached or detached an I2C device: re-read the board's device list.
 +    fn reattach_devices(&mut self) {}
      fn misc(&mut self) -> &mut Misc;
      fn load_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), String>;
      fn write_flash(&mut self, offset: usize, data: &[u8]) -> Result<(), String>;
+diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
+index 39566ef9..b94876e0 100644
 --- a/esp32s3/src/bus.rs
 +++ b/esp32s3/src/bus.rs
-@@ -113,6 +113,9 @@
+@@ -110,6 +110,9 @@ pub struct SocBus {
      board_edges: bool,
      /// a USB host is on the OTG port (`attach_usb_host`): only then can the core's work fall due
      pub(crate) usb_host: bool,
@@ -681,7 +736,7 @@
  }
  
  /// One shared external resource, occupied only by priced fills/writebacks.
-@@ -199,7 +202,7 @@
+@@ -196,7 +199,7 @@ impl SocBus {
              spi2_timing: false, spi2_scheduled: None, spi2_pins: None, spi3_dma_fault: None, spi3_pins: None,
              tlb: vec![TlbEntry::EMPTY; TLB_SIZE], page_ver: Vec::new(), ver_base: [0; 7], flash_epoch: BUS_EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32, code_blk: Vec::new(), tick_pending: 0, tick_budget: 0, defer_mmio: false, mmio_deferred: false, vq_violations: 0,
              approximate_cache: None, approximate_cache_pending: 0, approximate_cache_fast_internal: false, approximate_cache_inline: false,
@@ -690,9 +745,11 @@
              cache_resource: CacheResource::default(),
              fetch_cache: xtensa_lx7::state::SharedFetchCache::default(),
          };
+diff --git a/esp32s3/src/soc.rs b/esp32s3/src/soc.rs
+index 847ea14e..1398ad23 100644
 --- a/esp32s3/src/soc.rs
 +++ b/esp32s3/src/soc.rs
-@@ -102,6 +102,30 @@
+@@ -102,6 +102,32 @@ impl esp_soc::SocBus for SocBus {
          self.flush_ticks();
          self.periph.wifi.link.receive_relay_frame(frame)
      }
@@ -708,10 +765,12 @@
 +    fn i2c_parked(&mut self) -> Option<esp_periph::i2c::HostTxn> {
 +        self.periph.i2c.iter().find_map(|c| c.parked().cloned())
 +    }
-+    fn i2c_answer(&mut self, ack: bool, data: &[u8]) -> bool {
++    fn i2c_answer(&mut self, seq: u64, ack: bool, data: &[u8]) -> bool {
 +        let mut answered = false;
 +        for c in self.periph.i2c.iter_mut() {
-+            if c.is_parked() && c.host_txn_answer(ack, data) { answered = true; }
++            // Each controller takes the answer only if it is parked on this request; the others stay parked, with their
++            // own requests intact, for the answers that name them.
++            if c.host_txn_answer(seq, ack, data) { answered = true; }
 +        }
 +        if answered { self.i2c_reported = false; }
 +        answered
@@ -723,9 +782,12 @@
      fn cycles(&self) -> u64 { self.cycles }
      fn next_deadline(&self) -> Option<u64> { Some(SocBus::next_deadline(self)) }
      fn irq_dirty(&mut self) -> &mut bool { &mut self.irq_dirty }
---- a/wasm/src/i2c.rs
+diff --git a/wasm/src/i2c.rs b/wasm/src/i2c.rs
+new file mode 100644
+index 00000000..01c9feb4
+--- /dev/null
 +++ b/wasm/src/i2c.rs
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,218 @@
 +//! I2C host hook ABI (patch 0011, docs/notes/esp32sim-bus-hook-abi.md in the Circuit Studio repo): a device on the
 +//! schematic whose answer comes from the page. The controller parks on a whole transaction - the address phase, every
 +//! byte the master will write, and how many it will read - so the host answers one hop per transaction instead of one
@@ -792,19 +854,21 @@
 +    unsafe { &*e }.i2c_req.as_ptr()
 +}
 +
-+/// Answer the parked transaction: `ack` is the address phase's ACK, and `ptr`/`len` are the bytes the master will
-+/// read, in order (null only when `len` is 0). Returns 1 when a parked controller took the answer, 0 when nothing was
-+/// parked: an answer to a request the engine never made is refused, never silently ignored.
++/// Answer the request numbered `seq`: `ack` is the address phase's ACK, and `ptr`/`len` are the bytes the master will
++/// read, in order (null only when `len` is 0). `seq` is the number the request record carries, so a board with more
++/// than one controller parked delivers the answer to the one that asked. Returns 1 when that controller took the
++/// answer, 0 when no controller is parked on that seq: an answer to a request the engine never made, or one meant for
++/// a controller that is no longer parked, is refused, never silently ignored.
 +///
 +/// # Safety
 +/// `e` must point to a live emulator with exclusive access; `ptr` must be readable for `len` bytes.
 +#[no_mangle]
-+pub unsafe extern "C" fn esp32sim_i2c_answer(e: *mut Emu, ack: u32, ptr: *const u8, len: usize) -> u32 {
++pub unsafe extern "C" fn esp32sim_i2c_answer(e: *mut Emu, seq: u64, ack: u32, ptr: *const u8, len: usize) -> u32 {
 +    // SAFETY: The caller provides exclusive access to a live emulator.
 +    let e = unsafe { &mut *e };
 +    // SAFETY: The caller provides a readable buffer for `len` bytes.
 +    let data = unsafe { crate::bytes(ptr, len) };
-+    u32::from(e.m.bus().i2c_answer(ack != 0, data))
++    u32::from(e.m.bus().i2c_answer(seq, ack != 0, data))
 +}
 +
 +/// Requests the host has not taken yet, and how many were dropped because it stopped draining (`which` 0 = pending,
@@ -832,6 +896,8 @@
 +
 +    /// I2C0 on the S3.
 +    const I2C0: u32 = 0x6001_3000;
++    /// I2C1 on the S3: the second controller, which can be parked at the same time as I2C0.
++    const I2C1: u32 = 0x6002_7000;
 +
 +    fn s3() -> *mut Emu {
 +        let b = "atech14";
@@ -842,15 +908,28 @@
 +    }
 +
 +    /// RSTART, WRITE two bytes (address + one data byte), STOP: the sequence esp-periph's controller tests use.
-+    fn program_write_one_byte(e: *mut Emu) {
++    fn program_write_one_byte(e: *mut Emu) { program_write_one_byte_at(e, I2C0); }
++
++    /// The same command list on whichever controller `base` names.
++    fn program_write_one_byte_at(e: *mut Emu, base: u32) {
 +        // SAFETY: `e` is live and used from this thread only.
 +        let m = unsafe { &mut *e }.m.s3_mut().expect("S3");
 +        for (off, v) in [(0x58u32, 6u32 << 11), (0x5c, (1 << 11) | (1 << 8) | 2), (0x60, 2 << 11)] {
-+            m.bus.write32(I2C0 + off, v).unwrap();
++            m.bus.write32(base + off, v).unwrap();
 +        }
-+        m.bus.write32(I2C0 + 0x1c, 0x76 << 1).unwrap();
-+        m.bus.write32(I2C0 + 0x1c, 0x10).unwrap();
-+        m.bus.write32(I2C0 + 0x04, 1 << 5).unwrap();
++        m.bus.write32(base + 0x1c, 0x76 << 1).unwrap();
++        m.bus.write32(base + 0x1c, 0x10).unwrap();
++        m.bus.write32(base + 0x04, 1 << 5).unwrap();
++    }
++
++    /// The seq of the request the host just took.
++    fn take_seq(e: *mut Emu) -> u64 {
++        // SAFETY: `e` is live and used from this thread only.
++        assert_eq!(unsafe { esp32sim_i2c_req_take(e) }, 1, "a request is waiting");
++        let ptr = unsafe { esp32sim_i2c_req_ptr(e) };
++        // SAFETY: the pointer is valid until the next take; the record starts with the u64 seq.
++        let head = unsafe { std::slice::from_raw_parts(ptr, 8) }.to_vec();
++        u64::from_le_bytes(head.try_into().unwrap())
 +    }
 +
 +    fn tick(e: *mut Emu, cycles: u32) {
@@ -880,13 +959,41 @@
 +        assert_eq!(unsafe { esp32sim_i2c_req_take(e) }, 0, "one request per transaction, not per byte");
 +
 +        // One answer, and the transaction runs to its stop with no second park.
-+        assert_eq!(unsafe { esp32sim_i2c_answer(e, 1, std::ptr::null(), 0) }, 1, "the answer is accepted");
++        let seq = u64::from_le_bytes(rec[0..8].try_into().unwrap());
++        assert_eq!(unsafe { esp32sim_i2c_answer(e, seq, 1, std::ptr::null(), 0) }, 1, "the answer is accepted");
 +        tick(e, 100_000);
 +        // SAFETY: `e` is live.
 +        let m = unsafe { &mut *e }.m.s3_mut().unwrap();
 +        assert!(esp_soc::SocBus::i2c_parked(&mut m.bus).is_none(), "the controller is no longer parked");
-+        assert_eq!(unsafe { esp32sim_i2c_answer(e, 1, std::ptr::null(), 0) }, 0, "an answer with nothing parked is refused");
++        assert_eq!(unsafe { esp32sim_i2c_answer(e, seq, 1, std::ptr::null(), 0) }, 0, "an answer with nothing parked is refused");
 +        assert_eq!(unsafe { esp32sim_i2c_detach(e, 0, 0x76) }, 1, "the device detaches");
++    }
++
++    #[test]
++    fn an_answer_reaches_only_the_controller_whose_request_it_answers() {
++        let e = s3();
++        // SAFETY: `e` is live; every call below is on this thread.
++        assert_eq!(unsafe { esp32sim_i2c_attach(e, 0, 0x76) }, 1, "the device attaches on I2C0");
++        assert_eq!(unsafe { esp32sim_i2c_attach(e, 1, 0x76) }, 1, "and on I2C1");
++        program_write_one_byte_at(e, I2C0);
++        program_write_one_byte_at(e, I2C1);
++        tick(e, 100_000);
++
++        // Both controllers are parked, each on its own request.
++        assert_eq!(unsafe { esp32sim_i2c_stats(e, 0) }, 2, "both controllers asked the host");
++        let first = take_seq(e);
++        let second = take_seq(e);
++        assert_ne!(first, second, "each request has its own seq");
++
++        // One answer, for the second request: that controller takes it and the first stays parked.
++        assert_eq!(unsafe { esp32sim_i2c_answer(e, second, 1, std::ptr::null(), 0) }, 1, "the second request's answer is taken");
++        assert_eq!(unsafe { esp32sim_i2c_answer(e, second, 1, std::ptr::null(), 0) }, 0, "the same answer is not taken twice");
++        assert_eq!(unsafe { esp32sim_i2c_answer(e, first, 1, std::ptr::null(), 0) }, 1, "the first controller is still parked and takes its own answer");
++        assert_eq!(unsafe { esp32sim_i2c_answer(e, first, 1, std::ptr::null(), 0) }, 0, "nothing is left parked");
++
++        // SAFETY: `e` is live.
++        let m = unsafe { &mut *e }.m.s3_mut().unwrap();
++        assert!(esp_soc::SocBus::i2c_parked(&mut m.bus).is_none(), "both controllers are unparked");
 +    }
 +
 +    #[test]
@@ -899,9 +1006,11 @@
 +        assert_eq!(unsafe { esp32sim_i2c_req_take(e) }, 0, "nothing to ask the host");
 +    }
 +}
+diff --git a/wasm/src/lib.rs b/wasm/src/lib.rs
+index cfc9a820..c0d3b4cb 100644
 --- a/wasm/src/lib.rs
 +++ b/wasm/src/lib.rs
-@@ -14,6 +14,8 @@
+@@ -14,6 +14,8 @@ mod gpio;
  pub use gpio::*;
  mod uart;
  pub use uart::*;
@@ -910,7 +1019,7 @@
  #[cfg(any(test, feature = "psram-tests"))]
  pub mod psram_tests;
  mod network;
-@@ -67,6 +69,9 @@
+@@ -67,6 +69,9 @@ pub struct Emu {
      /// UART hook state shared with the wrapper board (esp-soc/src/uart_hook.rs), and the records last taken
      uart_hook: esp_soc::uart_hook::UartHook,
      uart_tx: Vec<u8>,
@@ -920,7 +1029,7 @@
      booted: bool,
      /// a mask ROM ELF was loaded: a ROM boot without one would run from empty memory and print nothing
      rom_loaded: bool,
-@@ -155,6 +160,16 @@
+@@ -155,6 +160,16 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
      let s31_board = esp32s31::board::make_board(&board).filter(|_| !matches!(board.as_str(), "none" | "bare"));
      let s31 = s31_board.is_some() || matches!(board.as_str(), "esp32s31" | "s31");
      let uart_hook = esp_soc::uart_hook::new_hook();
@@ -937,7 +1046,7 @@
      // Wrap the machine's board so UART TX is recorded and host bytes can come back (S3, classic, C3 and C6).
      macro_rules! hook_uart { ($m:expr) => {{
          let inner = std::mem::replace(&mut $m.bus.board, Box::new(esp_soc::NoBoard));
-@@ -244,6 +259,7 @@
+@@ -244,6 +259,7 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
          let _ = m.bus.set_psram_size(psram_bytes);
          m.bus.periph.lcd_cam.frame_cycles = esp32s3::periph::CPU_HZ / 10;
          hook_uart!(m);
@@ -945,7 +1054,7 @@
          prepare(&mut m);
          MachineKind::S3(Box::new(m))
      };
-@@ -260,7 +276,7 @@
+@@ -260,7 +276,7 @@ pub unsafe extern "C" fn esp32sim_new(board: *const u8, board_len: usize, flash_
      Box::into_raw(Box::new(Emu {
          m,
          out: Vec::new(), ethernet_out: Vec::new(), ble_out: String::new(), nat: None, nat_out: Vec::new(), nat_left: Vec::new(), netmon: false,
