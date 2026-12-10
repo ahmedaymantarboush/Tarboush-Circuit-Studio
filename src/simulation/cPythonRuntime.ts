@@ -23,6 +23,7 @@ import type { I2sFormat, I2sPins, I2sRouter } from './devices/i2s';
 import { getHostFrameSource } from '../services/hostFrames';
 import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
 import { MPY_BUILTIN_NAMES } from './mpyBuiltins';
+import { PadStore, padInit, padRepr, padWriteHigh, padWriteLow, padToggle, padWriteValue, type PadPort, type PadState } from './mpyPad';
 
 /** One transaction's synthesized I2C pad edges (generic-model, from the byte stream at the configured bus clock, UM10204 timing), tagged with the controller and the GPIO-matrix pin mapping. A pad observer (logic analyzer, a second MCU) reads these. */
 export interface I2cPadEdgeBatch {
@@ -2199,6 +2200,8 @@ const pyStrRepr = (s: string): string => {
 const MPY_NATIVE_REPR = new WeakMap<object, () => string>();
 const mpyNativeReprOf = (v: any): string | undefined => (v && typeof v === 'object' ? MPY_NATIVE_REPR.get(v)?.() : undefined);
 const mpyNativeReprSet = <T extends object>(v: T, text: string): T => { MPY_NATIVE_REPR.set(v, () => text); return v; };
+/** A repr computed when it is printed, not when the object was made: a pad's printed fields change with every call. */
+const mpyNativeReprLiveSet = <T extends object>(v: T, fn: () => string): T => { MPY_NATIVE_REPR.set(v, fn); return v; };
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
   if (typeof v === 'string') return pyStrRepr(v);
   const nativeRepr = mpyNativeReprOf(v);
@@ -4525,6 +4528,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /** Where the next step starts when the shared budget ran out before every task had run. */
   private taskResume = 0;
   private pinDrives: Record<string, McuPinDriveState> = {};
+  /** The pad state model, for the ports it covers; see docs/notes/pad-state-model.md. */
+  private mpyPadStore: PadStore | null = null;
   private simTimeMs = 0;
   private cycleCount = 0;
   private currentLine = 1;
@@ -5914,6 +5919,42 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return { pos, kw };
   }
 
+  /** The pad model's port for this board, or null where the pad model does not cover it (every other port keeps the old summary). */
+  private mpyPadPort(): PadPort | null {
+    if (this.languageMode !== 'micropython') return null;
+    const kind = this.boardDef.kind;
+    if (/pico|rp2040/.test(kind)) return 'rp2';
+    if (/^esp32/.test(kind)) return 'esp32';
+    return null;
+  }
+
+  /** The pad for this gpio: one per gpio, shared by every Pin object built on it. */
+  private mpyPad(gpio: number): PadState | null {
+    const port = this.mpyPadPort();
+    if (!port) return null;
+    if (!this.mpyPadStore) this.mpyPadStore = new PadStore(port);
+    return this.mpyPadStore.pad(gpio);
+  }
+
+  private mpyPadWrite(gpio: number, next: PadState): void {
+    if (!this.mpyPadStore) return;
+    this.mpyPadStore.write(gpio, next);
+  }
+
+  /**
+   * What `print(pin)` says: derived from the pad now, not from the last call that ran.
+   *
+   * The name is the port's own. ports/rp2/machine_pin.c prints `Pin(%q, ...)` with `self->name`, and that name comes
+   * from the board's pins.csv (ports/rp2/boards/RPI_PICO/pins.csv: `GP0,GPIO0` ... ), so a Pico prints `Pin(GP25, ...)`.
+   * esp32 prints the gpio number instead. The catalog label ("GP0/TX0", "22 GPIO25") is this editor's caption and is
+   * not what MicroPython prints.
+   */
+  private mpyPinPrint(gpio: number): string {
+    const pad = this.mpyPad(gpio);
+    if (!pad) return `Pin(${gpio})`;
+    return padRepr(pad, pad.port === 'rp2' ? `GP${gpio}` : String(gpio), gpio);
+  }
+
   /** The level of a pin as machine.Pin.value() reports it: an output pin reads back what it drives. */
   private mpyPinLevel(gpio: number): number {
     const d = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
@@ -5932,6 +5973,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (mode === undefined && value === undefined && pull === undefined) return;
     if (mode === pc.OPEN_DRAIN) this.libcFail(`${what} open-drain`, 'Pin.OPEN_DRAIN is modelled as a push-pull output (the pin does not float when it is high)', 0);
     if (pull === pc.PULL_DOWN) this.libcFail(`${what} pull-down`, 'Pin.PULL_DOWN is not modelled; the pin was configured with no pull', 0);
+    // The pad model, where it covers this port: the same call, read as the port's init_helper reads it.
+    const pad = this.mpyPad(gpio);
+    if (pad) {
+      const padMode = mode === pc.OPEN_DRAIN ? 'OPEN_DRAIN' : mode === pc.OUT ? 'OUT' : mode === pc.IN ? 'IN' : null;
+      const padPull = pull === pc.PULL_UP ? 'UP' : pull === pc.PULL_DOWN ? 'DOWN' : null;
+      this.mpyPadWrite(gpio, padInit(pad, { mode: padMode, pull: padPull, value: value !== undefined ? Boolean(value) : undefined }));
+    }
     const prev = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
     if (mode === pc.OUT || mode === pc.OPEN_DRAIN || (mode === undefined && value !== undefined)) {
       const hi = value !== undefined ? Boolean(value) : prev?.mode === 'output' ? prev.digitalHigh : false;
@@ -5950,7 +5998,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (ctor === 'Pin') {
         const gpio = this.pinNumber(pos[0] ?? kw.id);
         this.mpyPinConfig(gpio, pos.slice(1), kw, 'Pin()');
-        return { v: { __pyPin: gpio } };
+        const pinObj: any = { __pyPin: gpio };
+        // Two Pin objects on one gpio share a pad, so the print has to be read when it is printed, not now.
+        if (this.mpyPadPort()) mpyNativeReprLiveSet(pinObj, () => this.mpyPinPrint(gpio));
+        return { v: pinObj };
       }
       const gpio = Number(pos[0]?.__pyPin ?? pos[0] ?? 2);
       const pwm: any = { __pyPwm: gpio };
@@ -10906,21 +10957,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       switch (method) {
         case 'value':
           if (args.length === 0) return this.mpyPinLevel(obj.__pyPin);
+          this.mpyPadWrite(obj.__pyPin, padWriteValue(this.mpyPad(obj.__pyPin)!, Boolean(args[0])));
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: Boolean(args[0]), pwmDuty: args[0] ? 1 : 0 });
           return 0;
         case 'read_analog': case 'read_digital': case 'write_digital': case 'write_analog': case 'is_touched': case 'set_pull': case 'get_pull': case 'get_mode': case 'set_analog_period': case 'set_analog_period_microseconds': case 'read_pulse_high': case 'read_pulse_low':
           if (!obj.__mbPin) return this.libcFail(`Pin.${method}`, `Pin.${method}() is a micro:bit method; machine.Pin has no ${method}(), so it returned 0 and did nothing`, 0);
           return this.microbitPinMethod(obj, method, args);
         case 'on': case 'high':
+          if (this.mpyPad(obj.__pyPin)) this.mpyPadWrite(obj.__pyPin, padWriteHigh(this.mpyPad(obj.__pyPin)!));
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: true, pwmDuty: 1 });
           return 0;
         case 'off': case 'low':
+          if (this.mpyPad(obj.__pyPin)) this.mpyPadWrite(obj.__pyPin, padWriteLow(this.mpyPad(obj.__pyPin)!));
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: false, pwmDuty: 0 });
           return 0;
         case 'toggle': {
           const d = this.pinDrives[`${this.board.id}:GPIO${obj.__pyPin}`];
           if (obj.__pyPin !== NO_LED && !(d && d.mode === 'output')) return this.libcFail('Pin.toggle', 'toggle() on a pin that is not set up as an output (Pin.OUT); nothing changed', 0);
           const hi = obj.__pyPin === NO_LED ? true : !this.mpyPinLevel(obj.__pyPin);
+          if (this.mpyPad(obj.__pyPin)) this.mpyPadWrite(obj.__pyPin, padToggle(this.mpyPad(obj.__pyPin)!));
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: hi, pwmDuty: hi ? 1 : 0 });
           return 0;
         }
