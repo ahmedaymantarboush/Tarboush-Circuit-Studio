@@ -1,5 +1,5 @@
 import type { LanguageMode, TcsProject } from '../types/circuit';
-import { MCU_CATALOG, getStarterTemplatesForBoard } from '../catalog/mcuCatalog';
+import { MCU_CATALOG, getStarterTemplatesForBoard, findBoardDefinition, unknownBoardKindMessage } from '../catalog/mcuCatalog';
 
 export interface SourceFile {
   path: string;
@@ -80,7 +80,10 @@ const LANG_BY_EXT: Array<[RegExp, LanguageMode]> = [
 
 /** Wrap a plain source folder into a new single-board project (sources keep their relative paths). */
 export function buildProjectFromFiles(files: SourceFile[], boardKind: string, name: string): TcsProject {
-  const def = MCU_CATALOG.find((b) => b.kind === boardKind) ?? MCU_CATALOG[0];
+  // An unknown kind used to wrap someone's sources into an Arduino Uno R3 project in silence. Refuse it by name instead:
+  // there is no project yet to keep, so this is the one place the refusal is an error rather than a diagnostic.
+  const def = findBoardDefinition(boardKind);
+  if (!def) throw new Error(unknownBoardKindMessage(boardKind));
   const code = files.filter((f) => !/\.(tcs|vlx)$/i.test(f.path));
   const lang = LANG_BY_EXT.find(([re]) => code.some((f) => re.test(f.path)))?.[1];
   const isLangOk = lang && def.supportedLanguages.includes(lang);

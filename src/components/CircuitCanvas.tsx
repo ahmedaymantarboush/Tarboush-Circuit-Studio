@@ -973,6 +973,19 @@ export const CircuitCanvas: React.FC<Props> = ({
                 if (file) onDropFirmwareFile(board.id, file);
               }}
             >
+              {/* A board whose kind nothing defines is drawn as itself: a neutral card carrying the kind, with no pin
+                  geometry and no other board's shape underneath. The run refuses it too, with the same words. */}
+              {def.unresolved && (
+                <div
+                  style={{
+                    position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center',
+                    gap: 4, padding: 8, textAlign: 'center', color: '#e6e8eb', fontSize: 10, lineHeight: 1.35, pointerEvents: 'none',
+                  }}
+                >
+                  <strong style={{ fontSize: 11 }}>Board not found</strong>
+                  <span>{board.boardKind} is not a catalog kind, so this board is not drawn as another one.</span>
+                </div>
+              )}
               {/* PCB USB / Antenna / Silicon Details */}
               {def.hasUsb && (
                 <div

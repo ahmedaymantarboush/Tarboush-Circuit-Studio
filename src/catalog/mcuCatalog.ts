@@ -4109,7 +4109,9 @@ export function getBoardDefinition(
 ): BoardDefinition {
   const normalized = kind === 'esp32' ? 'esp32-devkit-v1' : kind;
   const custom = customBoards.find((b) => b.kind === normalized || b.kind === kind);
-  const base = custom ?? MCU_CATALOG.find((b) => b.kind === normalized || b.kind === kind) ?? MCU_CATALOG[0];
+  // An unknown kind draws as itself, not as the catalog's first board: drawing the Uno's geometry under another board's
+  // name is the substitution the loader now refuses, and it would make a wrong board look real.
+  const base = custom ?? MCU_CATALOG.find((b) => b.kind === normalized || b.kind === kind) ?? unresolvedBoardDefinition(normalized);
   const rev = revision && !custom ? base.revisions?.find((r) => r.id === revision) : undefined;
   if (!rev || rev === base.revisions![0]) return base;
   const key = `${base.kind}@${rev.id}`;
@@ -4128,6 +4130,37 @@ export function findBoardDefinition(kind: string, customBoards: BoardDefinition[
   const normalized = kind === 'esp32' ? 'esp32-devkit-v1' : kind;
   return customBoards.find((b) => b.kind === normalized || b.kind === kind)
     ?? MCU_CATALOG.find((b) => b.kind === normalized || b.kind === kind);
+}
+
+/**
+ * What is drawn for a board whose kind nothing defines. Not another board: no pins, no cpu, no clock, a neutral card,
+ * carrying the kind it could not resolve. The canvas shows the refusal in its place and the run refuses it too, so an
+ * unresolved board is never mistaken for the Uno R3 the catalog used to substitute.
+ */
+export function unresolvedBoardDefinition(kind: string): BoardDefinition {
+  return {
+    kind,
+    name: `Unknown board "${kind}"`,
+    shortName: kind,
+    family: 'avr8', // never read: a placeholder has no pins and no cpu, and nothing may run it
+    familyLabel: 'Unknown',
+    cpu: 'unknown',
+    clockMhz: 0,
+    flashKb: 0,
+    ramKb: 0,
+    operatingVoltage: 0,
+    fiveVoltTolerantDefault: false,
+    width: 160,
+    height: 90,
+    bodyColor: '#3a3f46',
+    accentColor: '#8a8f98',
+    supportedLanguages: ['arduino'],
+    defaultLanguage: 'arduino',
+    datasheetUrl: '',
+    specs: {},
+    pins: [],
+    unresolved: true,
+  };
 }
 
 /** The one sentence an unknown board kind is refused with, so the loader and the folder import say the same thing. */

@@ -114,7 +114,14 @@ export const OpenProjectModal: React.FC<Props> = ({ getProjectJson, projectName,
 
   const importPending = () => {
     if (!pending) return;
-    const raw = buildProjectFromFiles(pending.files, boardKind, pending.name);
+    let raw: ReturnType<typeof buildProjectFromFiles>;
+    try {
+      raw = buildProjectFromFiles(pending.files, boardKind, pending.name);
+    } catch (e) {
+      // the only thing that throws there is an unknown board kind, and it names itself
+      onToast(String((e as Error)?.message ?? e));
+      return;
+    }
     onOpen(raw, pending.handle ? { type: 'folder', name: pending.name, handle: pending.handle } : null, { key: 'importedFiles', args: [pending.files.length, pending.name] });
     onClose();
   };

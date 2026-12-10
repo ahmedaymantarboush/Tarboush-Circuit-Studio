@@ -2,7 +2,8 @@
 // name, keeps the board so its wires survive, and the run refuses it again with the same words.
 import { describe, expect, it } from 'vitest';
 import { normalizeTcsProject } from '../services/exportService';
-import { findBoardDefinition, getBoardDefinition, MCU_CATALOG, unknownBoardKindMessage } from '../catalog/mcuCatalog';
+import { findBoardDefinition, getBoardDefinition, MCU_CATALOG, unresolvedBoardDefinition, unknownBoardKindMessage } from '../catalog/mcuCatalog';
+import { exportSchematicSvg } from '../services/exportService';
 
 const project = (boardKind: string, extra: Record<string, unknown> = {}) => ({
   format: 'tarboush-project',
@@ -51,9 +52,25 @@ describe('an unknown board kind is refused by name at load', () => {
     expect(custom.project.boards[0].unresolvedBoardKind).toBeUndefined();
     expect(custom.diagnostics.filter((d) => d.includes('is not a catalog kind'))).toHaveLength(0);
   });
-  it('findBoardDefinition answers undefined where getBoardDefinition still falls back, and the fallback is the Uno R3', () => {
+  it('nothing draws an unresolved kind as another board: the placeholder is not the Uno, and an export carries no Uno pin', () => {
+    const uno = getBoardDefinition('arduino-uno');
+    const ph = getBoardDefinition('no-such-board');
+    expect(ph.unresolved).toBe(true);
+    expect(ph.kind).toBe('no-such-board');
+    expect(ph.pins).toHaveLength(0);
+    expect(ph.width).not.toBe(uno.width);
+    expect(ph.height).not.toBe(uno.height);
+    expect(ph.cpu).not.toBe(uno.cpu);
+    expect(ph).toEqual(unresolvedBoardDefinition('no-such-board'));
+    // and it stays that way through a real export: no Uno header pin appears in the SVG
+    const svg = exportSchematicSvg(normalizeTcsProject(project('no-such-board')).project, [ph], []);
+    for (const pin of ['AREF', 'D13', 'RESET']) expect(svg).not.toContain(`>${pin}<`);
+    expect(svg).toContain('no-such-board');
+  });
+  it('findBoardDefinition answers undefined where getBoardDefinition draws a placeholder, and MCU_CATALOG[0] is the Uno R3', () => {
     expect(findBoardDefinition('esp32-s3-devkitc-1')).toBeUndefined();
-    expect(getBoardDefinition('esp32-s3-devkitc-1').kind).toBe('arduino-uno');
+    expect(getBoardDefinition('esp32-s3-devkitc-1').kind).toBe('esp32-s3-devkitc-1');
+    expect(getBoardDefinition('esp32-s3-devkitc-1').unresolved).toBe(true);
     expect(MCU_CATALOG[0].kind).toBe('arduino-uno');
     expect(findBoardDefinition('esp32')?.kind).toBe('esp32-devkit-v1');
   });

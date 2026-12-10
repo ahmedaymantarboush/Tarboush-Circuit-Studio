@@ -323,6 +323,9 @@ export interface BoardDefinition {
   height: number;
   bodyColor: string;
   accentColor: string;
+  /** Set on the placeholder `unresolvedBoardDefinition` returns: the kind nothing defines. Such a board has no pins, is
+   *  drawn as a note carrying its name, and may not run. */
+  unresolved?: boolean;
   supportedLanguages: LanguageMode[];
   defaultLanguage: LanguageMode;
   datasheetUrl: string;
