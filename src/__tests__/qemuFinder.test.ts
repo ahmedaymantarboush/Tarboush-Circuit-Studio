@@ -3,7 +3,7 @@
 // temporary directory, so the search, the spawn and the version parse are all the production ones.
 import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   QEMU_MIN_VERSION, describeFinding, findQemu, installCommand, parseQemuVersion, qemuCandidates, versionIsSupported,
@@ -104,17 +104,38 @@ describe('finding QEMU', () => {
     expect(f.state === 'unusable' && f.why).toMatch(/could not be run/);
   });
 
-  it('a file that is not executable is skipped, so a half-copied binary is not reported as QEMU', () => {
+  it('a file that is there but not executable is unusable with its reason, never ready and never missing', () => {
     const dir = mkdtempSync(join(tmpdir(), 'qemu-noexec-'));
     dirs.push(dir);
     writeFileSync(join(dir, 'qemu-system-aarch64'), '#!/bin/sh\necho "QEMU emulator version 9.2.1"\n');
     chmodSync(join(dir, 'qemu-system-aarch64'), 0o644);
-    expect(findQemu({ pathEnv: dir })).toEqual({ state: 'missing' });
+    const f = findQemu({ pathEnv: dir });
+    expect(f.state).not.toBe('ready');
+    expect(f.state).not.toBe('missing');
+    expect(f.state).toBe('unusable');
+    expect(f.state === 'unusable' && f.why).toMatch(/not executable/);
+  });
+
+  it('an old copy does not hide a usable one further along PATH', () => {
+    const oldDir = standIn('QEMU emulator version 8.2.2');
+    const newDir = standIn('QEMU emulator version 9.2.1');
+    const f = findQemu({ pathEnv: [oldDir, newDir].join(delimiter) });
+    expect(f.state).toBe('ready');
+    expect(f.state === 'ready' && f.program).toBe(join(newDir, 'qemu-system-aarch64'));
+  });
+
+  it('when every copy is too old, the newest one is named', () => {
+    const older = standIn('QEMU emulator version 8.2.2');
+    const newer = standIn('QEMU emulator version 8.9.0');
+    const f = findQemu({ pathEnv: [older, newer].join(delimiter) });
+    expect(f.state).toBe('too-old');
+    expect(f.state === 'too-old' && f.version.text).toBe('8.9.0');
+    expect(f.state === 'too-old' && f.program).toBe(join(newer, 'qemu-system-aarch64'));
   });
 
   it('the search order is the user\'s copy first, then PATH, both programs in each', () => {
     const mine = '/opt/qemu/bin';
-    const paths = qemuCandidates({ userPath: mine, pathEnv: `/usr/bin${':'}/bin` });
+    const paths = qemuCandidates({ userPath: mine, pathEnv: ['/usr/bin', '/bin'].join(delimiter) });
     expect(paths.slice(0, 3)).toEqual([join(mine, 'qemu-system-aarch64'), join(mine, 'qemu-system-arm'), mine]);
     expect(paths).toContain(join('/usr/bin', 'qemu-system-aarch64'));
     expect(paths).toContain(join('/bin', 'qemu-system-arm'));

@@ -60,7 +60,8 @@ export function versionIsSupported(v: QemuVersion): boolean {
   return v.minor >= QEMU_MIN_VERSION.minor;
 }
 
-/** The command that installs QEMU on this platform. One line, the one the plan promises to show. */
+/** The command that installs QEMU. One line, the one the plan promises to show. The Linux line is Debian's and Ubuntu's
+ * package manager: the distribution is not detected here, so it is that command for those systems, not for every Linux. */
 export function installCommand(platform: NodeJS.Platform = process.platform): string {
   if (platform === 'darwin') return 'brew install qemu';
   if (platform === 'win32') return 'download the installer from https://qemu.weilnetz.de/';
@@ -102,15 +103,25 @@ export function qemuCandidates(search: QemuSearch = {}): string[] {
 }
 
 /**
- * Find a QEMU the app can use. The first executable candidate wins; its version decides ready or too-old. A candidate that runs
- * but prints nothing the parser understands is 'unusable' with the output quoted, never 'missing' and never 'ready'.
+ * Find a QEMU the app can use. A usable copy wins wherever it sits, so an older copy earlier in the search does not hide a
+ * newer one behind it. A candidate that exists but cannot be run, or that runs and prints nothing the parser understands, is
+ * 'unusable' with the reason, never 'missing' and never 'ready'; 'missing' means no file of that name was found anywhere
+ * searched. When every copy found is older than the floor, the newest of them is named, because that is the one whose upgrade
+ * is nearest.
  */
 export function findQemu(search: QemuSearch = {}): QemuFinding {
   const canExecute = search.canExecute ?? defaultCanExecute;
   const runVersion = search.runVersion ?? defaultRunVersion;
   let firstUnusable: { program: string; why: string } | undefined;
+  let newestOld: { program: string; version: QemuVersion } | undefined;
   for (const candidate of qemuCandidates(search)) {
-    if (!canExecute(candidate)) continue;
+    if (!canExecute(candidate)) {
+      // Not runnable, which is not the same as absent: only a candidate that is really there can be called unusable.
+      if (firstUnusable === undefined && exists(candidate)) {
+        firstUnusable = { program: candidate, why: 'it is not executable' };
+      }
+      continue;
+    }
     let output: string;
     try {
       output = runVersion(candidate);
@@ -123,9 +134,26 @@ export function findQemu(search: QemuSearch = {}): QemuFinding {
       firstUnusable ??= { program: candidate, why: `it printed no QEMU version: ${JSON.stringify(output.slice(0, 120))}` };
       continue;
     }
-    return versionIsSupported(version) ? { state: 'ready', program: candidate, version } : { state: 'too-old', program: candidate, version };
+    if (versionIsSupported(version)) return { state: 'ready', program: candidate, version };
+    if (newestOld === undefined || compareVersions(version, newestOld.version) > 0) newestOld = { program: candidate, version };
   }
+  if (newestOld) return { state: 'too-old', ...newestOld };
   return firstUnusable ? { state: 'unusable', ...firstUnusable } : { state: 'missing' };
+}
+
+/** Numeric comparison of two parsed versions: positive when a is newer than b. */
+function compareVersions(a: QemuVersion, b: QemuVersion): number {
+  return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
+}
+
+/** Does a file exist at this path at all? Separate from "can it run", because the two answers differ. */
+function exists(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
