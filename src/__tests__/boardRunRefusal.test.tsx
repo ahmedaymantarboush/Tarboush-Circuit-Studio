@@ -113,4 +113,27 @@ describe('Compile & Run refuses a board nothing defines, whatever brought the pr
       window.location.hash = '';
     }
   });
+
+  it('does not refuse a board that is defined: Check code still builds its report', async () => {
+    // The other direction. A guard that refuses every board passes every refusal case above, so this one has to exist:
+    // it fails if handleCompile refuses anything but unresolvedBoards(project).
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ project: projectWithKind('arduino-uno'), savedAt: Date.now() }));
+    window.location.hash = '';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200 }));
+    const { container, root } = await renderApp();
+    try {
+      const check = buttonByText(container, /^Check code$/);
+      expect(check, 'the Check code button').toBeTruthy();
+      await act(async () => { check!.click(); });
+      await tick();
+      const text = document.body.textContent ?? '';
+      expect(text, 'the report ran').toContain('Check started');
+      expect(text, 'and nothing refused it').not.toContain('is not a catalog kind');
+    } finally {
+      await act(async () => { root.unmount(); });
+      fetchSpy.mockRestore();
+      localStorage.clear();
+      window.location.hash = '';
+    }
+  });
 });

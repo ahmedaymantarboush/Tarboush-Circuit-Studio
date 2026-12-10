@@ -8,6 +8,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react-dom/test-utils';
 import { BoardOptionsModal, WebSerialFlashModal } from '../components/EditorExtraModals';
+import { HexUploadModal } from '../components/HexUploadModal';
 import { getBoardDefinition, unknownBoardKindMessage } from '../catalog/mcuCatalog';
 import { buildReport } from '../services/buildReport';
 
@@ -25,6 +26,15 @@ const mountFlash = (kind: string) => {
   document.body.appendChild(host);
   act(() => createRoot(host).render(
     <WebSerialFlashModal board={boardFor(kind)} boardDef={getBoardDefinition(kind)} onClose={() => {}} />,
+  ));
+  return host;
+};
+
+const mountUploader = (kind: string) => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  act(() => createRoot(host).render(
+    <HexUploadModal board={boardFor(kind)} boardDef={getBoardDefinition(kind)} onFlashFirmware={() => {}} onClose={() => {}} />,
   ));
   return host;
 };
@@ -89,6 +99,8 @@ describe('Board Options', () => {
     }
     expect(text, 'the language control is replaced by the refusal sentence').toContain('Board not found: no language runs on it');
     expect(host.querySelectorAll('select').length, 'only the baud select is left').toBe(1);
+    expect(text, 'no firmware uploader is offered').not.toContain('Flash .HEX');
+    expect([...host.querySelectorAll('button')].some((b) => /Flash \.HEX/.test(b.textContent ?? '')), 'and no button for it').toBe(false);
     host.remove();
   });
 
@@ -98,6 +110,7 @@ describe('Board Options', () => {
     expect(text).toContain('16 MHz');
     expect(text).toContain('32 KB');
     expect(host.querySelectorAll('select').length, 'the language and baud selects are both there').toBe(2);
+    expect(text, 'a board that has firmware support keeps its uploader').toContain('Flash .HEX');
     expect(text).not.toContain(unknownBoardKindMessage('no-such-board'));
     host.remove();
   });
@@ -133,5 +146,24 @@ describe('the build report', () => {
     const [line] = report(32, 1240);
     expect(line).toContain('1240 / 32768 bytes');
     expect(line).toMatch(/\(\d+\.\d%\)/);
+  });
+});
+
+describe('the firmware uploader', () => {
+  it('refuses a board nothing defines and offers no file input', () => {
+    const host = mountUploader('no-such-board');
+    const text = host.textContent ?? '';
+    expect(text, 'the refusal is the same sentence').toContain(unknownBoardKindMessage('no-such-board'));
+    expect(host.querySelectorAll('input[type="file"]').length, 'no drop zone').toBe(0);
+    const buttons = [...host.querySelectorAll('button')].map((b) => b.textContent?.trim() ?? '');
+    expect(buttons.some((b) => /Flash Firmware/.test(b)), 'no button offers to flash it').toBe(false);
+    host.remove();
+  });
+
+  it('still takes a file for a board that has one', () => {
+    const host = mountUploader('arduino-uno');
+    expect(host.querySelectorAll('input[type="file"]').length, 'the drop zone is there').toBe(1);
+    expect(host.textContent ?? '').not.toContain(unknownBoardKindMessage('no-such-board'));
+    host.remove();
   });
 });

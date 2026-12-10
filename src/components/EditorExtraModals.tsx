@@ -885,9 +885,13 @@ export const BoardOptionsModal: React.FC<{
               {t('sdkconfig')}
             </button>
           )}
-          <button className="btn btn-sm btn-primary" onClick={() => { onClose(); onOpenHexUpload(); }}>
-            <Upload size={12} /> {t('flashFile')} <span dir="ltr" lang="en">{t('flashExt')}</span>
-          </button>
+          {/* No firmware uploader for a board nothing defines: there is no architecture to parse for and no capacity to
+              fill, and the dialog it opens refuses the same board. */}
+          {!boardDef.unresolved && (
+            <button className="btn btn-sm btn-primary" onClick={() => { onClose(); onOpenHexUpload(); }}>
+              <Upload size={12} /> {t('flashFile')} <span dir="ltr" lang="en">{t('flashExt')}</span>
+            </button>
+          )}
           {canDelete && (
             <button className="btn btn-sm btn-danger" onClick={() => { onDeleteBoard(); onClose(); }}>
               <Trash2 size={12} /> {t('remove')}

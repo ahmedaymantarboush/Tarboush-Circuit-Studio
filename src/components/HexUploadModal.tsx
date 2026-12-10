@@ -12,6 +12,7 @@ import {
 import { isEsp32Family, validateEsp32Image } from '../simulation/esp32sim/engineSelect';
 import type { SampleHexEntry } from '../simulation/firmwareParsers';
 import { makeHexUpload, hexRefusalReason, hexSampleDescription } from '../services/hexUploadStrings';
+import { unknownBoardKindMessage } from '../catalog/mcuCatalog';
 
 /** A sample's bytes, whichever container it ships in: .hex text, or a .bin image. */
 const sampleInfo = (s: SampleHexEntry): ParsedHexResult =>
@@ -116,6 +117,30 @@ export const HexUploadModal: React.FC<Props> = ({
     }
     return rows.join('\n');
   }, [parsed]);
+
+  // A board nothing defines cannot take firmware: nothing says what architecture to parse the image for, what capacity to
+  // fill or what toolchain to speak to. Reaching this dialog another way used to present a drop zone, a sample list and a
+  // "Flash Firmware to <kind>" button. It says the same sentence the rest of the app shows and offers no file input.
+  if (boardDef.unresolved) {
+    return (
+      <div className="modal-backdrop" onClick={onClose}>
+        <div className="modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, fontWeight: 700, fontSize: 14 }}>
+              <FileCode2 size={17} color="#c084fc" />
+              <span style={{ minWidth: 0 }}>{hx('title')} <span style={{ whiteSpace: 'nowrap' }}>— <span dir="ltr">{boardDef.shortName}</span></span></span>
+            </div>
+            <button className="btn btn-sm" onClick={onClose}>
+              <X size={14} /> {hx('close')}
+            </button>
+          </div>
+          <div className="modal-body">
+            <div style={{ fontSize: 12.5, lineHeight: 1.55 }}>{unknownBoardKindMessage(boardDef.kind)}</div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
