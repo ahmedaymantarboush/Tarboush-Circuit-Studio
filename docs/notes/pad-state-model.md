@@ -25,7 +25,7 @@ Print (`machine_pin_print`): `Pin(%q, mode=%q` with `self->name`, then the mode 
 | `init(alt=AF)` | `machine_pin_find_alt`, raise if the af is not on the pin | `ALT, alt=<name>` |
 | `init(pull=)` | pad pull bits | `pull=PULL_UP` / `pull=PULL_DOWN` |
 | `value(1)` / `value(0)` on an ordinary pin | `gpio_put` - latch only, **direction unchanged** | unchanged, `IN` stays `IN` |
-| `value(1)` / `value(0)` on an open-drain pin | `gpio_set_dir(1 - value)` - the direction **is** the output state | `IN` for 1, `OUT` for 0 |
+| `value(1)` / `value(0)` on an open-drain pin | `gpio_set_dir(1 - value)` - the direction **is** the output state; the open-drain bit is not cleared | `OPEN_DRAIN` either way: the print tests `GPIO_IS_OPEN_DRAIN` before the direction, so it never distinguishes driving from released. The direction is what a wire sees |
 | `on()` / `high()` | open-drain: `gpio_set_dir(GPIO_IN)`; otherwise `gpio_set_mask64` | `IN` on an open-drain pin, unchanged otherwise |
 | `off()` / `low()` | open-drain: `gpio_set_dir(GPIO_OUT)`; otherwise `gpio_clr_mask64` | `OUT` on an open-drain pin, unchanged otherwise |
 | `toggle()` | open-drain: flip direction; otherwise `gpio_xor_mask64` | follows the direction on open-drain |
@@ -71,6 +71,12 @@ Read from both `init_helper` bodies, because it decides what the pad state has t
 | `drive` not given | - (no drive argument on rp2) | preserved |
 
 So the state cannot be rebuilt from the call: it has to be stored, and `init()` has to write exactly the fields its arguments name, with rp2 clearing the pull and esp32 leaving it.
+
+## Reading a pin reads the pad, not the latch
+
+rp2 `machine_pin_call` returns `gpio_get(self->id)` (SIO `GPIO_IN`, the pad's input value); esp32 returns `gpio_get_level(index)` (the input register). Neither returns the latch. So `p.value()` on an open-drain pad that is driving input answers the external level, set by whatever pulls the line - and a pin whose latch says 1 but whose line is low reads 0.
+
+The model therefore has `padRead(pad, padLevel)`: the solved line wins when there is one; with no wire the pad's own pull decides (`pull-up` 1, `pull-down` 0); with both pulls or neither the pad is floating and the model answers `undefined` so the engine's own floating reading applies rather than an invented level.
 
 ## The member surface, compared
 

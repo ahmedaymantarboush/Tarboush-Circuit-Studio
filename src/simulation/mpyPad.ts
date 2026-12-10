@@ -170,6 +170,22 @@ export function padAdcInit(p: PadState): PadState {
   return { ...p };
 }
 
+/**
+ * `p.value()` with no argument: the PAD's level, not the latch. Both ports read the pad - rp2 `machine_pin_call` returns
+ * `gpio_get(self->id)` (SIO GPIO_IN, the pad's input) and esp32 returns `gpio_get_level(index)` (the input register) - so
+ * a pin whose latch says 1 but whose line is pulled low reads 0.
+ *
+ * `padLevel` is the level the circuit solved at that pin, when there is one. Without a wire the pad's own pull decides;
+ * with both pulls or neither, the pad is floating and the answer is `undefined`, which the engine turns into its own
+ * floating reading rather than inventing a level here.
+ */
+export function padRead(p: PadState, padLevel?: number): 0 | 1 | undefined {
+  if (padLevel !== undefined && Number.isFinite(padLevel)) return padLevel >= 0.5 ? 1 : 0;
+  if (p.pullUp && !p.pullDown) return 1;
+  if (p.pullDown && !p.pullUp) return 0;
+  return undefined;
+}
+
 /** The members each port's Pin type actually has, read from its `locals_dict_table` on 2026-12-10. */
 export const PIN_MEMBERS: Record<PadPort, { methods: string[]; attrs: string[] }> = {
   rp2: { methods: ['init', 'value', 'low', 'high', 'off', 'on', 'toggle', 'irq'], attrs: ['board', 'cpu'] },
