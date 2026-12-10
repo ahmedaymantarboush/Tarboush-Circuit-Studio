@@ -4155,7 +4155,8 @@ export function unresolvedBoardDefinition(kind: string): BoardDefinition {
     height: 90,
     bodyColor: '#3a3f46',
     accentColor: '#8a8f98',
-    supportedLanguages: ['arduino'],
+    // No language: nothing runs on this board, so no pane may claim one.
+    supportedLanguages: [],
     defaultLanguage: 'arduino',
     datasheetUrl: '',
     specs: {},

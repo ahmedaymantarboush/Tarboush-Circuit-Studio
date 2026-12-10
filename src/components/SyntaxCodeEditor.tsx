@@ -117,7 +117,10 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
   const marks = new Set(activeFile ? aiMarks?.[pathOf(activeFile.name)] ?? [] : []);
 
   const estimatedBytes = useMemo(() => Math.max(1240, content.length * 14), [content.length]);
-  const flashPct = Math.min(99, Math.max(1, Math.round((estimatedBytes / (boardDef.flashKb * 1024)) * 100)));
+  // A capacity of zero has no percentage: dividing by it produced a real-looking "1.2 KB / 0 KB (99%)" for a board
+  // nothing defines, and any board with no flash to speak of would print the same invented number.
+  const flashCapacity = boardDef.flashKb * 1024;
+  const flashPct = flashCapacity > 0 ? Math.min(99, Math.max(1, Math.round((estimatedBytes / flashCapacity) * 100))) : null;
 
   const syncScroll = () => {
     const ta = textareaRef.current;
@@ -286,7 +289,7 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
               <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
                 {focused ? focused.path.slice(boardId.length + 1) : activeFile?.name ?? 'main.c'}
               </span>
-              <span className="chip">{languageMode.toUpperCase()}</span>
+              {!boardDef.unresolved && <span className="chip">{languageMode.toUpperCase()}</span>}
             </div>
             {activeFile && (
               <button
@@ -473,11 +476,16 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
           color: 'var(--text-muted)',
         }}
       >
-        <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--syn-ok)' }}>
-          <CheckCircle2 size={12} /> Ready ({boardDef.shortName} · {languageMode.toUpperCase()})
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: boardDef.unresolved ? 'var(--syn-warn, #d97706)' : 'var(--syn-ok)' }}>
+          <CheckCircle2 size={12} />
+          {boardDef.unresolved
+            ? `Board not found (${boardDef.shortName}): nothing runs on it`
+            : `Ready (${boardDef.shortName} · ${languageMode.toUpperCase()})`}
         </span>
         <span>
-          {t('ceFlash')} <b>{(estimatedBytes / 1024).toFixed(1)} KB</b> / {boardDef.flashKb} KB ({flashPct}%)
+          {flashPct === null
+            ? `${t('ceFlash')} cannot be computed`
+            : `${t('ceFlash')} ${(estimatedBytes / 1024).toFixed(1)} KB / ${boardDef.flashKb} KB (${flashPct}%)`}
         </span>
       </div>
     </div>

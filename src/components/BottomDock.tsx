@@ -172,7 +172,8 @@ export const BottomDock: React.FC<Props> = ({
           <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
               <span style={{ color: 'var(--text-muted)' }}>
-                {t('bdToolchain')} <b>{activeBoardDef?.shortName ?? t('bdWorkspace')}</b> ({activeBoard?.languageMode.toUpperCase() ?? 'SPICE'})
+                {t('bdToolchain')} <b>{activeBoardDef?.shortName ?? t('bdWorkspace')}</b>
+                {activeBoardDef?.unresolved ? '' : ` (${activeBoard?.languageMode.toUpperCase() ?? 'SPICE'})`}
               </span>
               <button className="btn btn-sm btn-primary" onClick={onRunCompile}>
                 <CheckCircle2 size={11} /> {t('bdRecompile')}

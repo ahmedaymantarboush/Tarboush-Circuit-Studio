@@ -1598,6 +1598,11 @@ export function App() {
                     <>
                       <div className="panel-header" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                          {activeBoardDef.unresolved ? (
+                            <span className="chip" style={{ flex: 1, minWidth: 140, color: 'var(--chip-orange-fg)' }}>
+                              Board not found: no language runs on it
+                            </span>
+                          ) : (
                           <select
                             className="select"
                             style={{ flex: 1, minWidth: 140 }}
@@ -1629,6 +1634,7 @@ export function App() {
                               </option>
                             ))}
                           </select>
+                          )}
 
                           {isEspBoard(activeBoardDef) && (
                             <button className="btn btn-sm btn-warning" onClick={() => setSdkModalBoardId(activeBoard.id)}>
