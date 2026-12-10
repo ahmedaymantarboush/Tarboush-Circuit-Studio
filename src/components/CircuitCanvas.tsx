@@ -979,10 +979,10 @@ export const CircuitCanvas: React.FC<Props> = ({
                 <div
                   style={{
                     position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center',
-                    gap: 4, padding: 8, textAlign: 'center', color: '#e6e8eb', fontSize: 10, lineHeight: 1.35, pointerEvents: 'none',
+                    gap: 4, padding: 8, textAlign: 'center', color: '#e6e8eb', fontSize: 11, lineHeight: 1.35, pointerEvents: 'none',
                   }}
                 >
-                  <strong style={{ fontSize: 11 }}>Board not found</strong>
+                  <strong style={{ fontSize: 12 }}>Board not found</strong>
                   <span>{board.boardKind} is not a catalog kind, so this board is not drawn as another one.</span>
                 </div>
               )}
