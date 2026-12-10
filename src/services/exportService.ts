@@ -12,7 +12,7 @@ import type {
   TcsProject,
   TcsWire,
 } from '../types/circuit';
-import { getBoardDefinition } from '../catalog/mcuCatalog';
+import { findBoardDefinition, getBoardDefinition, unknownBoardKindMessage } from '../catalog/mcuCatalog';
 import { boardCardWidth } from '../canvas/boardWidth';
 import { getComponentDefinition } from '../catalog/componentCatalog';
 import { cleanSimulation } from './simulationSettings';
@@ -229,6 +229,15 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
     hostDevices: raw?.hostDevices && typeof raw.hostDevices === 'object' && !Array.isArray(raw.hostDevices) ? raw.hostDevices : undefined,
   };
 
+  // A board kind nothing defines used to resolve to MCU_CATALOG[0] in silence, so a project saved with a typo ran as an
+  // Arduino Uno R3 and its answers looked real. The board is kept - its wires and its layout survive a rename - but it is
+  // marked unresolved and the run refuses it by name, once, here.
+  for (const b of project.boards) {
+    if (findBoardDefinition(b.boardKind, project.customBoards ?? [])) continue;
+    b.unresolvedBoardKind = b.boardKind;
+    diagnostics.push(`Project "${project.name}", board "${b.label ?? b.id}": ${unknownBoardKindMessage(b.boardKind)}`);
+  }
+
   // The 74HC00 first output used to be called "1Y(NAND)" (the other gate parts call theirs "1Y"). Keep such wires, on the new id.
   const nandIds = new Set(project.components.filter((c: any) => c?.kind === 'ic-74hc00').map((c: any) => c.id));
   for (const w of project.wires as any[]) {
@@ -283,7 +292,9 @@ export function normalizeTcsProject(raw: any): TcsImportResult {
   const pinsOfBoard = (b: any) => {
     if (!pinSets.has(b.id)) {
       const def = getBoardDefinition(b.boardKind, (project.customBoards as any[]) ?? [], b.revision);
-      pinSets.set(b.id, def.kind === b.boardKind || b.boardKind === 'esp32' ? new Set(def.pins.map((p) => p.id)) : null); // unknown kind: the catalog falls back to its first board, so do not judge
+      // An unresolved board has no pin table of its own (the loader refused its kind above), and judging its wires against
+      // the fallback board's pins would list every one of them as wrong. So: no pin set, no wire diagnostics for that board.
+      pinSets.set(b.id, b.unresolvedBoardKind || !(def.kind === b.boardKind || b.boardKind === 'esp32') ? null : new Set(def.pins.map((p) => p.id)));
     }
     return pinSets.get(b.id);
   };

@@ -42,8 +42,16 @@ describe('wires on pin ids the board does not have', () => {
     const wire = { id: 'w5', from: { nodeId: 'b', pinId: 'D2' }, to: { nodeId: 'c', pinId: 'D3' } };
     expect(notes(load([wire], boards))).toHaveLength(2);
   });
-  it('a board whose kind is unknown is skipped, not reported', () => {
-    expect(notes(load([w('w1', 'ZZ9')], [{ id: 'b', boardKind: 'no-such-board' }]))).toEqual([]);
+  it('a board whose kind is unknown is skipped by the wire check, and refused by name by the loader', () => {
+    const r = load([w('w1', 'ZZ9')], [{ id: 'b', boardKind: 'no-such-board' }]);
+    // no pin table of its own, so no wire is judged against the fallback board's pins
+    expect(notes(r)).toEqual([]);
+    // and the kind is refused once, naming the project and the kind, rather than becoming the fallback board in silence
+    const refusal = r.diagnostics.filter((d) => d.includes('is not a catalog kind'));
+    expect(refusal).toHaveLength(1);
+    expect(refusal[0]).toContain('"no-such-board"');
+    expect(refusal[0]).toContain('Project "mb"');
+    expect(r.project.boards[0].unresolvedBoardKind).toBe('no-such-board');
   });
 });
 

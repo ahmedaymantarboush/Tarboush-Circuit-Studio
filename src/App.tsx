@@ -67,6 +67,7 @@ import {
   getStarterTemplatesForBoard,
   getStarterTemplatesForProjectBoard,
   isEspBoard,
+  unknownBoardKindMessage,
 } from './catalog/mcuCatalog';
 import {
   COMPONENT_CATALOG,
@@ -682,6 +683,17 @@ export function App() {
     : [];
 
   const handleCompile = (openConsole = true) => {
+    // A board whose kind nothing defines is kept by the loader so its wires survive, but nothing may run it: the run stops
+    // here, naming the project and the kind, instead of quietly running the fallback board and reporting its answers.
+    const unresolved = project.boards.filter((b) => b.unresolvedBoardKind);
+    if (unresolved.length > 0) {
+      const lines = unresolved.map((b) => `Project "${project.name}", board "${b.label ?? b.id}": ${unknownBoardKindMessage(b.unresolvedBoardKind!)}`);
+      setBuildLogs(lines);
+      setBottomDockOpen(true);
+      setDockTab('build');
+      showToast(lines[0]);
+      return false;
+    }
     const report = buildReport({
       projectName: project.name,
       now: new Date(),

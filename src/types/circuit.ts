@@ -123,6 +123,9 @@ export interface TcsBoard {
   sdkConfig?: EspSdkConfig;
   firmwareBinary?: FirmwareBinaryInfo;
   camera?: BoardCameraConfig;
+  /** Set by the loader when `boardKind` is not a catalog kind and no custom board defines it: the board is kept (its
+   *  wires and layout survive) but nothing may run it, and the run refuses it by name. */
+  unresolvedBoardKind?: string;
 }
 
 export interface TcsFile {

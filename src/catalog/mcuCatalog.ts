@@ -4118,6 +4118,23 @@ export function getBoardDefinition(
   return d;
 }
 
+/**
+ * The board a project's `boardKind` names, or `undefined` when nothing defines it.
+ * `getBoardDefinition` falls back to `MCU_CATALOG[0]` so drawing code always has a pin table to draw; that fallback is
+ * silent, which is how a typo ran as an Arduino Uno R3. Anything that reads a saved or incoming project asks this
+ * first, so an unknown kind is refused by name instead of becoming a different board.
+ */
+export function findBoardDefinition(kind: string, customBoards: BoardDefinition[] = []): BoardDefinition | undefined {
+  const normalized = kind === 'esp32' ? 'esp32-devkit-v1' : kind;
+  return customBoards.find((b) => b.kind === normalized || b.kind === kind)
+    ?? MCU_CATALOG.find((b) => b.kind === normalized || b.kind === kind);
+}
+
+/** The one sentence an unknown board kind is refused with, so the loader and the folder import say the same thing. */
+export function unknownBoardKindMessage(kind: string): string {
+  return `The board kind "${kind}" is not a catalog kind and no custom board defines it, so the board it names could not be found. Nothing is run as another board: correct the kind, or add a custom board with that kind.`;
+}
+
 export function getDefaultSdkConfig(board: BoardDefinition): EspSdkConfig {
   let target = 'esp32';
   if (board.kind.includes('s3')) target = 'esp32s3';
