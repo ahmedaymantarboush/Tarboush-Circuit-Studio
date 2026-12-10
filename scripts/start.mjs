@@ -1,4 +1,4 @@
-// One-command launcher: installs dependencies if needed, then starts the app.
+// One-command launcher: installs dependencies if needed, publishes the esp32sim assets, then starts the app.
 //   npm start            -> dev server + opens browser
 //   npm run desktop      -> builds web app, installs Electron, opens desktop window
 import fs from 'node:fs';
@@ -34,6 +34,11 @@ function ensureDeps(dir, label) {
 }
 
 ensureDeps(root, 'app');
+
+// The engine and its mask ROMs are published as served assets before the server starts, so the page resolves them from the
+// origin that served it and nobody has to run a second command. Not fatal: with no engine installed the script says so and
+// the app starts anyway, and a board that needs a ROM reports it as a deployment fault.
+spawnSync(process.execPath, [path.join(root, 'scripts', 'esp32simAssets.mjs')], { cwd: root, stdio: 'inherit' });
 
 if (desktop) {
   ensureDeps(path.join(root, 'desktop'), 'desktop (Electron)');

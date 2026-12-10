@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node scripts/start.mjs",
+    "prebuild": "node scripts/esp32simAssets.mjs",
+    "prebuild:web": "node scripts/esp32simAssets.mjs",
     "desktop": "node scripts/start.mjs --desktop",
     "dev": "vite",
     "serve": "vite preview --open",

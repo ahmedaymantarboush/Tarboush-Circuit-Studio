@@ -1,5 +1,6 @@
 // The only place that connects the esp32sim runtime to the app: the desktop bridge, one global worker cap, the bundled worker
-// and the built-in fallback runner. In a browser that is not on a loopback host there is no bridge, so this does nothing.
+// and the built-in fallback runner. A browser uses the loopback dev endpoint when it is on one, and otherwise the engine and
+// ROMs the page's own server publishes; with neither, this does nothing and every board keeps its built-in executor.
 import { GenericArmRiscvHexRunner, type BoardRunner } from '../mcuEmulators';
 import { activateEsp32sim } from './register';
 import { safeFallbackBoard, setRunnerEngine } from './engineSelect';
@@ -13,7 +14,7 @@ let started: Promise<unknown> | null = null;
 export function startEsp32sim(): Promise<unknown> {
   if (started) return started;
   const g = globalThis as unknown as Parameters<typeof pickBridge>[0];
-  // Desktop bridge first; in a browser on a loopback host (npm start) the local web bridge; anywhere else nothing.
+  // Desktop bridge first; in a browser on a loopback host (npm start) the local web endpoint; otherwise the published assets.
   const api = pickBridge({ tarboushDesktop: g.tarboushDesktop, location: g.location, fetch: g.fetch?.bind(globalThis) });
   started = activateEsp32sim({
     api, slots, createPort: createEsp32simPort,
