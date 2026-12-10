@@ -1,0 +1,221 @@
+// The serial console behind the Raspberry Pi boards (Phase 1 of docs/PLAN-RASPBERRY-PI.md). No QEMU is installed in this box, so
+// every case here starts a stand-in: a real shell script in a temporary directory, spawned through the production path. The
+// spawning, the reading, the prompt detection and the kill are the real ones; only the program is a stand-in.
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { LineBuffer, classifyLine, startBootConsole, stripAnsi, type ConsoleState } from '../simulation/qemu/console';
+
+const dirs: string[] = [];
+const live: { stop: () => Promise<ConsoleState> }[] = [];
+afterEach(async () => {
+  for (const c of live.splice(0)) await c.stop();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+/** A directory holding a shell script that runs `body`. */
+function standIn(body: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'qemu-console-'));
+  dirs.push(dir);
+  const file = join(dir, 'qemu-system-aarch64');
+  writeFileSync(file, `#!/bin/sh\n${body}\n`);
+  chmodSync(file, 0o755);
+  return file;
+}
+
+/** Start a console on a stand-in and remember it for cleanup. */
+function start(body: string, extra: { stopTimeoutMs?: number } = {}) {
+  const command = standIn(body);
+  const console = startBootConsole({ command, args: ['-machine', 'raspi3b'], stopTimeoutMs: extra.stopTimeoutMs ?? 400 });
+  live.push(console);
+  return console;
+}
+
+/** Wait until `predicate` holds, polling for up to 5 seconds. */
+async function waitFor(predicate: () => boolean, ms = 5000): Promise<void> {
+  const started = Date.now();
+  while (Date.now() - started < ms) {
+    if (predicate()) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('condition never held');
+}
+
+/** True when the process is really gone. */
+function isGone(pid: number | undefined): boolean {
+  if (!pid) return true;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+describe('reading the stream', () => {
+  it('strips colour and cursor sequences', () => {
+    expect(stripAnsi('\u001B[32mok\u001B[0m \u001B[1;31mred\u001B[0m')).toBe('ok red');
+    expect(stripAnsi('plain text')).toBe('plain text');
+  });
+
+  it('splits lines across chunk boundaries and keeps the unfinished tail', () => {
+    const buffer = new LineBuffer();
+    expect(buffer.push('Welcome to\nRaspberry')).toEqual(['Welcome to']);
+    expect(buffer.pending()).toBe('Raspberry');
+    expect(buffer.push(' Pi OS\n\n')).toEqual(['Raspberry Pi OS', '']);
+    expect(buffer.pending()).toBe('');
+  });
+
+  it('drops carriage returns, so a progress line is one line', () => {
+    const buffer = new LineBuffer();
+    expect(buffer.push('[ ok ] Starting thing\r\n')).toEqual(['[ ok ] Starting thing']);
+    // A carriage return inside a line is dropped, so a progress line reads as one line of text.
+    expect(buffer.push('spinner\rdone\n')).toEqual(['spinnerdone']);
+  });
+
+  it('keeps only the newest lines when it is bounded', () => {
+    const buffer = new LineBuffer(3);
+    buffer.push('1\n2\n3\n4\n5\n');
+    expect(buffer.lines()).toEqual(['3', '4', '5']);
+  });
+});
+
+describe('classifying a line', () => {
+  it('recognizes the login prompt with and without the trailing space', () => {
+    expect(classifyLine('raspberrypi login: ')).toEqual({ kind: 'login-prompt', host: 'raspberrypi' });
+    expect(classifyLine('raspberrypi login:')).toEqual({ kind: 'login-prompt', host: 'raspberrypi' });
+    expect(classifyLine('debian-3a login: ')).toEqual({ kind: 'login-prompt', host: 'debian-3a' });
+  });
+
+  it('does not mistake other mentions of a login for the prompt', () => {
+    expect(classifyLine('Last login: Tue May 13 10:00:00 on tty1')).toBeNull();
+    expect(classifyLine('starting login: service')).toBeNull();
+    expect(classifyLine('[  OK  ] Reached target Login Prompts.')).toBeNull();
+    expect(classifyLine('')).toBeNull();
+  });
+
+  it('recognizes the ways a Pi OS boot stops before a shell', () => {
+    for (const line of [
+      '[    2.1] Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(179,2)',
+      'Kernel panic - not syncing: No working init found.',
+      'Cannot open root device "mmcblk0p2" or unknown-block(179,2)',
+    ]) {
+      const meaning = classifyLine(line);
+      expect(meaning?.kind).toBe('failure');
+      if (meaning?.kind === 'failure') expect(meaning.why).toContain('stopped before a login prompt');
+    }
+  });
+
+  it('leaves ordinary boot chatter alone', () => {
+    for (const line of ['[    0.000000] Booting Linux on physical CPU 0x0', '[  OK  ] Started Serial Getty on ttyAMA0.']) {
+      expect(classifyLine(line)).toBeNull();
+    }
+  });
+});
+
+describe('starting and reading a board', () => {
+  it('reaches the login prompt and keeps the boot log', async () => {
+    const console = start(
+      'printf "[    0.000000] Booting Linux on physical CPU 0x0\\n"\n' +
+      'printf "[  OK  ] Started Serial Getty on ttyAMA0.\\n"\n' +
+      'printf "\\nraspberrypi login: "\n' +
+      'sleep 30',
+    );
+    await waitFor(() => console.state().state === 'login-prompt');
+    expect(console.state()).toEqual({ state: 'login-prompt', host: 'raspberrypi' });
+    expect(console.lines()).toContain('[    0.000000] Booting Linux on physical CPU 0x0');
+    expect(console.lines()).toContain('[  OK  ] Started Serial Getty on ttyAMA0.');
+  });
+
+  it('finds a prompt that arrives split across two writes with no newline', async () => {
+    const console = start('printf "raspberry"; sleep 0.2; printf "pi login: "; sleep 30');
+    await waitFor(() => console.state().state === 'login-prompt');
+    expect(console.state()).toEqual({ state: 'login-prompt', host: 'raspberrypi' });
+  });
+
+  it('reports a panic as a failure, never as a prompt', async () => {
+    const console = start(
+      'printf "[    1.9] Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(179,2)\\n"\nsleep 30',
+    );
+    await waitFor(() => console.state().state === 'failed');
+    const state = console.state();
+    expect(state.state).toBe('failed');
+    if (state.state === 'failed') expect(state.why).toContain('Unable to mount root fs');
+    expect(console.lines().some((l) => l.includes('login:'))).toBe(false);
+  });
+
+  it('reports an exit before a prompt as exited, with the code', async () => {
+    const console = start('printf "QEMU: terminating on signal 15\\n"\nexit 3');
+    const state = await console.done;
+    expect(state).toEqual({ state: 'exited', code: 3, signal: null });
+  });
+
+  it('reports a program that cannot be started instead of throwing', async () => {
+    const console = startBootConsole({ command: '/nonexistent/qemu-system-aarch64', args: [] });
+    live.push(console);
+    const state = await console.done;
+    expect(state.state).toBe('failed');
+    if (state.state === 'failed') expect(state.why).toContain('could not be started');
+    expect(await console.stop()).toBe(state);
+  });
+
+  it('notifies line and state listeners, and stops notifying after unsubscribe', async () => {
+    const console = start('printf "one\\ntwo\\n"\nsleep 30');
+    const lines: string[] = [];
+    const states: string[] = [];
+    const offLine = console.onLine((line) => lines.push(line));
+    console.onState((state) => states.push(state.state));
+    await waitFor(() => lines.length >= 2);
+    offLine();
+    await console.stop();
+    expect(lines.slice(0, 2)).toEqual(['one', 'two']);
+    expect(states).toContain('booting');
+    expect(states).toContain('exited');
+  });
+});
+
+describe('stopping', () => {
+  it('kills a running board and leaves no process behind', async () => {
+    const console = start('printf "booting\\n"\nexec sleep 60');
+    await waitFor(() => console.lines().length > 0);
+    const pid = console.pid();
+    expect(isGone(pid)).toBe(false);
+    const state = await console.stop();
+    expect(state.state).toBe('exited');
+    expect(console.state().state).toBe('exited');
+    await waitFor(() => isGone(pid), 2000);
+    expect(isGone(pid)).toBe(true);
+  });
+
+  it('escalates to SIGKILL when the board ignores SIGTERM', async () => {
+    const console = start('trap "" TERM\nprintf "stubborn\\n"\nsleep 60', { stopTimeoutMs: 150 });
+    await waitFor(() => console.lines().length > 0);
+    const started = Date.now();
+    const state = await console.stop();
+    expect(state.state).toBe('exited');
+    // It had to wait out the grace period, so the kill was the escalated one.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(140);
+  });
+
+  it('is idempotent and safe after the board already exited', async () => {
+    const console = start('exit 0');
+    await console.done;
+    const first = await console.stop();
+    const second = await console.stop();
+    expect(first).toEqual(second);
+    expect(first.state).toBe('exited');
+  });
+
+  it('stops the process of a board that already failed, and keeps the failure as the last word', async () => {
+    const console = start('printf "Kernel panic - not syncing: No working init found.\\n"\nsleep 60');
+    await waitFor(() => console.state().state === 'failed');
+    const pid = console.pid();
+    expect(isGone(pid)).toBe(false);
+    const state = await console.stop();
+    // The process is gone, but what the user needs to read is still the panic, not "exited".
+    expect(state.state).toBe('failed');
+    await waitFor(() => isGone(pid), 2000);
+    expect(isGone(pid)).toBe(true);
+  });
+});
