@@ -1,4 +1,5 @@
 import { makeEB } from '../services/editorBarStrings';
+import { ESTIMATED_BYTES, flashPercent } from './flashEstimate';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -116,11 +117,8 @@ export const SyntaxCodeEditor: React.FC<Props> = ({
   const diffLines = useMemo(() => (showDiff && activePending ? fullDiff(activePending.before, activePending.after) : []), [showDiff, activePending]);
   const marks = new Set(activeFile ? aiMarks?.[pathOf(activeFile.name)] ?? [] : []);
 
-  const estimatedBytes = useMemo(() => Math.max(1240, content.length * 14), [content.length]);
-  // A capacity of zero has no percentage: dividing by it produced a real-looking "1.2 KB / 0 KB (99%)" for a board
-  // nothing defines, and any board with no flash to speak of would print the same invented number.
-  const flashCapacity = boardDef.flashKb * 1024;
-  const flashPct = flashCapacity > 0 ? Math.min(99, Math.max(1, Math.round((estimatedBytes / flashCapacity) * 100))) : null;
+  const estimatedBytes = useMemo(() => ESTIMATED_BYTES(content.length), [content.length]);
+  const flashPct = flashPercent(estimatedBytes, boardDef.flashKb);
 
   const syncScroll = () => {
     const ta = textareaRef.current;
