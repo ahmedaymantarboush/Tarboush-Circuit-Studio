@@ -236,3 +236,37 @@ describe('a nested read names the whole path', () => {
     expect(r.notices.join('|')).toContain('os.path.join: reading it returned 0');
   });
 });
+
+// The reprs MicroPython prints, taken from the interpreter's own print code rather than from what looks right, all read
+// 2026-12-09/10: py/objmodule.c module_print prints "<module '%s'>" ("<module '%s' from '%s'>" only when the module has
+// __file__, which a firmware module does not); py/objtype.c prints "<class '%q'>". Before this, print(machine) printed
+// [object Object] with nothing on the Sim bus (row fw-mpy-print-of-a-module-object-shows-js-repr).
+describe('printing a module or a class prints what a board prints', () => {
+  it('print(machine) is <module machine> on a Pico W and an ESP32-S3', () => {
+    for (const board of [PICO_W, 'esp32-s3']) {
+      const r = run(board, 'import machine\nprint(machine)');
+      expect(r.out, board).toEqual(["<module 'machine'>"]);
+      expect(r.notices, board).toEqual([]);
+    }
+  });
+
+  it('print(machine.Pin) is the class repr', () => {
+    for (const board of [PICO_W, 'esp32-s3']) {
+      const r = run(board, 'import machine\nprint(machine.Pin)');
+      expect(r.out, board).toEqual(["<class 'Pin'>"]);
+      expect(r.notices, board).toEqual([]);
+    }
+  });
+
+  it('print(network) and print(time) are their module reprs', () => {
+    const r = run(PICO_W, 'import network\nimport time\nprint(network)\nprint(time)');
+    expect(r.out).toEqual(["<module 'network'>", "<module 'time'>"]);
+    expect(r.notices).toEqual([]);
+  });
+
+  it('an f-string and a list show the same repr, not the JS one', () => {
+    const r = run(PICO_W, 'import machine\nprint(f"{machine}")\nprint([machine])');
+    expect(r.out).toEqual(["<module 'machine'>", "[<module 'machine'>]"]);
+    expect(r.notices).toEqual([]);
+  });
+});
