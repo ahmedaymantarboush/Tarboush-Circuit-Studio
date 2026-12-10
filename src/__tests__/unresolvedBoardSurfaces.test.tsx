@@ -236,6 +236,28 @@ describe('the surfaces around an unresolved board', () => {
     }
   });
 
+  it('says no board is on the network when every board is undefined', async () => {
+    // The gateway's empty-state sentence had no case. The modal is rendered with the same filter App applies to its boards.
+    const { IotGatewayModal } = await import('../components/IotGatewayModal');
+    const { getBoardDefinition } = await import('../catalog/mcuCatalog');
+    const boards: any[] = [{ id: 'b1', boardKind: 'no-such-board' }];
+    const shown = boards.filter((b) => !getBoardDefinition(b.boardKind, [], b.revision).unresolved);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = ReactDOM.createRoot(container);
+    try {
+      await act(async () => { root.render(React.createElement(IotGatewayModal, { boards: shown, protocolEvents: [], onClose: () => {} })); });
+      const text = container.textContent ?? '';
+      expect(text).toContain('Connected Boards (0)');
+      expect(text).toContain('No board that exists is on this network. A board whose kind nothing defines has no address.');
+      expect(text).not.toContain('192.168.4.');
+      expect(text).not.toContain('no-such-board');
+    } finally {
+      await act(async () => { root.unmount(); });
+      container.remove();
+    }
+  });
+
   it('draws no control that configures a board, and a defined board keeps every one of them', async () => {
     // The mechanical rule: an unresolved board draws no control that configures a board. Each label below is a control
     // that acts on the board - firmware, language, libraries, datasheet, Wi-Fi, SDK, virtual flash, pins, arduino-cli.
