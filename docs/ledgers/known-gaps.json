@@ -2886,12 +2886,12 @@
     {
       "id": "fw-i2c-reattach-resets-local-device-state",
       "area": "engine",
-      "summary": "Attaching or detaching a host-backed I2C device mid-run resets every local I2C model on the board. esp32sim_i2c_attach and esp32sim_i2c_detach call reattach_devices, which runs clear_i2c_devices and then attach_board_devices, and attach_board_devices builds fresh local models (Ina226::new, Tcs34725::new and the rest, esp-soc/src/board.rs:553 on) and re-applies gpio waveform and input levels. So a sketch that has configured a local part (a register written, a conversion started, an address changed) loses that state when the page attaches or detaches an unrelated host device on the same board, and nothing says so. Found by Reviewer B on 2026-12-10 reading patch 0011 against the pinned engine source. The behaviour is pinned as it stands by a case in the patch (reattach_tests in esp32s3/src/bus.rs), so it cannot change silently before this row is closed; that pin goes red when the reset is fixed. Linux only: Windows, macOS and real hardware UNVERIFIED.",
+      "summary": "Attaching or detaching a host-backed I2C device mid-run resets every local I2C model on the board. esp32sim_i2c_attach and esp32sim_i2c_detach call reattach_devices, which runs clear_i2c_devices and then attach_board_devices, and attach_board_devices builds fresh local models (Ina226::new, Tcs34725::new and the rest, esp-soc/src/board.rs:553 on) and re-applies gpio waveform and input levels. So a sketch that has configured a local part (a register written, a conversion started, an address changed) loses that state when the page attaches or detaches an unrelated host device on the same board, and nothing says so. Found by Reviewer B on 2026-12-10 reading patch 0011 against the pinned engine source. The behaviour is pinned by a test the patch adds, `reattaching_devices_rebuilds_every_local_i2c_model` in `configurable_tests` in esp-soc/src/board.rs, which asserts it as it stands. That test is not run by any gate part today (esp-soc's test target is compiled, not executed), so until the gate runs it the behaviour can change without a red test, and the test cannot go red when the reset is fixed. Linux only: Windows, macOS and real hardware UNVERIFIED.",
       "severity": "low",
       "status": "open",
       "owner": "engine",
       "evidence": "engines/esp32sim/patches/0011-wasm-i2c-host-hook-abi.patch",
-      "nextStep": "Attaching or detaching one device must not reset the other local I2C models on the board; test first, and the pin added now must go red when it is fixed.",
+      "nextStep": "Attaching or detaching one device must not reset the other local I2C models on the board. The test that pins it today, `reattaching_devices_rebuilds_every_local_i2c_model` in esp-soc/src/board.rs, is not run by any gate part, so a fix has to wire that test target in first or the pin cannot go red when the reset is fixed; test first, and see engine-gate-compiles-esp-soc-and-wasm-but-runs-neither for the gap that stops it running.",
       "added": "2026-12-10"
     },
     {
@@ -2903,6 +2903,17 @@
       "owner": "engine",
       "evidence": "engines/esp32sim/patches/0011-wasm-i2c-host-hook-abi.patch",
       "nextStep": "Make the park describe the segment the command list will clock, not the FIFO at park time: either refuse to park and raise a notice when the command list names more write bytes than the FIFO holds, or read the count from the command list and take the bytes as they are pushed. Test first from the engine: a command list of three write bytes with two in the FIFO must not hand the host a two-byte transaction, and a mutant that keeps the FIFO snapshot must go red.",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "engine-gate-compiles-esp-soc-and-wasm-but-runs-neither",
+      "area": "engine",
+      "summary": "The engine part of the gate compiles esp-soc and wasm but never executes their test targets, so a test in either crate passes nowhere. Measured on 489786c43 against patch 0011, from the patch's own added test markers: the patch adds 17 `#[test]` cases, seven run, all in esp-periph/src/i2c.rs, and ten run nowhere. The ten are six in esp-soc/src/i2c_hook.rs, one in esp-soc/src/board.rs (reattaching_devices_rebuilds_every_local_i2c_model) and three in wasm/src/i2c.rs, among them an_answer_reaches_only_the_controller_whose_request_it_answers, the only test of the multi-controller routing and the regression test for the second defect patch 0011 fixed. esp-soc appears in the engine log only as `Compiling`, its test target is never executed, and none of the four gate logs names any of the ten. Found by Reviewer B on 2026-12-10 from the gate logs. Linux only: Windows, macOS and real hardware UNVERIFIED.",
+      "severity": "high",
+      "status": "open",
+      "owner": "engine",
+      "evidence": "engines/esp32sim/patches/0011-wasm-i2c-host-hook-abi.patch",
+      "nextStep": "Run esp-soc's and wasm's test targets as part of the engine gate part, and tee the driver's head and tree line into each part's log so a log is bound to its sha by its own bytes. That is a gate-tooling change with its own branch, gate and review, not a ride on the I2C branch. Until it lands, no row may claim that a pin in those two crates runs in the gate.",
       "added": "2026-12-10"
     }
   ]
