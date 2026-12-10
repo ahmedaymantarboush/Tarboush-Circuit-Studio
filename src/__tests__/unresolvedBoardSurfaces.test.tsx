@@ -125,6 +125,9 @@ describe('the surfaces around an unresolved board', () => {
     // The mechanical rule: an unresolved board draws no control that configures a board. Each label below is a control
     // that acts on the board - firmware, language, libraries, datasheet, Wi-Fi, SDK, virtual flash, pins, arduino-cli.
     const CONFIGURING = [/Load firmware/, /Send to real board/, /^Libraries$/, /^Datasheets$/, /Build \(\.ino\)/, /Auto-Code/, /^Libs \(/, /\.HEX \/ Bin/, /Virtual FS/];
+    // The selected-board bar's uploader and datasheet only render once a board is selected, so they are asserted absent
+    // for the unresolved board alone; a presence check for arduino-uno would need the board clicked first.
+    const SELECTED_BOARD_ONLY = [/^Datasheet$/];
     // Not in the list, and named here so the omission is a decision rather than an oversight: the canvas "Pins" button
     // lists the pins of everything drawn, and the resistor on this canvas still has two. It configures no board.
     const mount = async (kind: string) => {
@@ -141,7 +144,7 @@ describe('the surfaces around an unresolved board', () => {
     try {
       const text = document.body.textContent ?? '';
       const unLabels = labels(un.container);
-      for (const re of CONFIGURING) {
+      for (const re of [...CONFIGURING, ...SELECTED_BOARD_ONLY]) {
         expect(unLabels.some((l) => re.test(l)), `drawn for an unresolved board: ${re}`).toBe(false);
         expect(text, `drawn for an unresolved board: ${re}`).not.toMatch(re);
       }

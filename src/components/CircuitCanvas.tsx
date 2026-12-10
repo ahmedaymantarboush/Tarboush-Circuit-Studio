@@ -778,6 +778,10 @@ export const CircuitCanvas: React.FC<Props> = ({
                 <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--warning-fg)', alignSelf: 'center', marginRight: 2 }}>
                   {selectedBoard.id}
                 </span>
+                {/* Selected-board bar: no uploader and no datasheet for a board nothing defines. Remove stays - it is the
+                    recovery. */}
+                {!getBoardDefinition(selectedBoard.boardKind, customBoards, selectedBoard.revision).unresolved && (
+                <>
                 <button className="btn btn-sm btn-primary" onClick={() => onOpenHexUpload(selectedBoard.id)}>
                   <Upload size={12} /> .HEX
                 </button>
@@ -790,6 +794,8 @@ export const CircuitCanvas: React.FC<Props> = ({
                 >
                   <BookOpen size={12} /> {t('barDatasheet')}
                 </button>
+                </>
+                )}
                 <button className="btn btn-sm btn-danger" onClick={() => onDeleteNode(selectedBoard.id)} title={t('tipRemoveBoard')}>
                   <Trash2 size={12} />
                 </button>
