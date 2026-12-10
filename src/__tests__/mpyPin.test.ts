@@ -114,3 +114,40 @@ describe('machine.ADC', () => {
     expect(run(S3, 'a = ADC(Pin(4))\na.atten(3)\nprint(1)').notices.join('|')).toMatch(/ADC\.atten\(\): the simulator did not model this fully/);
   });
 });
+
+// What the board prints for a Pin instance, from each port's own print function: rp2's machine_pin_print prints the board pin
+// name and bare mode words ("Pin(%q, mode=%q"), esp32's (ESP-IDF 5.5 and later) prints the gpio number and qualifies the mode
+// and pull with "Pin." (", mode=%q.%q", ", pull=%q.%q"). Before this, print(p) printed [object Object] with nothing on the Sim
+// bus and repr(p), str(p) and f"{p}" each printed an empty line under their own not-modelled notice (measured 2026-12-10).
+describe('a Pin instance prints what the board prints', () => {
+  const PW = 'rp2040-pico-w';
+  const S3B = 'esp32-s3-devkitc-1';
+  it('rp2 prints the board pin name and the bare mode word', () => {
+    expect(run(PW, 'p = Pin(25)\nprint(p)')).toMatchObject({ out: ['Pin(GPIO25, mode=IN)'], notices: [] });
+    expect(run(PW, 'p = Pin(15, Pin.OUT)\nprint(p)')).toMatchObject({ out: ['Pin(GPIO15, mode=OUT)'], notices: [] });
+  });
+  it('rp2 prints the pull the pad holds, unqualified', () => {
+    expect(run(PW, 'p = Pin(14, Pin.IN, Pin.PULL_UP)\nprint(p)')).toMatchObject({ out: ['Pin(GPIO14, mode=IN, pull=PULL_UP)'], notices: [] });
+  });
+  it('esp32 prints the gpio number and qualifies the mode and pull with Pin.', () => {
+    expect(run(S3B, 'p = Pin(25)\nprint(p)')).toMatchObject({ out: ['Pin(25, mode=Pin.IN)'], notices: [] });
+    expect(run(S3B, 'p = Pin(25, Pin.OUT)\nprint(p)')).toMatchObject({ out: ['Pin(25, mode=Pin.OUT)'], notices: [] });
+    expect(run(S3B, 'p = Pin(4, Pin.IN, Pin.PULL_UP)\nprint(p)')).toMatchObject({ out: ['Pin(4, mode=Pin.IN, pull=Pin.PULL_UP)'], notices: [] });
+  });
+  it('the repr reads the pin when it prints, so init() shows the new mode', () => {
+    expect(run(PW, 'p = Pin(15)\nprint(p)\np.init(Pin.OUT)\nprint(p)').out).toEqual(['Pin(GPIO15, mode=IN)', 'Pin(GPIO15, mode=OUT)']);
+  });
+  it('repr(), str(), the f-string field and a list all print it the same way', () => {
+    expect(run(PW, 'p = Pin(25)\nprint(repr(p))\nprint(str(p))\nprint(f"{p}")\nprint([p])').out)
+      .toEqual(['Pin(GPIO25, mode=IN)', 'Pin(GPIO25, mode=IN)', 'Pin(GPIO25, mode=IN)', '[Pin(GPIO25, mode=IN)]']);
+  });
+  it('no marker name on the instance reads back a repr: it answers what any unknown member answers', () => {
+    // the repr is in a WeakMap, so there is no member to read; the answer matches the control read of a name nothing defines.
+    // (A Pin instance answers an unknown member with a silent 0, which is the pre-existing instance fall-through and its own
+    // shape, not something this repr introduced: the point here is that __pyRepr gives the same answer as __nope.)
+    const marker = run(PW, 'p = Pin(25)\nprint(p.__pyRepr)');
+    const control = run(PW, 'p = Pin(25)\nprint(p.__nope)');
+    expect(marker).toEqual(control);
+    expect(marker.out).toEqual(['0']);
+  });
+});

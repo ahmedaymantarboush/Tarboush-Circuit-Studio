@@ -2199,6 +2199,8 @@ const pyStrRepr = (s: string): string => {
 const MPY_NATIVE_REPR = new WeakMap<object, () => string>();
 const mpyNativeReprOf = (v: any): string | undefined => (v && typeof v === 'object' ? MPY_NATIVE_REPR.get(v)?.() : undefined);
 const mpyNativeReprSet = <T extends object>(v: T, text: string): T => { MPY_NATIVE_REPR.set(v, () => text); return v; };
+// A repr that has to be read when it is printed rather than when the object was made: a Pin prints the mode and pull it holds now.
+const mpyNativeReprSetFn = <T extends object>(v: T, fn: () => string): T => { MPY_NATIVE_REPR.set(v, fn); return v; };
 const pyRepr = (v: any, depth = 0, seen: any[] = [], budget = { n: 0 }): string => {
   if (typeof v === 'string') return pyStrRepr(v);
   const nativeRepr = mpyNativeReprOf(v);
@@ -5914,6 +5916,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return { pos, kw };
   }
 
+  /** What the board prints for a Pin instance, from each port's own print function: rp2's machine_pin_print prints the board pin
+   * name and bare mode words, `Pin(GPIO25, mode=IN)` with `, pull=PULL_UP` when the pad is pulled up; esp32's (ESP-IDF 5.5 and
+   * later, which is what the vendored engine tracks) prints the gpio number and qualifies the mode and pull with `Pin.`, as
+   * `Pin(25, mode=Pin.IN, pull=Pin.PULL_UP)`. The pull is the live pad state, not what the constructor was asked for. */
+  private mpyPinReprText(gpio: number): string {
+    const d = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
+    const mode = d?.mode === 'output' ? 'OUT' : 'IN';
+    const pull = d?.mode === 'input_pullup' ? 'PULL_UP' : undefined;
+    if (/^RP(2040|2350)/.test(this.boardDef.cpu)) return `Pin(GPIO${gpio}, mode=${mode}${pull ? `, pull=${pull}` : ''})`;
+    return `Pin(${gpio}, mode=Pin.${mode}${pull ? `, pull=Pin.${pull}` : ''})`;
+  }
+
   /** The level of a pin as machine.Pin.value() reports it: an output pin reads back what it drives. */
   private mpyPinLevel(gpio: number): number {
     const d = this.pinDrives[`${this.board.id}:GPIO${gpio}`];
@@ -5950,7 +5964,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (ctor === 'Pin') {
         const gpio = this.pinNumber(pos[0] ?? kw.id);
         this.mpyPinConfig(gpio, pos.slice(1), kw, 'Pin()');
-        return { v: { __pyPin: gpio } };
+        // the repr is read at print time, so a pin that Pin.init() reconfigures prints its new mode
+        return { v: mpyNativeReprSetFn({ __pyPin: gpio }, () => this.mpyPinReprText(gpio)) };
       }
       const gpio = Number(pos[0]?.__pyPin ?? pos[0] ?? 2);
       const pwm: any = { __pyPwm: gpio };
