@@ -299,3 +299,21 @@ describe('the repr of a module or a class cannot be read back as a member', () =
     }
   });
 });
+
+// The same repr spelled three ways: repr(), str() and the %s format all print what the board prints for a module and a
+// class. Before this each of the three printed an empty line under its own "not modelled" notice (measured 2026-12-10 on
+// 52c22917b, rp2040-pico-w). format() is NOT here: the engine has no format builtin at all, which is its own row.
+describe('repr(), str() and %s print a module and a class as the board does', () => {
+  it('repr and str of a module and of a class', () => {
+    for (const board of [PICO_W, 'esp32-s3-devkitc-1']) {
+      const r = run(board, 'import machine\nprint(repr(machine))\nprint(str(machine))\nprint(repr(machine.Pin))\nprint(str(machine.Pin))');
+      expect(r.out, board).toEqual(["<module 'machine'>", "<module 'machine'>", "<class 'Pin'>", "<class 'Pin'>"]);
+      expect(r.notices, board).toEqual([]);
+    }
+  });
+  it('the percent-s format of a module', () => {
+    const r = run(PICO_W, 'import machine\nprint("%s" % machine)\nprint("%s" % machine.Pin)');
+    expect(r.out).toEqual(["<module 'machine'>", "<class 'Pin'>"]);
+    expect(r.notices).toEqual([]);
+  });
+});

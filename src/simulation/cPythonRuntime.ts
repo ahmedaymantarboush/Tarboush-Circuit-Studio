@@ -2106,7 +2106,8 @@ function pyPercentFormat(fmt: string, args: any[]): FmtResult {
     let r: FmtResult;
     if (t === 's' || t === 'r' || t === 'a') {
       if (t !== 's') return { err: 'the %r and %a codes are not modelled' };
-      const text = typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v === undefined ? 'None' : isPyList(v) ? pyRepr(v) : typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? String(v) : undefined;
+      const nativeRepr = mpyNativeReprOf(v);
+      const text = nativeRepr !== undefined ? nativeRepr : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v === undefined ? 'None' : isPyList(v) ? pyRepr(v) : typeof v === 'boolean' ? (v ? 'True' : 'False') : typeof v === 'number' ? String(v) : undefined;
       if (text === undefined) return { err: 'this value cannot be formatted with %s here' };
       if (typeof v === 'number' && !Number.isInteger(v) && (Math.abs(v) < 1e-4 || Math.abs(v) >= 1e16)) return { err: 'a float this small or large prints in exponent form, which is not modelled' };
       r = pyFormatField(text, (flags.includes('-') ? '<' : '>') + (w ?? '') + (p !== undefined ? '.' + p : ''), '');
@@ -8710,7 +8711,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (name === '__mconst' && this.languageMode === 'micropython') return args[0] === 1 ? Infinity : NaN; // math.inf and math.nan
     if (name === 'str' && this.languageMode === 'micropython' && !this.functions.has('str') && args.length <= 1) {
       const v = args[0];
-      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : v instanceof PyTuple ? v.toString() : v instanceof PyRange ? v.toString() : typeof v === 'number' ? mpyNumText(v) : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
+      return args.length === 0 ? '' : typeof v === 'string' ? v : v instanceof CChar ? String.fromCharCode(v.num()) : v instanceof PyException ? v.msg : v === undefined ? 'None' : typeof v === 'boolean' ? (v ? 'True' : 'False') : isPyList(v) ? pyRepr(v) : v instanceof PyTuple ? v.toString() : v instanceof PyRange ? v.toString() : typeof v === 'number' ? mpyNumText(v) : v && typeof v === 'object' && mpyNativeReprOf(v) !== undefined ? mpyNativeReprOf(v) as string : v && typeof v === 'object' && (v as any).__pyCls !== undefined ? this.pyStrOf(v) : this.libcFail('str', 'str() of this value is not modelled; an empty text was returned', '');
     }
     if (Object.prototype.hasOwnProperty.call(PY_EXC_PARENT, name) && this.languageMode === 'micropython' && !this.functions.has(name)) {
       const t = (a: any): string => (typeof a === 'string' ? a : a instanceof CChar ? String.fromCharCode(a.num()) : a === undefined ? 'None' : isPyList(a) ? pyRepr(a) : String(a));
@@ -9150,6 +9151,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         if (isPyList(v) || v === undefined || v instanceof PyBytes) return pyRepr(v);
         if (v instanceof PyRange) return v.toString(); // python3's repr of a range is the same text str gives
         if (v instanceof PyTuple) return v.toString(); // a tuple's repr is the same text str gives, nested items included
+        // a modelled native object (a module, a class) reprs as the board prints it: repr(machine) is <module 'machine'>
+        const nativeRepr = mpyNativeReprOf(v);
+        if (nativeRepr !== undefined) return nativeRepr;
         return this.libcFail('repr', 'repr() of this value is not modelled; an empty text was returned', '');
       }
     }
