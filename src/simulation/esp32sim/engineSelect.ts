@@ -38,10 +38,10 @@ const CHIP_LABEL: Record<RomChip, string> = { esp32s3: 'ESP32-S3', esp32: 'class
 export function setEsp32simRom(chip: RomChip, bytes: Uint8Array | null): void { if (chip === 'esp32s3' || chip === 'esp32') roms[chip] = bytes instanceof Uint8Array && bytes.length > 0 ? bytes : null; }
 export function getEsp32simRom(chip: string): Uint8Array | null { return chip === 'esp32s3' || chip === 'esp32' ? roms[chip] : null; }
 export function romChipFor(kind: string): RomChip | null { return Object.prototype.hasOwnProperty.call(ROM_KINDS, kind) ? ROM_KINDS[kind] : null; }
-/** Why a ROM is absent, per chip, kept only to word the Sim notice. 'old-desktop': the bridge has no ROM call. 'missing': the call failed or returned nothing usable. */
-export type RomIssue = 'missing' | 'old-desktop';
+/** Why a ROM is absent, per chip, kept only to word the Sim notice. 'old-desktop': the bridge has no ROM call. 'missing': the call failed or returned nothing usable. 'not-served': the page's own server does not publish this ROM, which is a deployment fault and not a bad file. */
+export type RomIssue = 'missing' | 'old-desktop' | 'not-served';
 const romIssues: Record<RomChip, RomIssue> = { esp32s3: 'missing', esp32: 'missing' };
-export function setEsp32simRomIssue(chip: RomChip, i: RomIssue): void { romIssues[chip] = i === 'old-desktop' ? 'old-desktop' : 'missing'; }
+export function setEsp32simRomIssue(chip: RomChip, i: RomIssue): void { romIssues[chip] = i === 'old-desktop' ? 'old-desktop' : i === 'not-served' ? 'not-served' : 'missing'; }
 /** True when this kind has an engine row: a SUPPORTED_KINDS member, or a ROM kind. Exported so a test can enumerate the catalog. */
 export const esp32simKindHasRow = (kind: string): boolean => SUPPORTED_KINDS.has(kind) || romChipFor(kind) !== null;
 const kindServed = (kind: string): boolean => {
@@ -85,7 +85,12 @@ export function esp32RomFallbackReason(kind: string): string | null {
   if (!status.installed || romChipFor(kind) === null || SUPPORTED_KINDS.has(kind)) return null;
   const chip = romChipFor(kind);
   if (chip === null || getEsp32simRom(chip) !== null) return null;
-  return romIssues[chip] === 'old-desktop' ? `this desktop build cannot supply the ${CHIP_LABEL[chip]} ROM` : `the pinned ${CHIP_LABEL[chip]} ROM is missing or failed its check`;
+  // Three faults, three sentences: a desktop build too old to have the call, a file that is there and wrong, and a server
+  // that never published the ROM. The last one is a deployment fault, and it is worded as one: there is nothing to press.
+  const issue = romIssues[chip];
+  if (issue === 'old-desktop') return `this desktop build cannot supply the ${CHIP_LABEL[chip]} ROM`;
+  if (issue === 'not-served') return `the ${CHIP_LABEL[chip]} ROM for this board is not on the server that served this page`;
+  return `the pinned ${CHIP_LABEL[chip]} ROM is missing or failed its check`;
 }
 /** One Sim notice when the engine was chosen for a ROM kind but its runner could not start. Never throws; fixed words, no host data. */
 export function noticeEsp32StartStopped(board: TcsBoard, def: BoardDefinition, callbacks: PeripheralBusCallbacks): void {

@@ -54,6 +54,9 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
     try {
       const r = call ? await call() : null;
       if (isRec(r) && r.ok === true && isRec(r.data) && r.data.rom instanceof Uint8Array && r.data.rom.length > 0) setEsp32simRom(chip, r.data.rom);
+      // A bridge that knows why it has no ROM says so: the served-asset bridge can tell a file the server does not publish
+      // from one that is there and wrong, and those are two different faults with two different sentences.
+      else if (isRec(r) && r.romIssue === 'not-served') setEsp32simRomIssue(chip, 'not-served');
     } catch { setEsp32simRom(chip, null); }
   }
   setEsp32simStatus({ installed: true, commit: String(st.commit ?? ''), license: String(st.license ?? ''), accuracyLabel: typeof st.accuracyLabel === 'string' ? st.accuracyLabel : undefined });

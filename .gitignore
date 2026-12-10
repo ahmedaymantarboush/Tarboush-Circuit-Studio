@@ -7,6 +7,9 @@ release/
 *.log
 *.tsbuildinfo
 
+# Published esp32sim engine and mask ROMs (regenerated from the pin by scripts/esp32simAssets.mjs, never committed)
+public/esp32sim/
+
 # Local tooling artifacts
 craft.json
 feed.json

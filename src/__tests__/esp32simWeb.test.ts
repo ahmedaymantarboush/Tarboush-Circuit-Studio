@@ -123,11 +123,15 @@ describe('storage path matcher', () => {
 describe('startup bridge choice', () => {
   const desk = { status: async () => ({ ok: true }), engine: async () => ({ ok: true }) };
   const f = (async () => ({ ok: true, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) })) as never;
-  it('prefers the desktop bridge, then the loopback web bridge, then nothing', () => {
+  it('prefers the desktop bridge, then the loopback web bridge, then the assets the page was served with', () => {
     expect(pickBridge({ tarboushDesktop: { esp32sim: desk }, location: { protocol: 'http:', hostname: 'localhost' }, fetch: f })).toBe(desk);
     const w = pickBridge({ location: { protocol: 'http:', hostname: 'localhost' }, fetch: f });
     expect(w).toBeDefined(); expect(w).not.toBe(desk);
-    expect(pickBridge({ location: { protocol: 'https:', hostname: 'example.com' }, fetch: f })).toBeUndefined();
+    // A page served from anywhere else gets the engine and ROMs published beside it rather than nothing. With no fetch there
+    // is no page to read, and that is the only case left with no bridge.
+    const served = pickBridge({ location: { protocol: 'https:', hostname: 'example.com' }, fetch: f });
+    expect(served).toBeDefined(); expect(served).not.toBe(desk); expect(served).not.toBe(w);
+    expect(pickBridge({ location: { protocol: 'https:', hostname: 'example.com' } })).toBeUndefined();
   });
 });
 

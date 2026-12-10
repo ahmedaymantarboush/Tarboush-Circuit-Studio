@@ -2,6 +2,7 @@
 // activateEsp32sim does not know the difference. Used ONLY when the page is served from a loopback host and the desktop
 // bridge is absent; any failure answers { ok: false } and the board stays on the built-in executor.
 import type { Esp32simBridge } from './register';
+import { createServedBridge } from './servedAssets';
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 type FetchLike = (url: string, init?: { cache?: 'no-store'; credentials?: 'omit' }) => Promise<{ ok: boolean; json(): Promise<unknown>; arrayBuffer(): Promise<ArrayBuffer> }>;
@@ -28,7 +29,11 @@ export function createWebBridge(loc: { protocol: string; hostname: string } | un
   };
 }
 
-/** Desktop bridge first (it is the verified Electron path); otherwise the loopback web bridge; otherwise none. */
+/**
+ * Desktop bridge first (it is the verified Electron path); otherwise the loopback web bridge; otherwise the assets this
+ * page's own server publishes under /esp32sim/. The third is what a built copy of the app has: no Electron, no loopback,
+ * and the engine and ROMs served beside the page. Each bridge checks its own files before anything runs.
+ */
 export function pickBridge(g: { tarboushDesktop?: { esp32sim?: Esp32simBridge }; location?: { protocol: string; hostname: string }; fetch?: FetchLike }): Esp32simBridge | undefined {
-  return g.tarboushDesktop?.esp32sim ?? createWebBridge(g.location, g.fetch);
+  return g.tarboushDesktop?.esp32sim ?? createWebBridge(g.location, g.fetch) ?? createServedBridge(g.fetch);
 }
