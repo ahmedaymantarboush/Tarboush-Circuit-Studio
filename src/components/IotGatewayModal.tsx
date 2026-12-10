@@ -44,6 +44,11 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
 
             <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
               <div style={{ fontWeight: 700, marginBottom: 6 }}>Connected Boards ({boards.length})</div>
+              {boards.length === 0 && (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  No board that exists is on this network. A board whose kind nothing defines has no address.
+                </div>
+              )}
               {boards.map((b, idx) => (
                 <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0' }}>
                   <span>{b.id} ({b.boardKind})</span>

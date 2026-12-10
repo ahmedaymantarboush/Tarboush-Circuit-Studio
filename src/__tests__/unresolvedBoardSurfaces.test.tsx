@@ -121,6 +121,121 @@ describe('the surfaces around an unresolved board', () => {
     }
   });
 
+  it('enumerates the toolbar controls by element, so a title-only control cannot slip past a label audit', async () => {
+    // A label audit reads textContent, and the Wi-Fi button in the toolbar has none: its only name is a title attribute.
+    // This case walks the elements instead and compares the set drawn for an unresolved board against the set drawn for
+    // arduino-uno, so a control that appears or disappears without a test fails here by name. It runs at desktop width
+    // and again at phone width, because the compact toolbar draws a different set of buttons.
+    const key = (b: Element) => {
+      const el = b as HTMLElement;
+      return (el.getAttribute('title') || el.getAttribute('aria-label') || (el.textContent ?? '').trim() || el.tagName.toLowerCase());
+    };
+    const keysIn = (root: ParentNode, sel: string) => [...root.querySelectorAll(sel)].map(key).sort();
+    const width = (w: number) => {
+      Object.defineProperty(window, 'innerWidth', { value: w, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+    };
+    const mount = async (kind: string) => {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ project: projectWithKind(kind), savedAt: Date.now() }));
+      window.location.hash = '';
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200 }));
+      const r = await renderApp();
+      return { ...r, fetchSpy };
+    };
+    const menu = async (c: HTMLElement, label: string) => {
+      const btn = [...c.querySelectorAll('.editor-chrome button')].find((b) => (b.textContent ?? '').trim() === label);
+      expect(btn, `menu button ${label}`).toBeTruthy();
+      await act(async () => { btn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+      const k = keysIn(c, '.dropdown-menu button');
+      await act(async () => { btn!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+      return k;
+    };
+    const collect = async (kind: string, w: number, withMenu: boolean) => {
+      width(w);
+      const m = await mount(kind);
+      try {
+        return { chrome: keysIn(m.container, '.editor-chrome button'), tools: withMenu ? await menu(m.container, 'Tools') : [] };
+      } finally {
+        await act(async () => { m.root.unmount(); });
+        m.fetchSpy.mockRestore();
+        localStorage.clear();
+      }
+    };
+    // In a set drawn for one board and not the other.
+    const diff = (a: string[], b: string[]) => a.filter((k) => !b.includes(k)).sort();
+
+    const unDesk = await collect('no-such-board', 1280, true);
+    const unoDesk = await collect('arduino-uno', 1280, true);
+    const unPhone = await collect('no-such-board', 420, false);
+    const unoPhone = await collect('arduino-uno', 420, false);
+    width(1280);
+
+    // The expected difference, written out. A control added to one set without a line here fails the comparison, so this
+    // list is the audit: every entry is a control that acts on the board and is refused when nothing defines it.
+    const EXPECTED_DESKTOP_CHROME = [
+      'Datasheets',
+      'Flash Real Board over WebSerial USB',
+      'Libraries',
+      'Load firmware',
+      'Virtual Wi-Fi & MQTT Gateway',
+    ];
+    const EXPECTED_TOOLS_MENU = [
+      'ESP-IDF sdkconfig Editor...',
+      'Library Manager + .ZIP / .H Upload',
+      'Live Internet Datasheet Browser',
+      'Upload .HEX / .UF2 / .BIN / .ELF...',
+      'Wi-Fi & MQTT IoT Gateway',
+    ];
+    const EXPECTED_PHONE_CHROME = ['Load a firmware file (.hex)'];
+
+    // Nothing is drawn for an unresolved board that is not drawn for a defined one.
+    expect(diff(unDesk.chrome, unoDesk.chrome), 'toolbar controls drawn only for an unresolved board (desktop)').toEqual([]);
+    expect(diff(unDesk.tools, unoDesk.tools), 'Tools menu entries drawn only for an unresolved board').toEqual([]);
+    expect(diff(unPhone.chrome, unoPhone.chrome), 'toolbar controls drawn only for an unresolved board (phone)').toEqual([]);
+    // And the exact set it loses is the set named here, so a control that starts being gated without a line fails too.
+    expect(diff(unoDesk.chrome, unDesk.chrome), 'the desktop controls an unresolved board loses').toEqual(EXPECTED_DESKTOP_CHROME);
+    expect(diff(unoDesk.tools, unDesk.tools), 'the Tools entries an unresolved board loses').toEqual(EXPECTED_TOOLS_MENU);
+    expect(diff(unoPhone.chrome, unPhone.chrome), 'the phone controls an unresolved board loses').toEqual(EXPECTED_PHONE_CHROME);
+  });
+
+  it('puts no board on the gateway network that nothing defines', async () => {
+    // The gateway listed every board in the project and handed each one an address: "b1 (no-such-board) 192.168.4.10"
+    // was a network address for a board that does not exist. The list now skips them, and the header counts what it lists.
+    const p = projectWithKind('arduino-uno');
+    const ghost = JSON.parse(JSON.stringify(p.boards[0]));
+    ghost.id = 'b2';
+    ghost.boardKind = 'no-such-board';
+    delete ghost.unresolvedBoardKind;
+    p.boards = [p.boards[0], ghost];
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ project: p, savedAt: Date.now() }));
+    localStorage.setItem('tcs.tour.done', '1');
+    window.location.hash = '';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200 }));
+    const { container, root } = await renderApp();
+    try {
+      const wifi = [...container.querySelectorAll('.editor-chrome button')].find(
+        (b) => b.getAttribute('title') === 'Virtual Wi-Fi & MQTT Gateway',
+      );
+      expect(wifi, 'the gateway opens from the toolbar for a defined board').toBeTruthy();
+      await act(async () => { wifi!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+      await tick();
+      const card = [...document.querySelectorAll('.modal-card')].find((el) =>
+        (el.textContent ?? '').includes('Connected Boards'),
+      ) as HTMLElement | undefined;
+      expect(card, 'the gateway is open').toBeTruthy();
+      const text = card!.textContent ?? '';
+      expect(text, 'the undefined board is not on the network').not.toContain('no-such-board');
+      expect(text, 'and the count is the boards that exist').toContain('Connected Boards (1)');
+      expect(text, 'the board that exists still has its address').toContain('192.168.4.10');
+    } finally {
+      await act(async () => { root.unmount(); });
+      fetchSpy.mockRestore();
+      localStorage.clear();
+      window.location.hash = '';
+    }
+  });
+
   it('draws no control that configures a board, and a defined board keeps every one of them', async () => {
     // The mechanical rule: an unresolved board draws no control that configures a board. Each label below is a control
     // that acts on the board - firmware, language, libraries, datasheet, Wi-Fi, SDK, virtual flash, pins, arduino-cli.

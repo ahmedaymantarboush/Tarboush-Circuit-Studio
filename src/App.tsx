@@ -2516,9 +2516,10 @@ export function App() {
         />
       )}
 
+      {/* Only boards that exist go on the network: a board nothing defines was given a 192.168.4.x address here. */}
       {showIotModal && (
         <IotGatewayModal
-          boards={project.boards}
+          boards={project.boards.filter((b) => !getBoardDefinition(b.boardKind, customBoards, b.revision).unresolved)}
           protocolEvents={protocolEvents}
           onClose={() => setShowIotModal(false)}
         />

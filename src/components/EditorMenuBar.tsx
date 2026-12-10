@@ -261,9 +261,13 @@ export const EditorMenuBar: React.FC<Props> = ({
           <button className="btn btn-sm btn-primary" onClick={onOpenPicker} title={t('tipAddPart')}>
             <Plus size={12} /> {t('addPart')}
           </button>
+          {/* Same rule in the compact bar: no uploader for a board nothing defines. It has no label beyond its title,
+              which is how it survived a label-based audit. */}
+          {!activeBoardDef?.unresolved && (
           <button className="btn btn-sm" onClick={onOpenHexUpload} title={t('tipHex')}>
             {t('loadFirmware')}
           </button>
+          )}
           <button className="btn btn-sm btn-warning" onClick={onOpenAiStudio} title={t('tipAi')}>
             <Sparkles size={12} /> {t('aiHelp')}
           </button>
@@ -572,9 +576,12 @@ export const EditorMenuBar: React.FC<Props> = ({
             <Usb size={12} /> {t('sendToBoard')}
           </button>
           )}
+          {/* Title-only control: gated here exactly as the Tools menu entry is, because a label-based audit cannot see it. */}
+          {!activeBoardDef?.unresolved && (
           <button className="btn btn-sm" onClick={onOpenIotGateway} title={t('tipIot')}>
             <Wifi size={12} />
           </button>
+          )}
           <button className="btn btn-sm btn-warning" onClick={onOpenAiStudio}>
             <Sparkles size={12} /> {t('aiHelp')}
           </button>
