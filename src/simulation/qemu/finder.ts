@@ -146,11 +146,11 @@ function compareVersions(a: QemuVersion, b: QemuVersion): number {
   return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
 }
 
-/** Does a file exist at this path at all? Separate from "can it run", because the two answers differ. */
+/** Is there a file at this path? A directory is not a program: the user path may be a folder holding one, and an empty or
+ * wrong folder is the ordinary user mistake, so it must read as missing rather than as a program that cannot be run. */
 function exists(path: string): boolean {
   try {
-    statSync(path);
-    return true;
+    return statSync(path).isFile();
   } catch {
     return false;
   }

@@ -2871,6 +2871,39 @@
       "evidence": "src/__tests__/mpyDictHalt.test.ts",
       "nextStep": "A dict or set literal statement sharing a line with another statement must skip only the literal and run the other statement. Test first from python3: print('a'); x = {1: 2} then print('b') must print a then b, and x = {1: 2}; print('a') then print('b') must print a then b, on both sides of the literal. Keep the multi-line shape and the for-over-dict shape green, and make a mutant that skips the whole line again go red. The two same-line tests in src/__tests__/mpyDictHalt.test.ts pin the current dropped-line output and its 'whole line was skipped' notice: 'a dict statement that shares its line with a later statement says the whole line went' at line 60, and 'a dict statement that comes after a statement on the same line says the whole line went, not just the rest' at line 66, both as of b6fef1701; this fix flips both and their expected output and notice wording must change with it.",
       "added": "2026-12-10"
+    },
+    {
+      "id": "pi-qemu-standin-never-runs-a-real-binary",
+      "area": "simulation",
+      "summary": "Every QEMU case in src/__tests__/qemuFinder.test.ts runs a shell stand-in written into a temporary directory, and no real QEMU binary is ever executed on this machine. Two paths are therefore untested: a binary that exists, passes the execute bit and then fails at exec with ENOEXEC (a broken dynamic link, which is the ordinary failure of a half-installed package), and the 10 s timeout on the version call. The suite passes whether or not either behaves as the app assumes.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/__tests__/qemuFinder.test.ts",
+      "nextStep": "On a machine with QEMU installed, run the finder against a real qemu-system-aarch64 and record its answer, then add one case for a truncated or wrong-architecture ELF in a temporary directory (write four bytes of an ELF header, chmod it executable) and assert the unusable state and its reason. Until a real binary is available the timeout path stays untested and this row is the record.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "pi-qemu-version-on-stderr-untested",
+      "area": "simulation",
+      "summary": "The version is read from stdout only, and every stand-in prints its version to stdout, so a QEMU that printed its version to stderr would pass the whole suite and still read as unusable in the app. Upstream QEMU's system/vl.c prints to stdout, checked by the reviewer outside this repo, so the stand-ins are faithful for the shipped QEMU; what is untested is any other build a user might have on PATH.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/finder.ts",
+      "nextStep": "Decide deliberately whether the version parse should read stderr too. If it should, add a stand-in that prints to stderr and make the current code go red first; if it should not, say so in the module comment so the next reader does not have to rediscover that only stdout is read.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "pi-qemu-copyright-line-after-version-untested",
+      "area": "simulation",
+      "summary": "Every stand-in prints exactly one line, so the claim that a copyright line after the version cannot break the match is true only by reading the regex in src/simulation/qemu/finder.ts, not by a test. Real QEMU prints a second line beginning with 'Copyright', and the regex is unanchored, so the claim holds; but a change to the regex could break it silently and no case would go red.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/finder.ts",
+      "nextStep": "Add a stand-in whose output is the two real lines (the version line, then the Copyright line) and assert ready with the same version text. Keep it as a second case rather than replacing the one-line stand-ins, so both shapes stay covered.",
+      "added": "2026-12-11"
     }
   ]
 }

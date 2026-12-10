@@ -91,6 +91,16 @@ describe('finding QEMU', () => {
     expect(f).toMatchObject({ state: 'ready', program: join(dir, 'qemu-system-aarch64') });
   });
 
+  it('a user path that is a folder holding no QEMU reads as missing, not as a program that cannot run', () => {
+    const dir = emptyDir();
+    const f = findQemu({ pathEnv: emptyDir(), userPath: dir });
+    expect(f.state).toBe('missing');
+    const line = describeFinding(f, 'linux');
+    expect(line).toContain('QEMU is not installed');
+    expect(line).toContain('sudo apt install');
+    expect(line).not.toContain(dir);
+  });
+
   it('a program that runs but prints no version is unusable, and its output is quoted', () => {
     const f = findQemu({ pathEnv: standIn('not qemu at all') });
     expect(f.state).toBe('unusable');
