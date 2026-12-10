@@ -2882,6 +2882,28 @@
       "evidence": "engines/esp32sim/patches/0011-wasm-i2c-host-hook-abi.patch",
       "nextStep": "Give the model a divider that can reach Standard mode at 100 kHz, as its own change with its own gate and review, not folded into patch 0011: either a wider NUM or the fractional A/B path the real chip uses, SCL = 80 MHz / ((NUM+1)*A + B), which the register encoding allows and clock_ticks currently cancels. Test first, in the model: at whatever divider encodes 100 kHz, ticks_until_parked across one 1-byte write transaction must come out 1.5625 times the NUM=255 measurement above (156250 / 100000), which is 11266 x 1.5625 = 17603 APB ticks, about 220 us, and a mutant that keeps the 8-bit-only path must go red. Until then no row, note or test may say the engine runs a 100 kHz I2C bus.",
       "added": "2026-12-06"
+    },
+    {
+      "id": "fw-i2c-reattach-resets-local-device-state",
+      "area": "engine",
+      "summary": "Attaching or detaching a host-backed I2C device mid-run resets every local I2C model on the board. esp32sim_i2c_attach and esp32sim_i2c_detach call reattach_devices, which runs clear_i2c_devices and then attach_board_devices, and attach_board_devices builds fresh local models (Ina226::new, Tcs34725::new and the rest, esp-soc/src/board.rs:553 on) and re-applies gpio waveform and input levels. So a sketch that has configured a local part (a register written, a conversion started, an address changed) loses that state when the page attaches or detaches an unrelated host device on the same board, and nothing says so. Found by Reviewer B on 2026-12-10 reading patch 0011 against the pinned engine source. The behaviour is pinned as it stands by a case in the patch (reattach_tests in esp32s3/src/bus.rs), so it cannot change silently before this row is closed; that pin goes red when the reset is fixed. Linux only: Windows, macOS and real hardware UNVERIFIED.",
+      "severity": "low",
+      "status": "open",
+      "owner": "engine",
+      "evidence": "engines/esp32sim/patches/0011-wasm-i2c-host-hook-abi.patch",
+      "nextStep": "Attaching or detaching one device must not reset the other local I2C models on the board; test first, and the pin added now must go red when it is fixed.",
+      "added": "2026-12-10"
+    },
+    {
+      "id": "fw-i2c-park-snapshots-write-count",
+      "area": "engine",
+      "summary": "The write count a park reports is the TX FIFO as it stood at park time, so a segment whose command list says more bytes than the FIFO held then is clocked with zero bytes for the remainder, and nothing is raised. The park is taken before the address byte (esp-periph/src/i2c.rs, host_txn_here), and writes is read from the FIFO at that moment; the bytes the command list will clock afterwards are not consulted. Reachable from firmware: a sketch that triggers the transfer before filling the FIFO, or fills it from an interrupt after the start, gets the short snapshot, and the host answers a transaction that is not the one the command list describes, so a device can be handed wrong bytes silently. Not observed in any test here: every case in the patch fills the FIFO before the command list is triggered, which is what the run needs to see the park at all. Found by Reviewer B on 2026-12-10 reading patch 0011 against the pinned source. Linux only: Windows, macOS and real hardware UNVERIFIED.",
+      "severity": "low",
+      "status": "open",
+      "owner": "engine",
+      "evidence": "engines/esp32sim/patches/0011-wasm-i2c-host-hook-abi.patch",
+      "nextStep": "Make the park describe the segment the command list will clock, not the FIFO at park time: either refuse to park and raise a notice when the command list names more write bytes than the FIFO holds, or read the count from the command list and take the bytes as they are pushed. Test first from the engine: a command list of three write bytes with two in the FIFO must not hand the host a two-byte transaction, and a mutant that keeps the FIFO snapshot must go red.",
+      "added": "2026-12-10"
     }
   ]
 }
