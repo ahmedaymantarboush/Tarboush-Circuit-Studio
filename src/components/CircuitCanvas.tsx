@@ -391,6 +391,31 @@ export const CircuitCanvas: React.FC<Props> = ({
     return map;
   }, [project.boards, project.components, customBoards, customComponents]);
 
+  // Card rectangles of boards nothing defines: a wire that ends on one is drawn to the card's edge, since the board has no pins to end on.
+  const unresolvedBoardRects = useMemo(() => {
+    const map = new Map<string, { x: number; y: number; w: number; h: number }>();
+    for (const b of project.boards) {
+      const def = getBoardDefinition(b.boardKind, customBoards, b.revision);
+      if (def.unresolved) map.set(b.id, { x: b.x, y: b.y, w: boardCardWidth(def), h: def.height });
+    }
+    return map;
+  }, [project.boards, customBoards]);
+
+  /** Where the straight line from a card's centre to `toward` leaves the card. Undefined when the node is not an unresolved board. */
+  const cardEdgeToward = (nodeId: string, toward: { x: number; y: number }) => {
+    const r = unresolvedBoardRects.get(nodeId);
+    if (!r) return undefined;
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const dx = toward.x - cx;
+    const dy = toward.y - cy;
+    if (dx === 0 && dy === 0) return { x: cx, y: cy };
+    const sx = dx === 0 ? Infinity : (r.w / 2) / Math.abs(dx);
+    const sy = dy === 0 ? Infinity : (r.h / 2) / Math.abs(dy);
+    const k = Math.min(sx, sy);
+    return { x: cx + dx * k, y: cy + dy * k };
+  };
+
   // Every pin on the canvas as a list: the equivalent control for the small pin dots (see PinPickerPanel.tsx).
   const pinNodes = useMemo(
     () => [
@@ -845,8 +870,11 @@ export const CircuitCanvas: React.FC<Props> = ({
           style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}
         >
           {drawWires.map((w) => {
-            const p1 = pinCoords.get(`${w.from.nodeId}:${w.from.pinId}`);
-            const p2 = pinCoords.get(`${w.to.nodeId}:${w.to.pinId}`);
+            const fromPin = pinCoords.get(`${w.from.nodeId}:${w.from.pinId}`);
+            const toPin = pinCoords.get(`${w.to.nodeId}:${w.to.pinId}`);
+            // A board end with no pin (an unresolved board) is drawn to the card's edge, so the wire is kept on screen instead of dropped.
+            const p1 = fromPin ?? (toPin ? cardEdgeToward(w.from.nodeId, toPin) : undefined);
+            const p2 = toPin ?? (fromPin ? cardEdgeToward(w.to.nodeId, fromPin) : undefined);
             if (!p1 || !p2) return null;
             const wps = w.waypoints ?? [];
             const d = wirePathD(p1, p2, wps);
@@ -856,7 +884,7 @@ export const CircuitCanvas: React.FC<Props> = ({
             const handles = isSel ? wireHandles(p1, p2, wps) : null;
 
             return (
-              <g key={w.id} style={{ pointerEvents: 'auto', cursor: 'grab' }} onClick={(e) => { e.stopPropagation(); onSelectWire(w.id); onSelectNode(null); }}>
+              <g key={w.id} data-wire-id={w.id} style={{ pointerEvents: 'auto', cursor: 'grab' }} onClick={(e) => { e.stopPropagation(); onSelectWire(w.id); onSelectNode(null); }}>
                 <path
                   d={d}
                   stroke="transparent"
@@ -980,14 +1008,15 @@ export const CircuitCanvas: React.FC<Props> = ({
                   style={{
                     position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center',
                     gap: 4, padding: 8, textAlign: 'center', color: '#e6e8eb', fontSize: 11, lineHeight: 1.35, pointerEvents: 'none',
+                    background: 'var(--board-body)', zIndex: 3, borderRadius: 8,
                   }}
                 >
                   <strong style={{ fontSize: 12 }}>Board not found</strong>
                   <span>{board.boardKind} is not a catalog kind, so this board is not drawn as another one.</span>
                 </div>
               )}
-              {/* PCB USB / Antenna / Silicon Details */}
-              {def.hasUsb && (
+              {/* PCB USB / Antenna / Silicon Details: none of this is drawn for a board nothing defines */}
+              {!def.unresolved && def.hasUsb && (
                 <div
                   style={{
                     position: 'absolute',
@@ -1002,7 +1031,7 @@ export const CircuitCanvas: React.FC<Props> = ({
                   }}
                 />
               )}
-              {def.hasWifi && (
+              {!def.unresolved && def.hasWifi && (
                 <div
                   style={{
                     position: 'absolute',
@@ -1019,7 +1048,8 @@ export const CircuitCanvas: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Board Title & Mode Chip */}
+              {/* Board Title & Mode Chip: not drawn for an unresolved board, whose card carries only the note */}
+              {!def.unresolved && (
               <div style={{ padding: '14px 18px 4px', textAlign: 'center', pointerEvents: 'none' }}>
                 <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--board-ink)', lineHeight: 1.2 }}>
                   {def.shortName}
@@ -1038,8 +1068,10 @@ export const CircuitCanvas: React.FC<Props> = ({
                   )}
                 </div>
               </div>
+              )}
 
-              {/* Central Silicon IC & Built-in LED */}
+              {/* Central Silicon IC & Built-in LED: the die is not drawn for an unresolved board */}
+              {!def.unresolved && (
               <div
                 style={{
                   position: 'absolute',
@@ -1075,8 +1107,9 @@ export const CircuitCanvas: React.FC<Props> = ({
                   />
                 )}
               </div>
+              )}
 
-              {def.camera && (
+              {!def.unresolved && def.camera && (
                 <CameraPreview spec={def.camera} state={peripheralState.cameras?.[board.id]} config={board.camera} boardId={board.id} boardName={def.name} />
               )}
 
