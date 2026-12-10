@@ -618,9 +618,12 @@ export const WebSerialFlashModal: React.FC<{
             )}
           </div>
 
-          <div style={{ height: 7, background: 'var(--bg-deep)', borderRadius: 99, overflow: 'hidden', border: '1px solid var(--border)' }}>
-            <div style={{ width: `${progress}%`, height: '100%', background: 'linear-gradient(90deg, #E8772E, #22c55e)', transition: 'width 0.2s' }} />
-          </div>
+          {/* A progress bar at 0% is a flash that is not happening. Nothing is drawn for a board nothing defines. */}
+          {!boardDef.unresolved && (
+            <div style={{ height: 7, background: 'var(--bg-deep)', borderRadius: 99, overflow: 'hidden', border: '1px solid var(--border)' }}>
+              <div style={{ width: `${progress}%`, height: '100%', background: 'linear-gradient(90deg, #E8772E, #22c55e)', transition: 'width 0.2s' }} />
+            </div>
+          )}
 
           <pre className="mono" style={{ margin: 0, background: 'var(--code-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 10, fontSize: 11, minHeight: 110, color: 'var(--syn-text)', whiteSpace: 'pre-wrap' }}>
             {log.join('\n')}
@@ -842,6 +845,11 @@ export const BoardOptionsModal: React.FC<{
           </div>
         )}
 
+        {/* No language control either: an unresolved board has an empty supportedLanguages, so the select used to render
+            as an empty dropdown offering nothing. The same sentence the code pane shows stands in its place. */}
+        {boardDef.unresolved ? (
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Board not found: no language runs on it</div>
+        ) : (
         <div>
           <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('language')}</label>
           <select
@@ -855,6 +863,7 @@ export const BoardOptionsModal: React.FC<{
             ))}
           </select>
         </div>
+        )}
 
         <div>
           <label style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('baud')}</label>

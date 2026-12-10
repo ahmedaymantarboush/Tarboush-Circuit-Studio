@@ -61,6 +61,7 @@ describe('the Flash Real Hardware modal', () => {
     expect(text, 'no baud rate is offered for a link that does not exist').not.toContain('baud');
     const buttons = [...host.querySelectorAll('button')].map((b) => b.textContent?.trim() ?? '');
     expect(buttons.some((b) => /Connect USB & Flash/.test(b)), 'no button offers to flash it').toBe(false);
+    expect(host.querySelectorAll('select').length, 'no baud select either').toBe(0);
     host.remove();
   });
 
@@ -86,6 +87,8 @@ describe('Board Options', () => {
     for (const claim of ['0 MHz', '0 KB', '0 V', 'unknown · unknown']) {
       expect(text, `the spec sheet must not be rendered: ${claim}`).not.toContain(claim);
     }
+    expect(text, 'the language control is replaced by the refusal sentence').toContain('Board not found: no language runs on it');
+    expect(host.querySelectorAll('select').length, 'only the baud select is left').toBe(1);
     host.remove();
   });
 
@@ -94,6 +97,7 @@ describe('Board Options', () => {
     const text = host.textContent ?? '';
     expect(text).toContain('16 MHz');
     expect(text).toContain('32 KB');
+    expect(host.querySelectorAll('select').length, 'the language and baud selects are both there').toBe(2);
     expect(text).not.toContain(unknownBoardKindMessage('no-such-board'));
     host.remove();
   });
