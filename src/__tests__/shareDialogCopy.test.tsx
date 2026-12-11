@@ -18,7 +18,7 @@ import { SHARE_LINK_SENTENCE } from '../services/shareLink';
  * wording; changing it is a decision, not a refactor.
  */
 const APPROVED =
-  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; boards with an uploaded binary run that binary, and building real ESP32 firmware needs the desktop app.";
+  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; a project that carries an uploaded image runs that image on the browser's limited built-in executor instead; building real ESP32 firmware needs the desktop app.";
 
 /**
  * Claims that were in the tree at some point and are false for most boards:
@@ -72,14 +72,18 @@ describe('Share dialog wording', () => {
     expect(text).toMatch(/Download/i);
   });
 
-  it('names the chip label the canvas shows, so the two cannot drift apart', () => {
-    // The dialog says "the source interpreter, which is the name the chip
-    // shows". That is only true while the sentence carries the chip's own name.
-    // Renaming the chip and leaving the dialog behind fails here. Compared
-    // without case, because the sentence runs the name inside a clause and the
-    // chip shows it as a label.
-    expect(SHARE_LINK_SENTENCE.toLowerCase()).toContain(ENGINE_TEXT.EN.interpreter.toLowerCase());
+  it('pins the chip label exact text and couples the sentence to it', () => {
+    // Two facts in one case, deliberately. The label's exact text is pinned, so
+    // renaming the chip is a decision rather than a refactor; and the sentence
+    // must carry that label, because it says "which is the name the chip shows".
+    // Compared without case there, because the sentence runs the name inside a
+    // clause while the chip renders it as a label.
     expect(ENGINE_TEXT.EN.interpreter).toBe('Source interpreter');
+    expect(SHARE_LINK_SENTENCE.toLowerCase()).toContain(ENGINE_TEXT.EN.interpreter.toLowerCase());
+    // The other chip the sentence names: a project that carries an image runs it
+    // on this one, so it gets the same treatment.
+    expect(ENGINE_TEXT.EN['generic-hex']).toBe('Limited built-in executor');
+    expect(SHARE_LINK_SENTENCE.toLowerCase()).toContain(ENGINE_TEXT.EN['generic-hex'].toLowerCase());
   });
 
   it('keeps the old claim out of the whole source tree, not just this dialog', () => {

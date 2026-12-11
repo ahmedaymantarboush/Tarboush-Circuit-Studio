@@ -10,12 +10,15 @@
  *   `1.<base64url(deflate-raw(json))>`   when CompressionStream is available
  *   `1u.<base64url(json)>`              when it is not (older browsers, tests)
  *
- * The link carries the circuit and its sources. It does not carry a compiled
- * firmware image by design: a browser cannot build one. What a browser does
- * with firmware is run an image someone else built: AVR, RP2040, STM32 and
- * RISC-V boards run an uploaded binary there. The ESP32 runs the project's
- * source through the source interpreter instead, which is not firmware:
- * building real ESP32 firmware needs the desktop app.
+ * The link carries whatever the project holds: its circuit, its sources and,
+ * when a board has one, an embedded firmware image, because the payload is the
+ * project's own JSON. What a browser does with that is decided by the board: a
+ * project without an image runs its source through the source interpreter, and
+ * a project that carries an image runs that image on the browser's limited
+ * built-in executor instead. Neither of those is a build, which is why building
+ * real ESP32 firmware needs the desktop app. A large embedded image is also
+ * what usually pushes a project past what a link can carry, which is what
+ * `tooBigMessage` says when it refuses.
  */
 import type { TcsProject } from '../types/circuit';
 import { normalizeTcsProject, projectVersionRefusal } from './exportService';
@@ -23,19 +26,20 @@ import { normalizeTcsProject, projectVersionRefusal } from './exportService';
 /**
  * The one sentence the Share dialog shows about what a link does. Approved
  * wording: it promises the circuit and the source, says what the browser does
- * with each kind of board (the ESP32 runs the project's source through the
- * source interpreter, and a board with an uploaded binary runs that binary),
- * and keeps building real ESP32 firmware on the desktop app. Do not widen it
- * to promise that the link runs or builds firmware, and do not narrow it to
- * the desktop app alone: the in-browser runners are real, and the interpreter
- * is one of them.
+ * with each kind of project (the ESP32 runs the source through the source
+ * interpreter, a project carrying an uploaded image runs that image on the
+ * limited built-in executor instead), and keeps building real ESP32 firmware
+ * on the desktop app. Do not widen it to promise that the link runs or builds
+ * firmware, and do not narrow it to the desktop app alone: both in-browser
+ * paths are real.
  *
- * It names the chip's own label rather than a phrase of its own, so a reader
- * can match the dialog to the chip beside the canvas. The copy test fails if
- * the chip's label changes and this sentence does not follow it.
+ * It names the chip's own labels rather than phrases of its own, so a reader
+ * can match the dialog to the chip beside the canvas. The copy test pins the
+ * source interpreter's exact text and fails if the chip's label changes and
+ * this sentence does not follow it.
  */
 export const SHARE_LINK_SENTENCE =
-  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; boards with an uploaded binary run that binary, and building real ESP32 firmware needs the desktop app.";
+  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; a project that carries an uploaded image runs that image on the browser's limited built-in executor instead; building real ESP32 firmware needs the desktop app.";
 
 /** Query parameter that carries the payload, in the hash: `#/editor?p=...`. */
 export const SHARE_PARAM = 'p';

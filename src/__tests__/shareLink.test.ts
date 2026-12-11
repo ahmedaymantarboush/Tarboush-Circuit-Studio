@@ -117,6 +117,37 @@ describe('a share link carries the project', () => {
     expect(dec.project.components).toHaveLength(3);
   });
 
+  it('carries an embedded firmware image through the link, which is why the dialog names the built-in executor', async () => {
+    // The Share dialog tells the reader that a project carrying an uploaded image runs that image on the browser's
+    // limited built-in executor. That sentence is only honest if the link really does carry the image, so the round trip
+    // is pinned here rather than described in a comment.
+    const project = demoProject();
+    const board = project.boards[0];
+    board.languageMode = 'hex';
+    board.firmwareBinary = {
+      format: 'bin',
+      fileName: 'app.bin',
+      bytes: [0x01, 0x02, 0x03, 0x04],
+      baseAddress: 0x10000,
+      entryPoint: 0x10000,
+      totalBytes: 4,
+      blocks: [{ address: 0x10000, data: [0x01, 0x02, 0x03, 0x04] }],
+      checksumValid: true,
+    } as NonNullable<typeof board.firmwareBinary>;
+
+    const enc = await encodeSharePayload(project, null);
+    expect(enc.ok).toBe(true);
+    if (!enc.ok) return;
+    const dec = await decodeSharePayload(enc.payload, null);
+    expect(dec.ok).toBe(true);
+    if (!dec.ok) return;
+    const back = dec.project.boards[0].firmwareBinary;
+    expect(back?.fileName).toBe('app.bin');
+    expect(back?.totalBytes).toBe(4);
+    expect(back?.bytes).toEqual([0x01, 0x02, 0x03, 0x04]);
+    expect(back?.blocks).toEqual([{ address: 0x10000, data: [0x01, 0x02, 0x03, 0x04] }]);
+  });
+
   it('is smaller compressed than plain on a realistic circuit', async () => {
     const project = demoProject();
     const plain = await encodeSharePayload(project, null);
