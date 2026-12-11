@@ -110,7 +110,7 @@ describe('classifying a line', () => {
     ]) {
       const meaning = classifyLine(line);
       expect(meaning?.kind).toBe('failure');
-      if (meaning?.kind === 'failure') expect(meaning.why).toContain('stopped before a login prompt');
+      if (meaning?.kind === 'failure') expect(meaning.why).toContain('The board stopped:');
     }
   });
 

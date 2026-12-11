@@ -62,7 +62,9 @@ export function classifyLine(line: string): LineMeaning {
   const login = LOGIN_RE.exec(text);
   if (login) return { kind: 'login-prompt', host: login[1] };
   for (const marker of FAILURE_MARKERS) {
-    if (text.includes(marker)) return { kind: 'failure', why: `The board stopped before a login prompt: ${text.trim()}` };
+    // No claim about where in the boot this happened: the same classifier sees a panic before a prompt and one after it, and a
+    // sentence that says "before a login prompt" is wrong for the second, which is the one a power off can produce.
+    if (text.includes(marker)) return { kind: 'failure', why: `The board stopped: ${text.trim()}` };
   }
   return null;
 }

@@ -371,6 +371,32 @@ describe('stopping', () => {
     expect(state.why).toContain('stopped instead');
   });
 
+  it('treats a panic after the command as a stop, even when the process then exits 0', async () => {
+    // The console reports `failed` and never `exited` after it, so without the crashed handover this case waits out the whole budget
+    // and tells the user the board "never finished powering down" about a board that had already crashed.
+    const session = createBoardSession({
+      boardId: 'pi-3',
+      imagePath: makeImage(),
+      credentials: { user: 'pi', password: 'raspberry' },
+      finder: () => ready(standIn(
+        'printf "raspberrypi login: "\nread user\nprintf "Password: "\nread pass\nprintf "pi@raspberrypi:~$ "\nread cmd\n' +
+        'printf "[  240.1] Kernel panic - not syncing: Attempted to kill init!\n"\nexit 0',
+      )),
+      powerOffTimeoutMs: 1500,
+      stopTimeoutMs: 300,
+    });
+    live.push(session);
+    await session.start();
+    await waitFor(() => session.state().state === 'login-prompt');
+    const started = Date.now();
+    const state = await session.stop();
+    const took = Date.now() - started;
+    if (state.state !== 'exited') throw new Error('expected exited');
+    expect(state.how).toBe('killed');
+    expect(state.why).toContain('Kernel panic');
+    expect(took).toBeLessThan(1000);
+  });
+
   it('is idempotent, and safe before a start', async () => {
     const record = join(tmpDir(), 'received2.txt');
     const session = createBoardSession({

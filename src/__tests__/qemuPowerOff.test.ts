@@ -250,7 +250,7 @@ describe('driving a real process through a pipe', () => {
     });
     // The session takes the stream as it arrives and keeps the unfinished tail itself, which is where a prompt lives.
     child.stdout.on('data', (chunk: Buffer) => session.feed(chunk.toString('utf8')));
-    child.on('exit', () => session.exited());
+    child.on('exit', (code, signal) => session.exited(code, signal));
     const outcome = await result;
     try {
       if (child.pid) process.kill(-child.pid, 'SIGKILL');
