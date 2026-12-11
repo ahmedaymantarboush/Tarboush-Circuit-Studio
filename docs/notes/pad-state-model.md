@@ -26,9 +26,9 @@ Print (`machine_pin_print`): `Pin(%q, mode=%q` with `self->name`, then the mode 
 | `init(pull=)` | pad pull bits | `pull=PULL_UP` / `pull=PULL_DOWN` |
 | `value(1)` / `value(0)` on an ordinary pin | `gpio_put` - latch only, **direction unchanged** | unchanged, `IN` stays `IN` |
 | `value(1)` / `value(0)` on an open-drain pin | `gpio_set_dir(1 - value)` - the direction **is** the output state; the open-drain bit is not cleared | `OPEN_DRAIN` either way: the print tests `GPIO_IS_OPEN_DRAIN` before the direction, so it never distinguishes driving from released. The direction is what a wire sees |
-| `on()` / `high()` | open-drain: `gpio_set_dir(GPIO_IN)`; otherwise `gpio_set_mask64` | `IN` on an open-drain pin, unchanged otherwise |
-| `off()` / `low()` | open-drain: `gpio_set_dir(GPIO_OUT)`; otherwise `gpio_clr_mask64` | `OUT` on an open-drain pin, unchanged otherwise |
-| `toggle()` | open-drain: flip direction; otherwise `gpio_xor_mask64` | follows the direction on open-drain |
+| `on()` / `high()` | open-drain: `gpio_set_dir(GPIO_IN)`; otherwise `gpio_set_mask64` | `OPEN_DRAIN` either way: the print tests the open-drain flag before the direction, so the direction is what a wire sees and not what the print says |
+| `off()` / `low()` | open-drain: `gpio_set_dir(GPIO_OUT)`; otherwise `gpio_clr_mask64` | `OPEN_DRAIN` either way, for the same reason |
+| `toggle()` | open-drain: flip direction; otherwise `gpio_xor_mask64` | `OPEN_DRAIN` either way, for the same reason |
 | `PWM(pin)` | `gpio_set_function(gpio, GPIO_FUNC_PWM)` | `ALT` (with `alt=` - not modelled here) |
 | `PWM.deinit()` | `pwm_set_enabled(slice, false)` only - **the function stays PWM** | still `ALT` |
 | `ADC(pin)` | `adc_gpio_init(pin->id)` - the pad goes to the ADC function | `ALT` |
@@ -106,4 +106,4 @@ The model therefore has `padRead(pad, padLevel)`: the solved line wins when ther
 
 ## Not read yet
 
-stm32, samd, esp8266, nRF, AVR, ch32v, tiva: their `machine_pin.c` print functions and their `Pin` tables have not been opened, so those ports keep the "not modelled" notice and the table above says nothing about them. The per-port work follows this unit, esp8266 first.
+stm32, samd, esp8266, nRF, AVR, ch32v, tiva: their `machine_pin.c` print functions and their `Pin` tables have not been opened, so those ports keep the engine's old per-pin summary and print `[object Object]` for a Pin instance, with no notice; that is `fw-mpy-pin-instance-repr`, still open. The table above says nothing about them. The per-port work follows this unit, esp8266 first.
