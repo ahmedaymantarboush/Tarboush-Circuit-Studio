@@ -211,3 +211,30 @@ describe('on, off and toggle reach the pad', () => {
     expect(rt.getMpyPads().find(([gpio]: [number, unknown]) => gpio === 15)[1].latch).toBe(true);
   });
 });
+
+// value() is the fourth pad write, and on an open-drain pin it is the one that moves the direction: rp2 does
+// gpio_set_dir(self->id, 1 - value), so the pad's dirOut is the inverse of the value written and the latch is the value
+// itself. These read the pad through getMpyPads(), the same surface the on/off/toggle cases use.
+describe('value() reaches the pad on an open-drain pin', () => {
+  const padAfter = (body: string): { dirOut: boolean; latch: boolean } | undefined => {
+    const cb: any = new Proxy({}, { get: () => () => 0 });
+    const kind = 'rp2040-pico-w';
+    const rt: any = new SourceFirmwareRuntime({ id: 'b', boardKind: kind } as any, getBoardDefinition(kind) as any,
+      `from machine import Pin\n${body}\n`, 'micropython', cb);
+    for (let i = 0; i < 4; i++) rt.step(20);
+    const hit = rt.getMpyPads().find(([gpio]: [number, unknown]) => gpio === 15);
+    return hit ? { dirOut: hit[1].dirOut, latch: hit[1].latch } : undefined;
+  };
+  it('value(1) leaves the direction in and the latch set', () => {
+    expect(padAfter('p = Pin(15, Pin.OPEN_DRAIN)\np.value(1)')).toEqual({ dirOut: false, latch: true });
+  });
+  it('value(0) leaves the direction out and the latch clear', () => {
+    expect(padAfter('p = Pin(15, Pin.OPEN_DRAIN)\np.value(0)')).toEqual({ dirOut: true, latch: false });
+  });
+  // The carry, asserted rather than described: the open-drain bit survives init(IN) on rp2, so the second Pin() on the
+  // same gpio prints OPEN_DRAIN with the new pull.
+  it('the open-drain bit carries across a later Pin() on the same gpio, and the print says so', () => {
+    const out = run('rp2040-pico-w', 'Pin(15, Pin.OPEN_DRAIN)\nprint(Pin(15, Pin.IN, Pin.PULL_UP))').out;
+    expect(out).toEqual(['Pin(GP15, mode=OPEN_DRAIN, pull=PULL_UP)']);
+  });
+});
