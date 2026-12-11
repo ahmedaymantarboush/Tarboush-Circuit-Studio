@@ -156,6 +156,9 @@ describe('starting and reading a board', () => {
     const console = start('printf "QEMU: terminating on signal 15\\n"\nexit 3');
     const state = await console.done;
     expect(state).toEqual({ state: 'exited', code: 3, signal: null });
+    // The additive claim, held rather than read: toEqual ignores an undefined key, so a board that never printed a prompt has to
+    // produce exactly the old object, with no extra field at all.
+    expect(Object.keys(state)).toEqual(['state', 'code', 'signal']);
   });
 
   it('reports a program that cannot be started instead of throwing', async () => {
@@ -256,7 +259,12 @@ describe('the done promise', () => {
     const console = start(
       'printf "[    1.9] Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(179,2)\n"\nsleep 60',
     );
-    const state = await console.done;
+    // A promise that never settles can only show up as a hang. Racing it against a short timer makes the failure name the
+    // contract ("done did not settle") instead of arriving as a test timeout that a slow machine could also produce.
+    const timer = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 1000));
+    const winner = await Promise.race<ConsoleState | 'timeout'>([console.done, timer]);
+    if (winner === 'timeout') throw new Error('done did not settle within 1s: a failed board must resolve it');
+    const state = winner;
     expect(state.state).toBe('failed');
     if (state.state === 'failed') expect(state.why).toContain('Unable to mount root fs');
     // What done promises: the console is over, not that the process is gone. A panic does not always exit QEMU, and a done that
