@@ -185,12 +185,7 @@ export class Avr8HexRunner implements BoardRunner {
       if (!master || !this.callbacks.onSpiByte) return false; // SPI off: the register just holds the byte
       this.cpu.data[SPDR] = this.callbacks.onSpiByte(value & 0xff) & 0xff;
       this.cpu.data[SPSR] = (this.cpu.data[SPSR] | 0x80) & 0xff; // SPIF: the eight bits are done
-      this.callbacks.onProtocolEvent({
-        bus: 'SPI',
-        boardId: this.board.id,
-        summary: `SPI master: sent 0x${(value & 0xff).toString(16).padStart(2, '0')}, received 0x${(this.cpu.data[SPDR] & 0xff).toString(16).padStart(2, '0')}`,
-        detail: `SPCR=0x${spcr.toString(16)}, avr8js cycle=${this.cpu.cycles}`,
-      });
+      // No report here: the engine's spiTransferByte already reports this transfer once, with the parts it reached.
       return true; // the byte went out on the wire; SPDR already holds what came back
     };
     // The library clears SPIF by reading SPSR and then SPDR, so a read of SPDR clears it here.
@@ -202,6 +197,8 @@ export class Avr8HexRunner implements BoardRunner {
   }
 
   private programmedBytes = 0;
+  /** The last level reported per GPIO, so a port sync reports an edge only when the level really changed. */
+  private lastPinLevel = new Map<number, boolean>();
 
   public getMonitor(): BoardMonitor {
     const d = this.cpu.data;
@@ -282,6 +279,15 @@ export class Avr8HexRunner implements BoardRunner {
         this.pinDrives[`${this.board.id}:${p.id}`] = drive;
         if (p.gpioNumber !== undefined) {
           this.pinDrives[`${this.board.id}:GPIO${p.gpioNumber}`] = drive;
+          // Compiled firmware reaches clocked parts the same way source code does: an edge, reported once, on the
+          // same onPinWrite path. Without this a 74HC595's latch clock never moves for a .hex build, so the byte
+          // shifts in and the outputs never follow. Only a level change is reported, because a part that shifts on a
+          // high level (the 595 shifts on every high call) would otherwise shift once per port sync.
+          const last = this.lastPinLevel.get(p.gpioNumber);
+          if (last !== drive.digitalHigh) {
+            this.lastPinLevel.set(p.gpioNumber, drive.digitalHigh);
+            this.callbacks.onPinWrite?.(p.gpioNumber, drive.digitalHigh);
+          }
         }
       }
     }

@@ -3064,12 +3064,12 @@
     {
       "id": "spi-micropython-machine-class",
       "area": "mcu-emulation",
-      "summary": "MicroPython's machine.SPI and machine.SoftSPI are listed as classes and construct, but a transfer does not clock a bus: only the Arduino SPI.h master path and the SD card path reach real parts. A MicroPython program that drives a 74HC595 over SPI moves nothing.",
+      "summary": "machine.SPI and machine.SoftSPI are named as classes and refused: calling either reports that it is not implemented and returns 0, so a MicroPython program that drives a 74HC595 over SPI moves nothing. They are in the machine module's class set this simulator does not model (MACHINE_CLASSES in src/simulation/cPythonRuntime.ts), so the refusal is the whole behaviour, not a constructor that runs and then does nothing.",
       "severity": "medium",
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Route machine.SPI read/write/write_readinto through the same callbacks.onSpiByte path the Arduino path uses, on the pads the constructor was given (baudrate, polarity, phase, sck/mosi/miso/cs). Its own slice, not part of the Arduino master slice that landed.",
+      "nextStep": "Model machine.SPI(0, baudrate=..., polarity=..., phase=..., sck=..., mosi=..., miso=...) as a real bus and route read/write/write_readinto through the same callbacks.onSpiByte path the Arduino path uses, on the pads the program names; SoftSPI then drives the same bus by toggling the named pins. Its own slice, not part of the Arduino master slice that landed.",
       "added": "2026-12-11"
     },
     {

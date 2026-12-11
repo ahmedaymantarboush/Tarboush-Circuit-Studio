@@ -5464,8 +5464,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'usingInterrupt': case 'notUsingInterrupt':
         return undefined;
       case 'transfer': {
-        const v = Number(args[0] ?? 0) & 0xff;
-        return this.callbacks.onSpiByte ? this.callbacks.onSpiByte(v) : 0;
+        // The one-byte form only. transfer(buf, len) and any non-numeric argument are refused loudly and never touch
+        // the bus: Number([1,2,3]) is NaN, and masking that to a byte would clock a 0 into every part on the bus and,
+        // on a latch edge, move the outputs. A silent wrong byte is worse than a refusal.
+        const v = args[0];
+        if (args.length > 1 || typeof v !== 'number' || Number.isNaN(v)) {
+          this.reportUnsupported('SPI.transfer');
+          return 0;
+        }
+        return this.callbacks.onSpiByte ? this.callbacks.onSpiByte(v & 0xff) : 0;
       }
       default:
         this.reportUnsupported(`SPI.${method}`);

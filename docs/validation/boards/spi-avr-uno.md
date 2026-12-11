@@ -42,7 +42,9 @@ A byte-granularity bus, in three pieces:
   reported on the `SPI` bus with the byte each way.
 - `src/simulation/mcuEmulators.ts`: `Avr8HexRunner` hooks SPDR so compiled firmware takes the same route. A write to
   SPDR with SPE and MSTR set clocks the byte out through the same callback, stores the received byte in SPDR and sets
-  SPIF; a read of SPDR clears SPIF.
+  SPIF; a read of SPDR clears SPIF. The runner also reports every GPIO level change on the same `onPinWrite` path the
+  source runtime uses, so a compiled sketch's latch edge reaches the 595; without that the byte shifted in and the
+  outputs never followed.
 
 ## Test cases
 
@@ -51,9 +53,15 @@ A byte-granularity bus, in three pieces:
   register; `transfer` returns the byte the part shifted out (shift 0x3C, then `transfer(0x81)` returns 0x3C); a second
   595 on the same SCK and MOSI but with its latch clock on another pin latches nothing; the transfer is reported on the
   SPI bus.
+- Compiled `.hex` firmware, same rig, hand-assembled: SPCR = 0x51, a byte written to SPDR, SPIF polled, then
+  `sbi DDRB,2` and `sbi PORTB,2` to latch. The part ends up holding 0xA5 and the transfer is reported once, not twice.
+- The buffer form `transfer(buf, 3)`: the notice fires, no SPI event is reported, and the part's register stays at its
+  reset value.
 - Mutants, measured: the clock dropped (the shift loop does nothing) reddens three cases, every case that asserts a
   shifted byte; MISO replaced by a constant reddens the read case only; a bus that latches every part it shifted
-  reddens the other-latch case only.
+  reddens the other-latch case only; masking a non-numeric argument to a byte reddens the buffer case only; restoring
+  the duplicate report in the AVR runner reddens the hex case only; dropping the AVR runner's onPinWrite routing
+  reddens the hex case only.
 
 ## Known limits
 
