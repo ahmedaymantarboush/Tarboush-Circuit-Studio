@@ -43,6 +43,15 @@ machine for Pi 4, with `virt` as the documented fallback, and decides between
 them on evidence at that point rather than on a premise. That is the honest
 answer, and the UI labels below say it in the user's words rather than ours.
 
+Phase 6 is decided on evidence, and the evidence has a pass and a fail. `raspi4b`
+wins if Raspberry Pi OS bookworm boots on `raspi4b` under the app's minimum QEMU
+version and one real USB device passes through to the DWC2 controller on at least
+one host OS. It loses if DWC2 passthrough fails, or if the Pi 4 userland needs
+something `raspi4b` does not model. The Pi 4 sentence the app shows for that
+board (`src/simulation/qemu/boards.ts`) and the test that pins it are tied to this
+decision: whichever way Phase 6 goes, that sentence and its test change in the
+same commit as the decision.
+
 ## Where a model cannot be faithful, said plainly
 
 - **Pi 5.** No RP1 southbridge, no Pi 5 kernel, no VideoCore. It is
@@ -86,6 +95,13 @@ process is allowed.
 | `rp2040py` (CYW43439 over gSPI) | MIT | Reference only. MIT would permit vendoring; we still write our own from public chip behaviour so the radio model is ours to fix. | Attribution if we ever do vendor it. |
 | Velxio, Wokwi | AGPL / closed | Never read, never copied. | None; we stay out of their code. |
 
+**The QEMU floor and Phase 6 pull against each other.** Phase 0 requires QEMU 9.0
+or newer. QEMU 9.0's `raspi4b` has no GENET Ethernet model, so if Phase 6 promises
+Ethernet to the user, the floor has to rise, and raising the floor is a product
+decision with a support cost rather than a footnote. The floor and the Phase 6
+machine are therefore decided together, and the constraint is recorded as
+`pi-qemu-floor-vs-raspi4b-ethernet` in `docs/ledgers/known-gaps.json`.
+
 ## Phases, in build order, with weeks
 
 Weeks are engineer-weeks for one person who knows this codebase, and they assume
@@ -100,7 +116,7 @@ something the user can see and use.
 | 3 | Project network | Our own L2 switch in the app process, QEMU devices attached over the stream netdev, gateway with static leases, DNS names and optional NAT. Two emulated Pis ping each other. | 2-3 |
 | 4 | Manage from the app | Terminal over SSH, file panel over SFTP, `apt install` from a button, desktop over VNC. Includes the USB-passthrough spike for the raspi board classes. | 2 |
 | 5 | The other faithful boards | Zero, 1 A+, 2, 3 A+ boot to serial and carry their honest labels; 1 B and Zero 2 W as labelled approximations. | 1 |
-| 6 | Pi 4 class on `virt` | Our kernel as a shipped artifact with its source and config (mainline arm64, virtio disk and net, XHCI, USB serial and storage classes), Pi OS userland boots, one passed-through USB device on each host OS. Starts with the spike: virtio net plus XHCI plus passthrough on a Pi OS rootfs is a combination I could not find reported working. | 3-4 |
+| 6 | Pi 4 class: `raspi4b` or `virt`, decided at the start | The user gets Raspberry Pi OS running as a Pi 4, his own USB device visible inside the guest on at least one host OS, and a label that says which hardware the guest thinks it is. `raspi4b` is tried first, because it is a real Pi 4 machine; `virt` with our kernel (mainline arm64, virtio disk and net, XHCI, USB serial and storage classes) is the documented fallback. Either way the spike is the same: virtio net plus XHCI plus passthrough on a Pi OS rootfs is a combination I could not find reported working. | 3-4 (the `virt` path's estimate; `raspi4b` is not estimated until the spike says what it needs) |
 | 7 | Pi 5 class | The same virtual machine with a Cortex-A76 profile, labelled as software-compatible. Small because it reuses Phase 6. | 0.5-1 |
 | 8 | Pico and ESP32 on the project network | The engine exposes a send-frame / receive-frame port, so a Pico or ESP32 on the canvas is a device on the same project subnet as the Pis. An ESP32 sketch serves a page and a Pi curls it. | 1-1.5 |
 | 9 | Bridged LAN, per device | One device gets a real address on the user's network, on macOS and Linux, as an explicit opt-in with a plain-language notice. | 1 |

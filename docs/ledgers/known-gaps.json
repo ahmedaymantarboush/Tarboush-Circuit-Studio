@@ -2970,6 +2970,17 @@
       "evidence": "src/simulation/qemu/boards.ts",
       "nextStep": "When Phase 6 evaluates raspi4b, record the QEMU version it was evaluated on and check the PCIe and Ethernet claims against that version's documentation rather than master. If the app ever shows a Pi 4 capability line, it must name the version floor it assumes.",
       "added": "2026-12-11"
+    },
+    {
+      "id": "pi-qemu-floor-vs-raspi4b-ethernet",
+      "area": "simulation",
+      "summary": "The app's QEMU floor is 9.0 (Phase 0 of the Raspberry Pi plan), and QEMU 9.0's raspi4b has no GENET Ethernet model. A Phase 6 that promises Ethernet on raspi4b therefore needs a higher floor than the app requires, and the floor is a support promise to every user with an older QEMU, so it is a product decision taken with the Phase 6 machine decision rather than a note.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "docs/PLAN-RASPBERRY-PI.md",
+      "nextStep": "When Phase 6 decides between raspi4b and virt, decide the floor in the same breath: if Ethernet is promised on raspi4b, raise the minimum QEMU version in the finder and in the Phase 0 text, and say in the board sentence which version that is. If the floor stays at 9.0, Phase 6 may not promise Ethernet on that machine.",
+      "added": "2026-12-11"
     }
   ]
 }
