@@ -3109,12 +3109,12 @@
     {
       "id": "rp2-pin-set-badger-2350-missing",
       "area": "mcu-emulation",
-      "summary": "badger-2350 has no chip pin table in the simulator because MicroPython ships no Pimoroni Badger 2350 board directory, so there is no pins.csv to read. machine.Pin on that board keeps the older numeric path, which means its names are not resolved the way the port resolves them.",
+      "summary": "badger-2350 has no chip pin table in the simulator because MicroPython ships no Pimoroni Badger 2350 board directory, so there is no pins.csv to read. machine.Pin on that board keeps the older numeric path, which means its names are not resolved the way the port resolves them. The board is also outside the pad model (mpyPadPort matches only /pico|rp2040/ and ^esp32), so no live repr is installed: print(Pin(25)) and print(Pin('LED')) both print [object Object] with no notice, measured 2026-12-11. The row does not keep a working numeric print.",
       "severity": "low",
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "src/catalog/cpuPinSets.ts",
-      "nextStep": "Read Pimoroni's own board definition for the Badger 2350 and add a table, or record the board as not supporting named pins. Not invented from the catalog's header table, which is what this slice removed.",
+      "nextStep": "Read Pimoroni's own board definition for the Badger 2350 and add a table, or record the board as not supporting named pins. Not invented from the catalog's header table, which is what this slice removed. The repr gap is a separate question: decide whether a board outside the pad model should print anything at all, and if so give it a case. Reading Pimoroni's board definition comes first.",
       "added": "2026-12-11"
     },
     {

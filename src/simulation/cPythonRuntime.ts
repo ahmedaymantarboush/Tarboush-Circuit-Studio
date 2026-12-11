@@ -6072,11 +6072,13 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /**
-   * The print for a board with no chip pin table (badger-2350 today): `Pin(GP<n>, ...)`.
+   * The print for a board outside the chip pin table: the esp32 family, where the port prints the bare gpio number.
    *
-   * That `GP<n>` is the simulator's own and not the port's. The port prints the cpu pin name (`GPIO<n>`, or `EXT_GPIOn`)
-   * for every board, and the rp2 boards get that through mpyPinPrintNamed. This fallback exists only so a board with no
-   * table still prints something readable, and it must not be read as the port's string.
+   * It does NOT serve badger-2350, which has no table. mpyPadPort matches only /pico|rp2040/ and /^esp32/ against the
+   * board kind, and 'badger-2350' matches neither, so that board has no pad port, no live repr is installed, and
+   * `print(Pin(25))` and `print(Pin('LED'))` both print `[object Object]` (measured 2026-12-11). That is the gap the
+   * ledger row rp2-pin-set-badger-2350-missing records; giving it a repr is its own case and its own row, not a
+   * sentence softened here.
    */
   private mpyPinPrint(gpio: number): string {
     const pad = this.mpyPad(gpio);
