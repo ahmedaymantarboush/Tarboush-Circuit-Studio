@@ -5992,10 +5992,39 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * esp32 prints the gpio number instead. The catalog label ("GP0/TX0", "22 GPIO25") is this editor's caption and is
    * not what MicroPython prints.
    */
-  private mpyPinPrint(gpio: number): string {
+  /**
+   * What `print(pin)` says. For an rp2 external pin (the Pico W's LED on the wireless chip) the port prints the name the
+   * program asked for and nothing else: machine_pin_print takes the is_ext_pin branch at ports/rp2/machine_pin.c:240-245,
+   * which prints `Pin(%q, mode=%q` with OUT or IN and never a pull or an alt.
+   */
+  private mpyPinPrint(gpio: number, extName?: string): string {
     const pad = this.mpyPad(gpio);
     if (!pad) return `Pin(${gpio})`;
+    if (extName) return `Pin(${extName}, mode=${pad.dirOut ? 'OUT' : 'IN'})`;
     return padRepr(pad, pad.port === 'rp2' ? `GP${gpio}` : String(gpio), gpio);
+  }
+
+  /**
+   * The ValueError text a bad pin identifier gets, per port. ports/rp2/machine_pin.c:193 names an unknown string and
+   * machine_pin.c:200 calls anything else invalid; the esp32 port has one sentence for both.
+   */
+  private mpyBadPinMessage(arg: unknown): string {
+    if (!/^RP(2040|2350)/.test(this.boardDef.cpu)) return 'not a valid pin identifier';
+    return typeof arg === 'string' ? `unknown named pin "${arg}"` : 'invalid pin';
+  }
+
+  /**
+   * The name an rp2 external pin prints: the one the program used, when the board's own table gives that pin more than one
+   * name. The Pico W's pins.csv lists EXT_GPIO0 twice, as WL_GPIO0 and as LED, and machine_pin_print prints self->name, so
+   * Pin('LED') prints LED and Pin('WL_GPIO0') prints WL_GPIO0. Undefined for every other pin and every other port.
+   */
+  private mpyExtPinName(arg: unknown): string | undefined {
+    if (typeof arg !== 'string' || !/^RP(2040|2350)/.test(this.boardDef.cpu)) return undefined;
+    const led = this.boardDef.internalLed;
+    if (!led) return undefined;
+    const name = arg.trim();
+    const upper = name.toUpperCase();
+    return upper === 'LED' || led.aliases.some((a) => a.toUpperCase() === upper) ? name : undefined;
   }
 
   /** The level of a pin as machine.Pin.value() reports it: an output pin reads back what it drives. */
@@ -6040,10 +6069,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const { pos, kw } = this.mpyArgs(argNodes, scope);
       if (ctor === 'Pin') {
         const gpio = this.pinNumber(pos[0] ?? kw.id);
+        // A pin the port's own table does not have is refused before anything is configured, with the port's sentence.
+        if (Number.isNaN(gpio)) throw new PyException('ValueError', this.mpyBadPinMessage(pos[0] ?? kw.id));
         this.mpyPinConfig(gpio, pos.slice(1), kw, 'Pin()');
         const pinObj: any = { __pyPin: gpio };
+        // An external pin prints the name the program used, not a GPIO number it never had.
+        const extName = this.mpyExtPinName(pos[0] ?? kw.id);
+        if (extName) pinObj.__pyName = extName;
         // Two Pin objects on one gpio share a pad, so the print has to be read when it is printed, not now.
-        if (this.mpyPadPort()) mpyNativeReprLiveSet(pinObj, () => this.mpyPinPrint(gpio));
+        if (this.mpyPadPort()) mpyNativeReprLiveSet(pinObj, () => this.mpyPinPrint(gpio, pinObj.__pyName));
         return { v: pinObj };
       }
       const gpio = Number(pos[0]?.__pyPin ?? pos[0] ?? 2);

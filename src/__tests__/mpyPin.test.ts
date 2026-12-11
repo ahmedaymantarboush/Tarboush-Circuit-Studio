@@ -161,8 +161,22 @@ describe('print(pin) is the pad, end to end', () => {
   it('rp2 prints mode=IN with pull=PULL_UP', () => {
     expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.IN, Pin.PULL_UP))')).toBe('Pin(GP15, mode=IN, pull=PULL_UP)');
   });
-  it('rp2 names the pin the way the port does: GP25 on a Pico W', () => {
-    expect(reprs('rp2040-pico-w', 'print(Pin(25))')).toBe('Pin(GP25, mode=IN)');
+  // The GP shape belongs to a board that has the pin. A Pico W does not: its pins.csv is GP0-GP22, GP26-GP28, WL_GPIO0-2
+  // and LED, with no GPIO25, so the case that used to assert GP25 on a Pico W was asserting a string for a pin that board
+  // does not have. A plain Pico 2040 does have GP25.
+  it('rp2 names the pin the way the port does: GP25 on a Pico', () => {
+    expect(reprs('rp2040-pico', 'print(Pin(25))')).toBe('Pin(GP25, mode=IN)');
+  });
+  // The Pico W's user LED is an external pin on the wireless chip, and pins.csv gives it two names for one id, so the
+  // port prints whichever name the program used: machine_pin_print prints self->name (ports/rp2/machine_pin.c:218), and
+  // the is_ext_pin branch (240-245) prints the mode word only, never a pull or an alt.
+  it('the Pico W LED prints the name the program asked for', () => {
+    expect(reprs('rp2040-pico-w', "print(Pin('LED'))")).toBe('Pin(LED, mode=IN)');
+    expect(reprs('rp2040-pico-w', "print(Pin('WL_GPIO0'))")).toBe('Pin(WL_GPIO0, mode=IN)');
+  });
+  it('a pin the port table does not have is refused with the port sentence', () => {
+    expect(run('rp2040-pico', "print(Pin('abc'))").notices.join('|')).toMatch(/unknown named pin "abc"/);
+    expect(run('esp32-s3', "print(Pin('abc'))").notices.join('|')).toMatch(/not a valid pin identifier/);
   });
   it('esp32 prints the gpio number and its own mode constants', () => {
     expect(reprs('esp32-s3', 'print(Pin(4, Pin.OUT))')).toBe('Pin(4, mode=Pin.OUT)');
