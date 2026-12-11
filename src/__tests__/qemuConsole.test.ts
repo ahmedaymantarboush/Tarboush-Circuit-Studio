@@ -270,10 +270,37 @@ describe('typing at the guest', () => {
     expect(console.lines()).toContain('len:3');
   });
 
-  it('does nothing, and does not throw, when the board has already exited', async () => {
+  it('absorbs a closed pipe instead of raising an uncaught error', async () => {
+    // The stand-in closes its own stdin and stays alive, so the write lands on a pipe with no reader. Without an error handler on the
+    // stream Node raises EPIPE as an uncaught exception, which no toThrow assertion on the synchronous call can see.
+    const console = start('exec 0<&-; sleep 0.6');
+    const seen: unknown[] = [];
+    const onUncaught = (e: unknown) => { seen.push(e); };
+    process.on('uncaughtException', onUncaught);
+    try {
+      await new Promise((r) => setTimeout(r, 100));
+      console.write('hello');
+      await new Promise((r) => setTimeout(r, 300));
+    } finally {
+      process.off('uncaughtException', onUncaught);
+    }
+    expect(seen).toEqual([]);
+    expect(console.state().state).not.toBe('failed');
+  });
+
+  it('writes nothing, and raises nothing, after the board has exited', async () => {
     const console = start('exit 0');
     await console.done;
-    expect(() => console.write('too late')).not.toThrow();
+    const seen: unknown[] = [];
+    const onUncaught = (e: unknown) => { seen.push(e); };
+    process.on('uncaughtException', onUncaught);
+    try {
+      console.write('too late');
+      await new Promise((r) => setTimeout(r, 100));
+    } finally {
+      process.off('uncaughtException', onUncaught);
+    }
+    expect(seen).toEqual([]);
   });
 });
 

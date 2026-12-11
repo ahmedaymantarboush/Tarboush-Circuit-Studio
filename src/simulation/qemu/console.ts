@@ -138,7 +138,8 @@ export interface BootConsole {
   /** Called on each state change. Returns an unsubscribe function. */
   onState(listener: (state: ConsoleState) => void): () => void;
   /** Type a line at the guest. A newline is appended when the line has none, because a getty reads lines. Writing to a console
-   * whose process is gone does nothing: this never throws. */
+   * whose process is gone does nothing, and a pipe that closes under a write is absorbed by the console's own error handler, so
+   * this does not throw and does not raise an unhandled error asynchronously. */
   write(line: string): void;
   /** Stop the machine: SIGTERM to the process group, then SIGKILL if it is still there. Idempotent. */
   stop(): Promise<ConsoleState>;
@@ -261,6 +262,10 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
   };
   child.stdout?.on('data', read);
   child.stderr?.on('data', read);
+  // A closed pipe is expected when the guest goes down: a child can close its own stdin, or exit with a write still queued, and
+  // Node then emits EPIPE on the stream rather than returning it from write(). With no listener that is an uncaught exception out
+  // of a console that has already told the user the board stopped, so the error is absorbed here, where the stream is created.
+  child.stdin?.on('error', () => {});
 
   child.on('error', (e) => {
     if (current.state === 'failed' || current.state === 'exited') return;
