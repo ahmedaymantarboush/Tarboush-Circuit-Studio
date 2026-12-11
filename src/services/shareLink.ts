@@ -39,7 +39,7 @@ import { normalizeTcsProject, projectVersionRefusal } from './exportService';
  * this sentence does not follow it.
  */
 export const SHARE_LINK_SENTENCE =
-  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; a project that carries an uploaded image runs that image on the browser's limited built-in executor instead; building real ESP32 firmware needs the desktop app.";
+  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; an ESP32 project that carries an uploaded image runs that image on the browser's limited built-in executor instead; building real ESP32 firmware needs the desktop app.";
 
 /** Query parameter that carries the payload, in the hash: `#/editor?p=...`. */
 export const SHARE_PARAM = 'p';

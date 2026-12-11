@@ -18,7 +18,7 @@ import { SHARE_LINK_SENTENCE } from '../services/shareLink';
  * wording; changing it is a decision, not a refactor.
  */
 const APPROVED =
-  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; a project that carries an uploaded image runs that image on the browser's limited built-in executor instead; building real ESP32 firmware needs the desktop app.";
+  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; an ESP32 project that carries an uploaded image runs that image on the browser's limited built-in executor instead; building real ESP32 firmware needs the desktop app.";
 
 /**
  * Claims that were in the tree at some point and are false for most boards:
@@ -84,6 +84,15 @@ describe('Share dialog wording', () => {
     // on this one, so it gets the same treatment.
     expect(ENGINE_TEXT.EN['generic-hex']).toBe('Limited built-in executor');
     expect(SHARE_LINK_SENTENCE.toLowerCase()).toContain(ENGINE_TEXT.EN['generic-hex'].toLowerCase());
+  });
+
+  it('scopes the image clause to ESP32, so an AVR or Pico board is not told it runs on the limited executor', () => {
+    // Measured runner table, 2026-12-11: arduino-nano runs Avr8HexRunner, rp2040-pico runs Rp2040HexRunner,
+    // stm32f103-bluepill runs Stm32F1Runner. Those boards execute an uploaded image on a real emulator, so a clause
+    // with no subject would tell an AVR user the opposite. The clause has to name the family it is about, and this
+    // fails if the subject is dropped again.
+    expect(SHARE_LINK_SENTENCE).toContain('an ESP32 project that carries an uploaded image');
+    expect(SHARE_LINK_SENTENCE).not.toMatch(/(?:^|; )a project that carries an uploaded image/);
   });
 
   it('keeps the old claim out of the whole source tree, not just this dialog', () => {
