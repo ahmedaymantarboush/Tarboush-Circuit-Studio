@@ -1,4 +1,6 @@
-# Validation card: SPI, Arduino master mode (Uno into a 74HC595)
+# Validation card: SPI bus, Arduino master mode on an Uno into a 74HC595
+
+This is a bus card, not a part card: it lives in boards/ because the catalog audit pairs every card in docs/validation with a catalog component kind, and the bus is not a component.
 
 ## Part
 

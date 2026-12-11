@@ -1,6 +1,6 @@
 // Arduino SPI.h in master mode into a 74HC595. The acceptance is that the byte crossed a wire: the shift register the
 // sketch writes and the byte it reads back are both the part's, so a case that passes with the part removed cannot be
-// written by accident. The clock mutant (see docs/validation/spi.md) drops the clocks and this file goes red.
+// written by accident. The clock mutant (see docs/validation/boards/spi-avr-uno.md) drops the clocks and this file goes red.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
 import type { TcsProject, TcsWire } from '../types/circuit';
