@@ -2842,12 +2842,12 @@
     {
       "id": "fw-mpy-pin-instance-repr",
       "area": "firmware",
-      "summary": "A Pin instance has no repr on the ports whose print function has not been read: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `p = machine.Pin(25)` then `print(p)` printed `[object Object]` with nothing on the Sim bus, and `print(repr(p))`, `print(str(p))` and `print(f\"{p}\")` each printed an empty line under their own not-modelled notice. rp2 and esp32 now print the port's own shape (8cdcb99d8): `Pin(GP15, mode=IN)` on a Pico W, `Pin(4, mode=Pin.OUT)` on an S3, the four init shapes, and the mode following the pad after init(). What stays open is every other port: stm32, samd, esp8266, nRF, AVR, ch32v and tiva keep the engine's old per-pin summary and print `[object Object]` with no notice.",
+      "summary": "A Pin instance has no repr on the ports whose print function has not been read: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `p = machine.Pin(25)` then `print(p)` printed `[object Object]` with nothing on the Sim bus, and `print(repr(p))`, `print(str(p))` and `print(f\"{p}\")` each printed an empty line under their own not-modelled notice. rp2 and esp32 now print the port's own shape (the wiring is 064149eaa, and b481fcf0e pins it with a case per shape): `Pin(GP15, mode=IN)` on a Pico W, `Pin(4, mode=Pin.OUT)` on an S3, the four init shapes, and the mode following the pad after init(). What stays open is every other port: stm32, samd, esp8266, nRF, AVR, ch32v and tiva keep the engine's old per-pin summary and print `[object Object]` with no notice.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Read each remaining port's machine_pin.c print function and give it the same treatment rp2 and esp32 got: the shape the port prints, from the live pad, with a case per shape. esp8266 first, as docs/notes/pad-state-model.md records. The rp2 and esp32 half is done and pinned in src/__tests__/mpyPin.test.ts.",
+      "nextStep": "Read each remaining port's machine_pin.c print function and give it the same treatment rp2 and esp32 got: the shape the port prints, from the live pad, with a case per shape. The row stays open because the work is undone for seven of the nine ports in the catalog, which is also why docs/notes/pad-state-model.md can say those ports still print [object Object] without contradicting the rp2 and esp32 half that landed in b481fcf0e. esp8266 first, as that note records.",
       "added": "2026-12-10"
     },
     {
@@ -2996,7 +2996,7 @@
     {
       "id": "pi-poweroff-prompt-space-before-sigil",
       "area": "simulation",
-      "summary": "A shell prompt with a space before the sigil was not recognised, so `pi@raspberrypi:~ $` sent nothing and the power off session waited out its clock instead of running the command. Closed: see closedReason. The row is kept for the record because the shape it left behind, `^(?:[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*:[^\\s]* ?)?[$#]$`, is what the fix uses.",
+      "summary": "A shell prompt with a space before the sigil was not recognised, so `pi@raspberrypi:~ $` sent nothing and the power off session waited out its clock instead of running the command. Closed: see closedReason. The row is kept for the record because the shape it left behind, with a space before the sigil, is what the fix uses, as a non-space run followed by any whitespace: `[^\\s]*?\\s?` in SHELL_RE in src/simulation/qemu/poweroff.ts.",
       "severity": "low",
       "status": "closed",
       "owner": "circuit-simulation",
@@ -3024,7 +3024,7 @@
       "status": "open",
       "owner": "desktop",
       "evidence": "src/components/HexUploadModal.tsx",
-      "nextStep": "Open the panel with no image and either mark the loaded sample as the chosen one or refuse to flash until one is chosen, and keep a case that clicks a row and asserts the loaded notice names that sample's file as a regression guard. The notice a case should match is the one rendered at src/App.tsx:1800, ``Loaded ${activeBoard.firmwareBinary.fileName} (${activeBoard.firmwareBinary.totalBytes} bytes · ${activeBoard.firmwareBinary.archHint})`.",
+      "nextStep": "Open the panel with no image and either mark the loaded sample as the chosen one or refuse to flash until one is chosen, and keep a case that clicks a row and asserts the loaded notice names that sample's file as a regression guard. The notice a case should match is the one rendered at src/App.tsx:1800, `Loaded ${activeBoard.firmwareBinary.fileName} (${activeBoard.firmwareBinary.totalBytes} bytes · ${activeBoard.firmwareBinary.archHint})`.",
       "added": "2026-12-11"
     },
     {
