@@ -2842,12 +2842,12 @@
     {
       "id": "fw-mpy-pin-instance-repr",
       "area": "firmware",
-      "summary": "A Pin instance has no repr: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `p = machine.Pin(25)` then `print(p)` printed `[object Object]` with nothing on the Sim bus, and `print(repr(p))`, `print(str(p))` and `print(f\"{p}\")` each printed an empty line under their own not-modelled notice. On a board rp2's machine_pin_print prints `Pin(GPIO25, mode=IN)` and esp32's prints `Pin(25, mode=Pin.IN)`: rp2 prints the board pin name and bare mode words, esp32 prints the gpio number and qualifies the mode and pull with `Pin.`. A Python-defined function is a separate shape with its own row (fw-mpy-print-function-zero-loud: print of a def prints 0 loudly), and a builtin function value does not exist in this engine yet (a read of machine.freq is a notice and a 0).",
+      "summary": "A Pin instance has no repr on the ports whose print function has not been read: measured 2026-12-10 on develop 953f4edde, rp2040-pico-w, `p = machine.Pin(25)` then `print(p)` printed `[object Object]` with nothing on the Sim bus, and `print(repr(p))`, `print(str(p))` and `print(f\"{p}\")` each printed an empty line under their own not-modelled notice. rp2 and esp32 now print the port's own shape (8cdcb99d8): `Pin(GP15, mode=IN)` on a Pico W, `Pin(4, mode=Pin.OUT)` on an S3, the four init shapes, and the mode following the pad after init(). What stays open is every other port: stm32, samd, esp8266, nRF, AVR, ch32v and tiva keep the engine's old per-pin summary and print `[object Object]` with no notice.",
       "severity": "medium",
       "status": "open",
       "owner": "firmware",
       "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Give a Pin instance the port's own print shape, held in the same WeakMap the module repr uses so no member read reaches it, with the live mode and pull the pin actually holds rather than the defaults. Read which ESP-IDF the vendored engine pin tracks before choosing esp32's shape: the 5.5 and later branch prints differently from the older one. Pin both ports, including a pin set OUT with a pull-up.",
+      "nextStep": "Read each remaining port's machine_pin.c print function and give it the same treatment rp2 and esp32 got: the shape the port prints, from the live pad, with a case per shape. esp8266 first, as docs/notes/pad-state-model.md records. The rp2 and esp32 half is done and pinned in src/__tests__/mpyPin.test.ts.",
       "added": "2026-12-10"
     },
     {
