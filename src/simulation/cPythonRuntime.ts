@@ -6009,7 +6009,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * machine_pin.c:200 calls anything else invalid; the esp32 port has one sentence for both.
    */
   private mpyBadPinMessage(arg: unknown): string {
-    if (!/^RP(2040|2350)/.test(this.boardDef.cpu)) return 'not a valid pin identifier';
+    // ports/esp32/machine_pin.c raises ValueError("invalid pin") for a string and an int alike, in master and in 1.19.1,
+    // 1.22.0 and 1.25.0; the phrase "not a valid pin identifier" is not in that file at all. esp8266 says invalid pin too.
+    if (!/^RP(2040|2350)/.test(this.boardDef.cpu)) return 'invalid pin';
     return typeof arg === 'string' ? `unknown named pin "${arg}"` : 'invalid pin';
   }
 
@@ -6021,7 +6023,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private mpyExtPinName(arg: unknown): string | undefined {
     if (typeof arg !== 'string' || !/^RP(2040|2350)/.test(this.boardDef.cpu)) return undefined;
     const led = this.boardDef.internalLed;
-    if (!led) return undefined;
+    // Only a pin the RP2040 does not own is an external pin. The Pico's LED is GPIO25, a real chip pin whose pins.csv name
+    // is GP25, and its object has is_ext false, so the port prints GP25 there and never LED. The simulator gives the Pico
+    // W's wireless-chip LED a number of 100 or above, which is how the board doc records it.
+    if (!led || led.gpio < 100) return undefined;
     const name = arg.trim();
     const upper = name.toUpperCase();
     return upper === 'LED' || led.aliases.some((a) => a.toUpperCase() === upper) ? name : undefined;

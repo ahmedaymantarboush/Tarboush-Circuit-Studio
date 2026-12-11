@@ -176,7 +176,16 @@ describe('print(pin) is the pad, end to end', () => {
   });
   it('a pin the port table does not have is refused with the port sentence', () => {
     expect(run('rp2040-pico', "print(Pin('abc'))").notices.join('|')).toMatch(/unknown named pin "abc"/);
-    expect(run('esp32-s3', "print(Pin('abc'))").notices.join('|')).toMatch(/not a valid pin identifier/);
+    // esp32's own sentence is "invalid pin" for a string and an int alike; it never says "not a valid pin identifier".
+    expect(run('esp32-s3', "print(Pin('abc'))").notices.join('|')).toMatch(/invalid pin/);
+    expect(run('esp32-s3', "print(Pin('abc'))").notices.join('|')).not.toMatch(/not a valid pin identifier/);
+  });
+  // A plain Pico's LED is GPIO25, a real chip pin, so the port prints GP25 and not the name the program typed: the
+  // is_ext_pin branch only takes the wireless chip's pins. This case exists because the ext-name change broke exactly
+  // this string and the suite was green either way.
+  it("the plain Pico's LED still prints GP25, the chip pin the port prints", () => {
+    expect(reprs('rp2040-pico', "print(Pin('LED'))")).toBe('Pin(GP25, mode=IN)');
+    expect(reprs('rp2040-pico', "print(Pin('LED', Pin.OUT))")).toBe('Pin(GP25, mode=OUT)');
   });
   it('esp32 prints the gpio number and its own mode constants', () => {
     expect(reprs('esp32-s3', 'print(Pin(4, Pin.OUT))')).toBe('Pin(4, mode=Pin.OUT)');
