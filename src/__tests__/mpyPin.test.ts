@@ -173,6 +173,11 @@ describe('print(pin) is the pad, end to end', () => {
   it('the Pico W LED prints the name the program asked for', () => {
     expect(reprs('rp2040-pico-w', "print(Pin('LED'))")).toBe('Pin(LED, mode=IN)');
     expect(reprs('rp2040-pico-w', "print(Pin('WL_GPIO0'))")).toBe('Pin(WL_GPIO0, mode=IN)');
+    // The ext branch's mode word is set from is_output (ports/rp2/machine_pin.c:240-245), so an OUT object prints OUT
+    // and not IN. Pinning it here because forcing that word to a constant IN kept all four suites green: padRepr, which
+    // mpyPad.test.ts asserts, is a different function and never reaches this branch.
+    expect(reprs('rp2040-pico-w', "print(Pin('LED', Pin.OUT))")).toBe('Pin(LED, mode=OUT)');
+    expect(reprs('rp2040-pico-w', "print(Pin('WL_GPIO0', Pin.OUT))")).toBe('Pin(WL_GPIO0, mode=OUT)');
   });
   it('a pin the port table does not have is refused with the port sentence', () => {
     expect(run('rp2040-pico', "print(Pin('abc'))").notices.join('|')).toMatch(/unknown named pin "abc"/);
