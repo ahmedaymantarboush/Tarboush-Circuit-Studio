@@ -16,7 +16,10 @@ describe('unknown or unimplemented methods are loud', () => {
     it(`${board}: Serial, Wire, SPI`, () => {
       expect(has(notices(board, 'Serial.foo();'), /Serial\.foo\(\) is not implemented/)).toBe(true);
       expect(has(notices(board, 'Wire.begin(); Wire.foo();'), /Wire\.foo\(\) is not implemented/)).toBe(true);
-      expect(has(notices(board, 'SPI.begin(); SPI.transfer(1);', '#include <SPI.h>'), /SPI\.transfer\(\) is not implemented/)).toBe(true);
+      // SPI.transfer(v) is implemented now: one byte on the board's own SPI pads, answered by the parts on the bus.
+      // The buffer form is not, and stays loud rather than silently doing nothing.
+      expect(has(notices(board, 'SPI.begin(); SPI.transfer(1);', '#include <SPI.h>'), /SPI\.transfer\(\) is not implemented/)).toBe(false);
+      expect(has(notices(board, 'SPI.begin(); SPI.foo();', '#include <SPI.h>'), /SPI\.foo\(\) is not implemented/)).toBe(true);
     });
   }
   it('ESP32: WiFi, ESP, Serial1', () => {
