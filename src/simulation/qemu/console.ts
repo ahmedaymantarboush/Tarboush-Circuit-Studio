@@ -11,6 +11,7 @@
 //     stop that leaves a process holding the serial port is exactly the failure this phase must not ship.
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 
 export type ConsoleState =
   /** Spawned, nothing read yet. */
@@ -19,10 +20,12 @@ export type ConsoleState =
   | { state: 'booting' }
   /** A login prompt was read. `host` is the name printed before "login:". */
   | { state: 'login-prompt'; host: string }
-  /** The guest or the program reported a failure. The console is over; the reason is in the user's words. */
-  | { state: 'failed'; why: string }
-  /** The process is gone. Terminal: nothing is read after this. */
-  | { state: 'exited'; code: number | null; signal: NodeJS.Signals | null };
+  /** The guest or the program reported a failure. The console is over; the reason is in the user's words. `prompt` is set
+   * when a login prompt was read before the failure, so a panel can say the board reached the prompt and then failed. */
+  | { state: 'failed'; why: string; prompt?: { host: string } }
+  /** The process is gone. Terminal: nothing is read after this. `prompt` is set when a login prompt was read before the
+   * exit, which is the difference between "the board booted and then stopped" and "the board never booted". */
+  | { state: 'exited'; code: number | null; signal: NodeJS.Signals | null; prompt?: { host: string } };
 
 /** Remove ANSI escape sequences (colour, cursor movement) so a line is text a panel can show and a test can compare. */
 export function stripAnsi(text: string): string {
@@ -74,14 +77,16 @@ export class LineBuffer {
   private kept: string[] = [];
   constructor(private readonly maxLines = 2000) {}
 
-  /** Feed a chunk; returns the lines it completed. Carriage returns are dropped and ANSI sequences removed. */
+  /** Feed a chunk; returns the lines it completed. Carriage returns are dropped and ANSI sequences removed. The sequences
+   * are stripped after the lines are cut, not before, because a read can end in the middle of one: stripping each chunk on
+   * arrival leaves half an escape sequence in the text when the other half arrives in the next read. */
   push(chunk: string): string[] {
-    this.partial += stripAnsi(chunk);
+    this.partial += chunk;
     const lines: string[] = [];
     for (;;) {
       const nl = this.partial.indexOf('\n');
       if (nl === -1) break;
-      lines.push(this.partial.slice(0, nl).replace(/\r/g, ''));
+      lines.push(stripAnsi(this.partial.slice(0, nl).replace(/\r/g, '')));
       this.partial = this.partial.slice(nl + 1);
     }
     for (const line of lines) {
@@ -93,7 +98,7 @@ export class LineBuffer {
 
   /** The text since the last newline: where a login prompt appears before anything else follows it. */
   pending(): string {
-    return this.partial.replace(/\r/g, '');
+    return stripAnsi(this.partial.replace(/\r/g, ''));
   }
 
   /** Every line kept, oldest first. */
@@ -134,7 +139,9 @@ export interface BootConsole {
   onState(listener: (state: ConsoleState) => void): () => void;
   /** Stop the machine: SIGTERM to the process group, then SIGKILL if it is still there. Idempotent. */
   stop(): Promise<ConsoleState>;
-  /** Resolves when the process is gone. */
+  /** Resolves when the console reaches a terminal state, `failed` or `exited`. It does not wait for the process to be gone:
+   * a failed board can still be running (a panic does not always exit QEMU), and a console nobody stops would then leave
+   * `done` pending forever. Call `stop()` when the process itself has to be gone. */
   done: Promise<ConsoleState>;
 }
 
@@ -152,6 +159,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
 
   let current: ConsoleState = { state: 'starting' };
   let sawLoginPrompt = false;
+  let lastPrompt: { host: string } | undefined;
   let stopping: Promise<ConsoleState> | undefined;
   const lineListeners = new Set<(line: string, meaning: LineMeaning) => void>();
   const stateListeners = new Set<(state: ConsoleState) => void>();
@@ -159,7 +167,15 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
   const done = new Promise<ConsoleState>((resolve) => { resolveDone = resolve; });
   let settled = false;
 
+  // A terminal state keeps the prompt that was read before it: "reached the login prompt, then the board exited" is the
+  // most useful thing a panel can say, and a state that silently dropped it would be a half-truth. Set once, never cleared.
+  const withPrompt = (next: ConsoleState): ConsoleState =>
+    lastPrompt !== undefined && (next.state === 'failed' || next.state === 'exited')
+      ? { ...next, prompt: lastPrompt }
+      : next;
+
   const setState = (next: ConsoleState) => {
+    next = withPrompt(next);
     current = next;
     for (const listener of stateListeners) listener(next);
     if (next.state === 'exited' || next.state === 'failed') {
@@ -185,6 +201,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
     if (meaning.kind === 'login-prompt') {
       if (sawLoginPrompt || current.state === 'exited' || current.state === 'failed') return;
       sawLoginPrompt = true;
+      lastPrompt = { host: meaning.host };
       setState({ state: 'login-prompt', host: meaning.host });
       return;
     }
@@ -228,8 +245,12 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
     };
   }
 
+  // A read can end in the middle of a multi-byte character. Decoding each chunk on its own would turn both halves into
+  // U+FFFD, which is what an Arabic or accented line from the guest would come back as, so one decoder carries the partial
+  // bytes over to the next read.
+  const decoder = new StringDecoder('utf8');
   const read = (chunk: Buffer | string) => {
-    const lines = buffer.push(typeof chunk === 'string' ? chunk : chunk.toString('utf8'));
+    const lines = buffer.push(typeof chunk === 'string' ? chunk : decoder.write(chunk));
     if (current.state === 'starting' && lines.length > 0) setState({ state: 'booting' });
     emitLines(lines);
   };

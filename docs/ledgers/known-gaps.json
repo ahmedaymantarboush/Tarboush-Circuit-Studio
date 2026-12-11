@@ -2871,6 +2871,17 @@
       "evidence": "src/__tests__/mpyDictHalt.test.ts",
       "nextStep": "A dict or set literal statement sharing a line with another statement must skip only the literal and run the other statement. Test first from python3: print('a'); x = {1: 2} then print('b') must print a then b, and x = {1: 2}; print('a') then print('b') must print a then b, on both sides of the literal. Keep the multi-line shape and the for-over-dict shape green, and make a mutant that skips the whole line again go red. The two same-line tests in src/__tests__/mpyDictHalt.test.ts pin the current dropped-line output and its 'whole line was skipped' notice: 'a dict statement that shares its line with a later statement says the whole line went' at line 60, and 'a dict statement that comes after a statement on the same line says the whole line went, not just the rest' at line 66, both as of b6fef1701; this fix flips both and their expected output and notice wording must change with it.",
       "added": "2026-12-10"
+    },
+    {
+      "id": "qemu-console-exit-versus-close-unmeasured",
+      "area": "simulation",
+      "summary": "The console treats the child's 'exit' event as the end of the output. If a stream's 'close' could arrive after 'exit' with data still buffered, the last lines a board printed could be lost, and with them a panic that would otherwise be reported as a failure. The shape is possible and unmeasured, not known to happen: a reviewer tried five times to lose a failure line that way and could not. Nothing here is measured on Windows, where the pipe semantics differ.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/console.ts",
+      "nextStep": "When a real QEMU runs under this console on each host OS, boot a board that panics immediately and confirm the failure line is reported. If it is not, wait for 'close' rather than 'exit' before the final read and add a case that loses a line today.",
+      "added": "2026-12-11"
     }
   ]
 }

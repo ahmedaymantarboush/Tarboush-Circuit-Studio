@@ -79,6 +79,13 @@ describe('reading the stream', () => {
     buffer.push('1\n2\n3\n4\n5\n');
     expect(buffer.lines()).toEqual(['3', '4', '5']);
   });
+  it('keeps an escape sequence split across two reads out of the line', () => {
+    const buffer = new LineBuffer();
+    // The read ends in the middle of a colour sequence. Stripping each chunk on arrival would leave half of it in the text.
+    expect(buffer.push('\u001B[')).toEqual([]);
+    expect(buffer.push('32mok\u001B[0m\n')).toEqual(['ok']);
+  });
+
 });
 
 describe('classifying a line', () => {
@@ -173,6 +180,30 @@ describe('starting and reading a board', () => {
     expect(states).toContain('booting');
     expect(states).toContain('exited');
   });
+  it('decodes a character split across two reads', async () => {
+    // The first read holds one byte of a two-byte character. Decoding each chunk on its own turns both halves into U+FFFD.
+    const console = start("printf '\\303'; sleep 0.3; printf '\\251 cafe\\n'; sleep 30");
+    await waitFor(() => console.lines().length > 0);
+    expect(console.lines()[0]).toBe('\u00E9 cafe');
+    expect(console.lines().join('')).not.toContain('\uFFFD');
+  });
+
+  it('keeps the prompt on a board that reached it and then exited', async () => {
+    const console = start('printf "raspberrypi login: "\nsleep 0.3\nexit 0');
+    const state = await console.done;
+    // The prompt is what tells a panel the board booted; an exited state that dropped it would read as "never booted".
+    expect(state).toEqual({ state: 'exited', code: 0, signal: null, prompt: { host: 'raspberrypi' } });
+  });
+
+  it('keeps the prompt on a board that reached it and then failed', async () => {
+    const console = start(
+      'printf "raspberrypi login: "\nsleep 0.3\n' +
+      'printf "[    2.1] Kernel panic - not syncing: Attempted to kill init!\n"\nsleep 60',
+    );
+    await waitFor(() => console.state().state === 'failed');
+    expect(console.state()).toEqual(expect.objectContaining({ state: 'failed', prompt: { host: 'raspberrypi' } }));
+  });
+
 });
 
 describe('stopping', () => {
@@ -217,5 +248,23 @@ describe('stopping', () => {
     expect(state.state).toBe('failed');
     await waitFor(() => isGone(pid), 2000);
     expect(isGone(pid)).toBe(true);
+  });
+});
+
+describe('the done promise', () => {
+  it('resolves on a failed board that is still running, and leaves the process to stop()', async () => {
+    const console = start(
+      'printf "[    1.9] Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(179,2)\n"\nsleep 60',
+    );
+    const state = await console.done;
+    expect(state.state).toBe('failed');
+    if (state.state === 'failed') expect(state.why).toContain('Unable to mount root fs');
+    // What done promises: the console is over, not that the process is gone. A panic does not always exit QEMU, and a done that
+    // waited for the process would then never resolve for a console nobody stops.
+    expect(isGone(console.pid())).toBe(false);
+    const stopped = await console.stop();
+    expect(stopped.state).toBe('failed');
+    await waitFor(() => isGone(console.pid()), 2000);
+    expect(isGone(console.pid())).toBe(true);
   });
 });
