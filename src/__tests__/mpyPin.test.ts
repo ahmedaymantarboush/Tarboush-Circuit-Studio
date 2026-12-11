@@ -228,8 +228,10 @@ describe('value() reaches the pad on an open-drain pin', () => {
   it('value(1) leaves the direction in and the latch set', () => {
     expect(padAfter('p = Pin(15, Pin.OPEN_DRAIN)\np.value(1)')).toEqual({ dirOut: false, latch: true });
   });
-  it('value(0) leaves the direction out and the latch clear', () => {
-    expect(padAfter('p = Pin(15, Pin.OPEN_DRAIN)\np.value(0)')).toEqual({ dirOut: true, latch: false });
+  // on() first, so the case can tell the write from its absence: on() leaves the pad in with the latch set, and value(0)
+  // is what turns it back to out with the latch clear. Without the write the pad stays in and latched.
+  it('value(0) after on() leaves the direction out and the latch clear', () => {
+    expect(padAfter('p = Pin(15, Pin.OPEN_DRAIN)\np.on()\np.value(0)')).toEqual({ dirOut: true, latch: false });
   });
   // The carry, asserted rather than described: the open-drain bit survives init(IN) on rp2, so the second Pin() on the
   // same gpio prints OPEN_DRAIN with the new pull.
