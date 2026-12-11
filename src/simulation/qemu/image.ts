@@ -2,12 +2,17 @@
 // docs/PLAN-RASPBERRY-PI.md: "Pick a Pi OS image, boot raspi3b". A bad image is the likeliest way a first boot fails quietly, so
 // this check runs before QEMU is started and refuses with a sentence instead of letting the board print nothing for a minute.
 //
-// What it reads: the master boot record, the partition entry of the FAT boot partition, and that partition's FAT boot sector. It
-// also looks for the names of the Pi's own boot files in the first megabyte of the boot partition, and reports what it saw as an
-// advisory, never as the verdict: a name found there is a hint, not proof, and its absence is a warning, not a refusal.
+// What it reads: the master boot record, the partition entries, and the FAT boot partition's own boot sector. Then it follows the
+// root directory of that partition and lists what is in it, so it can say whether the files a Pi boots from are there.
 //
-// What it does not read: the kernel itself, the FAT directory structure, or the rest of the image. A well-formed FAT boot
-// partition with nothing in it passes the structural check, and the advisory line is the only thing that would say so.
+// The root directory is the part that matters and the part that is easy to get wrong: on a real Raspberry Pi OS image the boot
+// partition is FAT32, the root directory sits several megabytes in (past the reserved sectors and both FATs), and the first
+// megabyte holds none of the boot files. A check that scans the start of the partition finds nothing on a good image and says so.
+// Read against a real 2026-12-11 Raspberry Pi OS Lite (64-bit) image, the names in that directory are: bootcode.bin, cmdline.txt,
+// config.txt, fixup*.dat, kernel8.img, start*.elf, overlays, the dtbs and the licence.
+//
+// What it does not read: the kernel itself, the files' contents, or the ext4 root partition. A boot partition that carries the
+// names but not the bytes is not caught here; the boot log is what catches that.
 //
 // Nothing here starts QEMU, writes to the image, or needs the network. The file is opened read-only and closed before returning.
 
@@ -27,6 +32,14 @@ export interface FatBootSector {
   fat: 'FAT16' | 'FAT32';
   bytesPerSector: number;
   sectorsPerCluster: number;
+  reservedSectors: number;
+  fatCount: number;
+  /** The FAT's size in sectors: the 16-bit field on FAT16, the 32-bit field on FAT32. */
+  fatSizeSectors: number;
+  /** FAT16 only: the fixed number of root directory entries. */
+  rootEntries: number;
+  /** FAT32 only: the first cluster of the root directory. */
+  rootCluster: number;
   volumeLabel: string;
 }
 
@@ -36,7 +49,9 @@ export type PiImageVerdict =
       path: string;
       sizeBytes: number;
       boot: { offsetBytes: number; sizeBytes: number; fat: 'FAT16' | 'FAT32'; label: string };
-      /** Pi boot file names seen in the first megabyte of the boot partition. Advisory only. */
+      /** Every name in the boot partition's root directory, lower case, in directory order. */
+      rootEntries: string[];
+      /** The Pi boot file names that are actually there. */
       bootFiles: string[];
       /** Things worth telling the user that do not stop the boot. */
       warnings: string[];
@@ -46,8 +61,10 @@ export type PiImageVerdict =
 const SECTOR = 512;
 const FAT_TYPES = new Set([0x0b, 0x0c, 0x0e]);
 const GPT_PROTECTIVE = 0xee;
+/** How many directory clusters to follow before giving up: a boot partition's root holds tens of entries, not thousands. */
+const MAX_ROOT_CLUSTERS = 256;
 
-/** The names a Pi's boot partition carries. Used only for the advisory scan. */
+/** The names a Pi's boot partition carries, as FAT stores them in short form. Used to say what is there. */
 export const PI_BOOT_FILES = ['bootcode.bin', 'start.elf', 'start4.elf', 'start_cd.elf', 'kernel.img', 'kernel8.img', 'cmdline.txt', 'config.txt'];
 
 /** Read the four 16-byte partition entries. Returns an empty list when the 0x55AA signature is not there: that is not a disk
@@ -94,13 +111,38 @@ export function parseFatBootSector(sector: Buffer): FatBootSector | { why: strin
   const label = sector.subarray(labelOffset, labelOffset + 11).toString('latin1').replace(/\0/g, ' ').trim();
   if (isFat32 && typeString !== 'FAT32   ') return { why: 'the boot sector has FAT32 geometry but does not say FAT32' };
   if (!isFat32 && !typeString.startsWith('FAT')) return { why: 'the boot sector has FAT16 geometry but does not say FAT' };
-  return { fat: isFat32 ? 'FAT32' : 'FAT16', bytesPerSector, sectorsPerCluster, volumeLabel: label };
+  return {
+    fat: isFat32 ? 'FAT32' : 'FAT16',
+    bytesPerSector,
+    sectorsPerCluster,
+    reservedSectors: reserved,
+    fatCount,
+    fatSizeSectors: isFat32 ? fatSize32 : fatSize16,
+    rootEntries,
+    rootCluster: isFat32 ? sector.readUInt32LE(44) : 0,
+    volumeLabel: label,
+  };
 }
 
-/** The Pi boot file names that appear in this buffer, in the order of PI_BOOT_FILES. Case-sensitive: FAT stores upper case. */
-export function scanBootFileNames(buffer: Buffer): string[] {
-  const text = buffer.toString('latin1').toUpperCase();
-  return PI_BOOT_FILES.filter((name) => text.includes(name.toUpperCase()));
+/**
+ * The names in one directory block, in order. Skips deleted entries, the long-file-name entries that precede a name (attribute
+ * 0x0F), volume labels (0x08) and the two dot entries. Stops at the entry that marks the end of the directory.
+ */
+export function parseDirectoryEntries(buffer: Buffer): string[] {
+  const names: string[] = [];
+  for (let at = 0; at + 32 <= buffer.length; at += 32) {
+    const first = buffer[at];
+    if (first === 0x00) break;
+    if (first === 0xe5) continue;
+    const attributes = buffer[at + 11];
+    if (attributes === 0x0f) continue;
+    if (attributes & 0x08) continue;
+    const base = buffer.subarray(at, at + 8).toString('latin1').replace(/\0/g, ' ').trim();
+    const ext = buffer.subarray(at + 8, at + 11).toString('latin1').replace(/\0/g, ' ').trim();
+    if (base === '.' || base === '..') continue;
+    names.push((ext ? `${base}.${ext}` : base).toLowerCase());
+  }
+  return names;
 }
 
 /** Read `length` bytes at `offset`, or fewer when the file ends first. */
@@ -108,6 +150,43 @@ function readAt(fd: number, offset: number, length: number): Buffer {
   const buffer = Buffer.alloc(length);
   const read = readSync(fd, buffer, 0, length, offset);
   return buffer.subarray(0, read);
+}
+
+/**
+ * Every name in the boot partition's root directory. On FAT32 the root is a cluster chain starting at the boot sector's root
+ * cluster; on FAT16 it is a fixed region after the FATs. Both are read here, and a chain that leaves the partition stops the walk
+ * rather than reading something else.
+ */
+export function readRootDirectory(fd: number, partitionOffset: number, partitionSize: number, boot: FatBootSector): string[] {
+  const clusterBytes = boot.sectorsPerCluster * boot.bytesPerSector;
+  const dataStart = partitionOffset + (boot.reservedSectors + boot.fatCount * boot.fatSizeSectors) * boot.bytesPerSector;
+
+  if (boot.fat === 'FAT16') {
+    const bytes = Math.min(boot.rootEntries * 32, Math.max(0, partitionOffset + partitionSize - dataStart));
+    return parseDirectoryEntries(readAt(fd, dataStart, bytes));
+  }
+
+  const fatOffset = partitionOffset + boot.reservedSectors * boot.bytesPerSector;
+  const fat = readAt(fd, fatOffset, boot.fatSizeSectors * boot.bytesPerSector);
+  const names: string[] = [];
+  let cluster = boot.rootCluster;
+  for (let walked = 0; walked < MAX_ROOT_CLUSTERS; walked++) {
+    if (cluster < 2) break;
+    const offset = dataStart + (cluster - 2) * clusterBytes;
+    if (offset + clusterBytes > partitionOffset + partitionSize) break;
+    const block = readAt(fd, offset, clusterBytes);
+    if (block.length < 32) break;
+    const found = parseDirectoryEntries(block);
+    names.push(...found);
+    // The end-of-directory marker is the first zero byte of the first entry; a full cluster means the chain continues.
+    if (block.length < clusterBytes || block[0] === 0x00) break;
+    const at = cluster * 4;
+    if (at + 4 > fat.length) break;
+    const next = fat.readUInt32LE(at) & 0x0fffffff;
+    if (next < 2 || next >= 0x0ffffff8) break;
+    cluster = next;
+  }
+  return names;
 }
 
 /**
@@ -137,32 +216,41 @@ export function inspectPiImage(path: string): PiImageVerdict {
   try {
     const partitions = parseMbr(readAt(fd, 0, SECTOR));
     if (partitions.length === 0) {
-      return rejected(`${path} does not start with a partition table, so it is not a Raspberry Pi OS image (a compressed .xz or .zip is not one either: unpack it first).`);
+      return rejected(
+        `${path} does not start with a partition table, so it is not a Raspberry Pi OS image (a compressed .xz or .zip is not one either: unpack it first).`,
+      );
     }
     if (partitions.length === 1 && partitions[0].type === GPT_PROTECTIVE) {
       return rejected(`${path} uses a GPT partition table, which this version does not read yet. Raspberry Pi OS images use an MBR table.`);
     }
-    const boot = partitions.find((p) => FAT_TYPES.has(p.type));
-    if (!boot) {
+    // Every partition has to fit inside the file, not only the boot one: a download cut inside the root partition leaves the boot
+    // partition whole, and a boot would then fail on the guest's root filesystem instead of here.
+    for (const partition of partitions) {
+      const end = (partition.startLba + partition.sectorCount) * SECTOR;
+      if (end > size) {
+        return rejected(
+          `${path} is ${size} bytes but partition ${partition.index + 1} claims to run to ${end} bytes, so the image is truncated or was copied before it finished downloading.`,
+        );
+      }
+    }
+    const bootPartition = partitions.find((p) => FAT_TYPES.has(p.type));
+    if (!bootPartition) {
       const types = partitions.map((p) => `0x${p.type.toString(16).padStart(2, '0')}`).join(', ');
       return rejected(`${path} has no FAT boot partition (its partitions are ${types}). A Raspberry Pi OS image has one, and the board boots from it.`);
     }
-    const offsetBytes = boot.startLba * SECTOR;
-    const sizeBytes = boot.sectorCount * SECTOR;
-    if (offsetBytes + sizeBytes > size) {
-      return rejected(
-        `${path} is ${size} bytes but its boot partition claims to run to ${offsetBytes + sizeBytes} bytes, so the image is truncated or was copied before it finished downloading.`,
-      );
-    }
+    const offsetBytes = bootPartition.startLba * SECTOR;
+    const sizeBytes = bootPartition.sectorCount * SECTOR;
     const fat = parseFatBootSector(readAt(fd, offsetBytes, SECTOR));
     if ('why' in fat) return rejected(`${path}: the boot partition is not a FAT volume this app can read: ${fat.why}.`);
 
-    // Advisory only: the names a Pi boot partition carries, looked for in its first megabyte.
-    const bootFiles = scanBootFileNames(readAt(fd, offsetBytes, Math.min(sizeBytes, 1024 * 1024)));
+    const rootEntries = readRootDirectory(fd, offsetBytes, sizeBytes, fat);
+    const bootFiles = PI_BOOT_FILES.filter((name) => rootEntries.includes(name));
     const warnings: string[] = [];
-    if (bootFiles.length === 0) {
+    if (rootEntries.length === 0) {
+      warnings.push('The boot partition\'s root directory is empty, so the board would start and find nothing to boot.');
+    } else if (bootFiles.length === 0) {
       warnings.push(
-        'None of the Raspberry Pi boot files (bootcode.bin, start.elf, kernel8.img, cmdline.txt) appear in the boot partition. A formatted card would look like this, and it will not boot.',
+        `The boot partition holds ${rootEntries.length} names but none of the Raspberry Pi boot files (bootcode.bin, start.elf, kernel8.img, cmdline.txt), so it will not boot.`,
       );
     }
     return {
@@ -170,6 +258,7 @@ export function inspectPiImage(path: string): PiImageVerdict {
       path,
       sizeBytes: size,
       boot: { offsetBytes, sizeBytes, fat: fat.fat, label: fat.volumeLabel },
+      rootEntries,
       bootFiles,
       warnings,
     };
@@ -178,7 +267,8 @@ export function inspectPiImage(path: string): PiImageVerdict {
   }
 }
 
-/** One sentence for the user. A ready image names the partition it will boot from; a rejected one says what is wrong with it. */
+/** One sentence for the user. A ready image names the partition it will boot from and what it found there; a rejected one says
+ * what is wrong with it. */
 export function describeImageVerdict(verdict: PiImageVerdict): string {
   if (verdict.state === 'rejected') return verdict.why;
   const label = verdict.boot.label ? ` labelled ${verdict.boot.label}` : '';
