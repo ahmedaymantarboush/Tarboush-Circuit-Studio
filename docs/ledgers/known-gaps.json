@@ -2992,6 +2992,50 @@
       "evidence": "src/simulation/qemu/console.ts",
       "nextStep": "When a real QEMU runs under this console on each host OS, boot a board that panics immediately and confirm the failure line is reported. If it is not, wait for 'close' rather than 'exit' before the final read and add a case that loses a line today.",
       "added": "2026-12-11"
+    },
+    {
+      "id": "pi-poweroff-prompt-space-before-sigil",
+      "area": "simulation",
+      "summary": "A shell prompt with a space before the sigil is not recognised, so `pi@raspberrypi:~ $` sends nothing and the power off session waits out its clock instead of running the command. Stock Raspberry Pi OS prints no space there, so the session fails safe rather than sending the wrong thing. Found by review on 2026-12-11 against 191397aaf.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/poweroff.ts",
+      "nextStep": "Allow the space without reopening the motd hole: the shape the reviewer measured as matching four prompt shapes and rejecting four non-prompt lines is `^(?:[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*:[^\\s]* ?)?[$#]$`. Acceptance: that shape in the file, a case per prompt shape and per non-prompt line, and a mutant that removes the optional space and fails the spaced-prompt case.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "pi-poweroff-shutdown-refusal-marker-wins",
+      "area": "simulation",
+      "summary": "A refusal marker seen during shutdown still ends the session as refused, in two ways measured on 191397aaf: a `Failed to stop ...` line carrying `Permission denied` after the command was sent reports refused instead of the halt that follows it, and a line carrying both a halt marker and a refusal marker reports refused because the refusal loop runs before the halt loop. The second is contrived; the first is plausible on a real image.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/poweroff.ts",
+      "nextStep": "Move the halt check before the refusal check, which fixes the both-markers case for one loop move, and narrow `Permission denied` and `command not found` to a sudo or shell prefix so a shutdown-time service line cannot answer for the command. Acceptance: a case feeding a Failed to stop line with Permission denied after the command and asserting the halt outcome, and a case feeding a line with both markers and asserting halt.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "hex-uploader-sample-row-click-loads-default",
+      "area": "desktop",
+      "summary": "In the firmware uploader's list of built-in verified .HEX sample binaries, clicking a sample row does not select it and nothing on screen says which sample is selected; pressing the flash button then loaded the first sample in the list. Measured 2026-12-11 on 191397aaf in a cold browser profile through the app's own share link, on an Uno R3: the row click registered no control, the flash button was pressed, and the notice read `Loaded uno_blink_d13.hex (30 bytes, AVR8 / Generic)` although the UART sample was the row aimed at. A user who wants the second sample silently gets the first. On an ESP32 DevKit V1 the same panel offers nothing and says why, which is the good case.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "desktop",
+      "evidence": "src/components/HexUploadModal.tsx",
+      "nextStep": "Make a sample row select that sample and show it as selected, and make the flash button take only the selected sample, refusing with a sentence when none is selected rather than falling back to the first. Acceptance: a test that clicks the second sample, flashes, and asserts the loaded notice names that sample's file, and a test that flashing with nothing selected refuses and says so.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "share-dialog-char-count-in-happy-path",
+      "area": "desktop",
+      "summary": "The Share dialog's happy path ends with a character count and the limit (\"It is 912 characters, under the 60,000 a chat app will carry\"), which is engineering reassurance inside user-facing copy. The number only decides anything when a link is actually refused for size, where the too-big message already gives both numbers; in the happy path it reads as a debug readout in a product dialog. Measured 2026-12-11 on 14dd27cbf, in the panel as rendered.",
+      "severity": "low",
+      "status": "open",
+      "owner": "desktop",
+      "evidence": "src/components/EditorExtraModals.tsx",
+      "nextStep": "Show the count only where it decides something: keep it in the too-big refusal, drop it from the happy path, and keep the copy test consistent with the change. Acceptance: a copy case asserting the happy-path panel does not contain \"characters, under the\", and the too-big notice still naming the link's size and the limit.",
+      "added": "2026-12-11"
     }
   ]
 }
