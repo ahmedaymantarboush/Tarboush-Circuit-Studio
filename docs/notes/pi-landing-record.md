@@ -1,6 +1,6 @@
 # Pi landing record
 
-Append-only. One entry per head that landed on `develop`, in the order it landed. Each entry is the gate that ran on that exact head, its four return codes, the per-shard test account, and the prerequisites the bundle for that head needed. No prose beyond the fields; if a head was gated but landed under a later head, say which.
+Append-only, and it starts at 191397aaff5f552152e11cbe274dd00d50ac4409: heads that landed before that one, 5504f9f6dfd85ae0efc9a252da5abebcc785247b, 73d768fe, 75669bf9e and the fast-forward from 779155a535fe50d52371ebde39e34d45d5dd1a8f itself, are not recorded here and their absence is not evidence that nothing landed. From 191397aaf onward, one entry per head that landed on `develop`, in the order it landed. Each entry is the gate that ran on that exact head, its four return codes, the per-shard test account, and the prerequisites the bundle for that head needed. No prose beyond the fields; if a head was gated but landed under a later head, say which.
 
 A per-shard count is "this head, this file set". `--shard=i/2` hashes each test file's path with sha1, sorts by that hash and slices ranges of `ceil(files / 2)`, so adding one file moves every boundary (see `docs/LOCAL-CI.md`). Compare a part against the same part at the base commit, never against a running total.
 
@@ -15,7 +15,7 @@ A per-shard count is "this head, this file set". `--shard=i/2` hashes each test 
 - unit-1: rc=0, 333s, 6923 passed, 4 skipped, log sha256 7eace5c45372f4d135fd5306cfdfb3c267e315302a76db1c05e0a1abb9f288fe
 - unit-2: rc=0, 263s, 5378 passed, log sha256 87c9c08018a5e41f7b1d13e2e1777cf263c4f70f3a9de121b949e48a1e6a4ddb
 - total: 12301 (6923 + 5378), which is the base head's 12298 plus the three cases this head adds, all in unit-2
-- bundle: pi-landing-poweroff-e616975.bundle, sha256 5afd7e06e73bc092c75b794d60c0dd658ea904ab4777f4d6ee839302e9136d2b, 8103 bytes, requires 8ff7cfb4b7a91a0ef43d44f34c69ce8d150680d5 and 5504f9f6dfd85ae0efc9a252da5abebcc785247b
+- bundle: pi-landing-poweroff-e616975.bundle, the .bundle file as sent for that head (sha256 of the bundle file, not of a tree): 5afd7e06e73bc092c75b794d60c0dd658ea904ab4777f4d6ee839302e9136d2b, 8103 bytes, requires 8ff7cfb4b7a91a0ef43d44f34c69ce8d150680d5 and 5504f9f6dfd85ae0efc9a252da5abebcc785247b
 
 ## 14dd27cbfd0407fc4a8b9e4dfe0a40b0f1b74ae5
 
@@ -41,4 +41,4 @@ A per-shard count is "this head, this file set". `--shard=i/2` hashes each test 
 - unit-1: rc=0, 335s, 6940 passed, 4 skipped, log sha256 3ca1befb6aedaeba36bd28e9dd75bee2ff1470c2aeb781dbe4d89d248d59e497
 - unit-2: rc=0, 269s, 5385 passed, log sha256 0dd95d4711b49308d24975b9bfa68577625c7c80fb28cf08bbf8fa52db9fa05b
 - total: 12325 (6940 + 5385), which is the base head's 12304 plus the 21 cases these three commits add: 12 in 19cd16a5b, 8 in bbe75a1bb, 1 in 525ff90fc. Per shard against the base head: unit-1 6924 -> 6940, unit-2 5380 -> 5385
-- bundle: pi-board-session-525ff90f.bundle, sha256 ad92f42295aa69ade56b2fb6b388cf0cbf39f0cf089429c8f6a25a64dad5c4c7, 13906 bytes, requires 14dd27cbfd0407fc4a8b9e4dfe0a40b0f1b74ae5
+- bundle: pi-board-session-525ff90f.bundle, the .bundle file as sent for that head (sha256 of the bundle file, not of a tree): ad92f42295aa69ade56b2fb6b388cf0cbf39f0cf089429c8f6a25a64dad5c4c7, 13906 bytes, requires 14dd27cbfd0407fc4a8b9e4dfe0a40b0f1b74ae5
