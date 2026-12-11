@@ -6020,14 +6020,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /**
-   * What `print(pin)` says: derived from the pad now, not from the last call that ran.
-   *
-   * The name is the port's own. ports/rp2/machine_pin.c prints `Pin(%q, ...)` with `self->name`, and that name comes
-   * from the board's pins.csv (ports/rp2/boards/RPI_PICO/pins.csv: `GP0,GPIO0` ... ), so a Pico prints `Pin(GP25, ...)`.
-   * esp32 prints the gpio number instead. The catalog label ("GP0/TX0", "22 GPIO25") is this editor's caption and is
-   * not what MicroPython prints.
-   */
-  /**
    * The pin a machine.Pin() argument names on this board, in the port's own terms.
    *
    * ports/rp2/machine_pin.c, machine_pin_find: a string is looked up in the board's names and then the cpu names, and
@@ -6080,14 +6072,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /**
-   * What `print(pin)` says. For an rp2 external pin (the Pico W's LED on the wireless chip) the port prints the name the
-   * program asked for and nothing else: machine_pin_print takes the is_ext_pin branch at ports/rp2/machine_pin.c:240-245,
-   * which prints `Pin(%q, mode=%q` with OUT or IN and never a pull or an alt.
+   * The print for a board with no chip pin table (badger-2350 today): `Pin(GP<n>, ...)`.
+   *
+   * That `GP<n>` is the simulator's own and not the port's. The port prints the cpu pin name (`GPIO<n>`, or `EXT_GPIOn`)
+   * for every board, and the rp2 boards get that through mpyPinPrintNamed. This fallback exists only so a board with no
+   * table still prints something readable, and it must not be read as the port's string.
    */
-  private mpyPinPrint(gpio: number, extName?: string): string {
+  private mpyPinPrint(gpio: number): string {
     const pad = this.mpyPad(gpio);
     if (!pad) return `Pin(${gpio})`;
-    if (extName) return `Pin(${extName}, mode=${pad.dirOut ? 'OUT' : 'IN'})`;
     return padRepr(pad, pad.port === 'rp2' ? `GP${gpio}` : String(gpio), gpio);
   }
 
@@ -6100,28 +6093,6 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // 1.22.0 and 1.25.0; the phrase "not a valid pin identifier" is not in that file at all. esp8266 says invalid pin too.
     if (!/^RP(2040|2350)/.test(this.boardDef.cpu)) return 'invalid pin';
     return typeof arg === 'string' ? `unknown named pin "${arg}"` : 'invalid pin';
-  }
-
-  /**
-   * The name an rp2 external pin prints: the one the program used, when the board's own table gives that pin more than one
-   * name. The Pico W's pins.csv lists EXT_GPIO0 twice, as WL_GPIO0 and as LED, and machine_pin_print prints self->name, so
-   * Pin('LED') prints LED and Pin('WL_GPIO0') prints WL_GPIO0. Undefined for every other pin and every other port.
-   */
-  private mpyExtPinName(arg: unknown): string | undefined {
-    // The /^RP(2040|2350)/ guard is equivalent to no guard today and stays anyway: the catalog's only internalLed
-    // entries are the plain Pico at 25, the Pico W at 100 and the xiao-samd21 at 13, and mpyPadPort returns null for the
-    // xiao, so this print never runs on a non-rp2 board. An esp32 board does take the pad print path, so if one ever
-    // gets an internalLed, this guard is what keeps its Pin('LED') repr on the number the port prints. Reviewer B
-    // measured that dropping it leaves the suites green; there is no case for it because a case would assert nothing.
-    if (typeof arg !== 'string' || !/^RP(2040|2350)/.test(this.boardDef.cpu)) return undefined;
-    const led = this.boardDef.internalLed;
-    // Only a pin the RP2040 does not own is an external pin. The Pico's LED is GPIO25, a real chip pin whose pins.csv name
-    // is GP25, and its object has is_ext false, so the port prints GP25 there and never LED. The simulator gives the Pico
-    // W's wireless-chip LED a number of 100 or above, which is how the board doc records it.
-    if (!led || led.gpio < 100) return undefined;
-    const name = arg.trim();
-    const upper = name.toUpperCase();
-    return upper === 'LED' || led.aliases.some((a) => a.toUpperCase() === upper) ? name : undefined;
   }
 
   /** The level of a pin as machine.Pin.value() reports it: an output pin reads back what it drives. */
