@@ -1,6 +1,8 @@
 // MicroPython machine.Pin / PWM / ADC behaviour. Port constant values and ADC scaling are UNVERIFIED (docs not opened); the behaviour tested is the documented method contract.
 import { describe, expect, it } from 'vitest';
+import { getBoardDefinition } from '../catalog/mcuCatalog';
 import { SimulationEngine } from '../simulation/simulationEngine';
+import { SourceFirmwareRuntime } from '../simulation/cPythonRuntime';
 
 function run(kind: string, body: string, extra: any = {}) {
   const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'Pin check', activeBoardId: 'b',
@@ -173,5 +175,39 @@ describe('print(pin) is the pad, end to end', () => {
   it('the printed mode follows the pad, not the last call: init() after the write changes the print', () => {
     expect(reprs('rp2040-pico-w', 'p = Pin(15, Pin.OUT)\nprint(p)\np.init(Pin.IN)\nprint(p)'))
       .toBe('Pin(GP15, mode=OUT)|Pin(GP15, mode=IN)');
+  });
+});
+
+// The latch is the one thing a write changes that no user-visible output reflects: print() derives mode and pull from the
+// pad, and value()/toggle() read the per-pin drive summary. These cases read the pad through the runtime's test-facing
+// accessor, so dropping the pad write from on(), off() or toggle() turns exactly one of them red.
+describe('on, off and toggle reach the pad', () => {
+  const latchAfter = (body: string): boolean | undefined => {
+    const cb: any = new Proxy({}, { get: () => () => 0 });
+    const kind = 'rp2040-pico-w';
+    const rt: any = new SourceFirmwareRuntime({ id: 'b', boardKind: kind } as any, getBoardDefinition(kind) as any,
+      `from machine import Pin\n${body}\n`, 'micropython', cb);
+    for (let i = 0; i < 4; i++) rt.step(20);
+    const hit = rt.getMpyPads().find(([gpio]: [number, unknown]) => gpio === 15);
+    return hit ? hit[1].latch : undefined;
+  };
+  it('on() sets the latch', () => {
+    expect(latchAfter('p = Pin(15, Pin.OUT)\np.on()')).toBe(true);
+  });
+  it('off() clears a latch that was set at construction', () => {
+    expect(latchAfter('p = Pin(15, Pin.OUT, value=1)\np.off()')).toBe(false);
+  });
+  it('toggle() flips the latch from the power-on state', () => {
+    expect(latchAfter('p = Pin(15, Pin.OUT)\np.toggle()')).toBe(true);
+  });
+  it('the accessor hands out copies, so a caller cannot write into the pad model', () => {
+    const cb: any = new Proxy({}, { get: () => () => 0 });
+    const kind = 'rp2040-pico-w';
+    const rt: any = new SourceFirmwareRuntime({ id: 'b', boardKind: kind } as any, getBoardDefinition(kind) as any,
+      'from machine import Pin\np = Pin(15, Pin.OUT, value=1)\n', 'micropython', cb);
+    for (let i = 0; i < 4; i++) rt.step(20);
+    const first = rt.getMpyPads().find(([gpio]: [number, unknown]) => gpio === 15)[1];
+    first.latch = false;
+    expect(rt.getMpyPads().find(([gpio]: [number, unknown]) => gpio === 15)[1].latch).toBe(true);
   });
 });

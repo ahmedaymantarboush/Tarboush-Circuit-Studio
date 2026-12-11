@@ -4529,6 +4529,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private taskResume = 0;
   private pinDrives: Record<string, McuPinDriveState> = {};
   /** The pad state model, for the ports it covers; see docs/notes/pad-state-model.md. */
+  /**
+   * The pad model's store, created on the first Pin() on a board the model covers.
+   *
+   * Nothing user-visible reflects the latch: print() derives mode and pull from the pad, and value() and toggle() read the
+   * per-pin drive summary. So a program can move a pad and no output changes, which is why dropping the pad write from
+   * on(), off() or toggle() left every case green (reviewer B on b481fcf0e). getMpyPads() is the read surface that closes
+   * that hole for tests.
+   */
   private mpyPadStore: PadStore | null = null;
   private simTimeMs = 0;
   private cycleCount = 0;
@@ -4989,6 +4997,18 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   public setTouchValue(pin: number, value: number): void { this.touchValues.set(pin, value); }
   /** Host-side die temperature for temperatureRead(), degrees C. */
   public setTemperatureC(c: number): void { this.tempC = c; }
+
+  /**
+   * The pads the program has touched, keyed by gpio, as copies.
+   *
+   * This is a test-facing read surface, not a public API: there is no setter and no mutation path, and each PadState is
+   * copied so a caller cannot write through it into the model. It exists because nothing user-visible reflects the latch,
+   * so without it a case cannot tell a pad write that happened from one that was dropped.
+   */
+  public getMpyPads(): Array<[number, PadState]> {
+    if (!this.mpyPadStore) return [];
+    return this.mpyPadStore.entries().map(([gpio, pad]) => [gpio, { ...pad }] as [number, PadState]);
+  }
 
   public getPinDrives(): Record<string, McuPinDriveState> {
     return this.pinDrives;
