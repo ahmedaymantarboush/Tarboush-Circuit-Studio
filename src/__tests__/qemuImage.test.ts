@@ -77,6 +77,7 @@ function dirEntry(name: string, options: { attributes?: number; deleted?: boolea
 function makeImage(spec: ImageSpec = {}): string {
   const fat = spec.fat ?? 'FAT32';
   const bootSectors = spec.bootSectors ?? DEFAULT_BOOT_SECTORS;
+  const fatSizeSectors = spec.fatSizeSectors ?? FAT_SIZE_SECTORS;
   const totalBytes = (START_LBA + bootSectors + ROOT_SECTORS) * SECTOR;
   const image = Buffer.alloc(totalBytes);
 
@@ -108,9 +109,8 @@ function makeImage(spec: ImageSpec = {}): string {
   image[boot + 16] = FAT_COUNT;
   image.writeUInt16LE(fat === 'FAT32' ? 0 : 16, boot + 17);
   image[boot + 21] = 0xf8;
-  image.writeUInt16LE(fat === 'FAT32' ? 0 : FAT_SIZE_SECTORS, boot + 22);
+  image.writeUInt16LE(fat === 'FAT32' ? 0 : fatSizeSectors, boot + 22);
   image.writeUInt32LE(bootSectors, boot + 32);
-  const fatSizeSectors = spec.fatSizeSectors ?? FAT_SIZE_SECTORS;
   const fatStart = boot + RESERVED_SECTORS * SECTOR;
   if (fat === 'FAT32') {
     image.writeUInt32LE(fatSizeSectors, boot + 36);
@@ -217,16 +217,21 @@ describe('the root directory', () => {
     expect(parseDirectoryEntries(block)).toEqual(['kernel8.img', 'cmdline.txt']);
   });
 
-  it('follows the root cluster of a FAT32 volume and the fixed region of a FAT16 one', () => {
-    for (const fat of ['FAT32', 'FAT16'] as const) {
-      const path = makeImage({ fat, files: ['BOOTCODE.BIN', 'START.ELF'] });
+  it('follows the root cluster of a FAT32 volume and the fixed region of a FAT16 one, at two geometries', () => {
+    // Two geometries on purpose. At the first the root sits at sector 48 of the partition; at the second (32 reserved plus two FATs
+    // of 100 sectors) it sits at sector 232. A reader that replaced the offset with the constant 48 would pass the first and fail
+    // the second, which is the defect this test exists to catch: code and fixture agreeing on a number.
+    for (const fat of ['FAT32', 'FAT16'] as const)
+    for (const geometry of [{ fatSizeSectors: FAT_SIZE_SECTORS, bootSectors: DEFAULT_BOOT_SECTORS }, { fatSizeSectors: 100, bootSectors: 512 }]) {
+      const path = makeImage({ fat, files: ['BOOTCODE.BIN', 'START.ELF'], ...geometry });
       const fd = openSync(path, 'r');
       try {
         const sector = readFileSync(path).subarray(START_LBA * SECTOR, START_LBA * SECTOR + SECTOR);
         const boot = parseFatBootSector(sector);
         if ('why' in boot) throw new Error(boot.why);
-        // Both terms of the offset matter here: reserved 32 plus two FATs of eight sectors puts the root at sector 48 of the partition.
-        expect(readRootDirectory(fd, START_LBA * SECTOR, DEFAULT_BOOT_SECTORS * SECTOR, boot)).toEqual({
+        // Both terms of the offset matter, and so does the geometry: 32 + 2 * 8 = 48 sectors in, 32 + 2 * 100 = 232 in.
+        expect(boot.fatSizeSectors).toBe(geometry.fatSizeSectors);
+        expect(readRootDirectory(fd, START_LBA * SECTOR, geometry.bootSectors * SECTOR, boot)).toEqual({
           names: ['bootcode.bin', 'start.elf'],
           truncated: false,
         });
@@ -350,6 +355,9 @@ describe('inspecting an image', () => {
 
   it('reports a root directory longer than the cap as incomplete, and never as missing its boot files', () => {
     // 300 chained clusters with kernel8.img in the last one: past the 256-cluster cap, so the listing is a prefix.
+    // This case also depends on the behaviour recorded as the first ledger row in the pack: the end-of-directory marker is only
+    // honoured when it is the first entry of a cluster, so a full cluster of names keeps the walk going. If that marker handling is
+    // fixed, this fixture has to be rebuilt (its filler clusters must not end in a marker) or this test fails for the wrong reason.
     const verdict = inspectPiImage(makeImage({ bootSectors: 512, rootChain: { clusters: 300, tailFiles: ['KERNEL8.IMG'] } }));
     expect(verdict.state).toBe('ok');
     if (verdict.state !== 'ok') throw new Error('expected ok');

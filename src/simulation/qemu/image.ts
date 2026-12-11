@@ -15,8 +15,8 @@
 // than that is reported as incomplete rather than as missing its boot files, so a listing that stops at the cap never becomes a
 // "will not boot" claim. It reads the boot partition only: a boot partition that carries the names but not the
 // bytes passes here, and only the boot log catches that. The ext4 root partition is never opened, so what is in it is unknown to
-// this file. And nothing here has ever been booted: there is no QEMU in the environment this was written in, so twenty green tests
-// are twenty green tests, not a board that started.
+// this file. And nothing here has ever been booted: there is no QEMU in the environment this was written in, so twenty-four green
+// tests are twenty-four green tests, not a board that started.
 //
 // Nothing here starts QEMU, writes to the image, or needs the network. The file is opened read-only and closed before returning.
 
