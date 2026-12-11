@@ -9,14 +9,13 @@
 //   console.onLine((line) => session.feed(line));
 //   const outcome = await result;            // 'guest', 'refused' or 'timeout'
 //
-// THE CONSOLE HAS TO BE ABLE TO WRITE. `src/simulation/qemu/console.ts` as it stands spawns with `stdio: ['ignore', 'pipe', 'pipe']`
-// (line 233 of the reviewed file), so nothing can be typed at the guest today. Wiring this needs that to become `'pipe'` on stdin
-// plus a `write(line)` method that appends "\n". That change belongs to whoever owns console.ts in the landing; this file states the
-// requirement rather than editing a file another lane is holding.
+// THE CONSOLE CAN WRITE. `src/simulation/qemu/console.ts` spawns the guest with `stdio: ['pipe', 'pipe', 'pipe']` and exposes
+// `write(line)`, which appends the newline a getty expects and drops the line rather than throwing once the board has exited. That
+// is the transport this file drives; the console owns it, this file does not.
 //
-// Nothing here claims a clean shutdown it did not see: the 'guest' outcome requires the guest's own halt message or the process
-// exiting after the command was sent. A wrong password, a refusal from sudo, or a console that never answers ends in 'refused' or
-// 'timeout', and the caller kills the process as before.
+// Nothing here claims more than it saw: the 'guest' outcome carries the evidence it rests on, either the guest's own halt message
+// or the process going away after the command was sent, and the sentence the user reads says which one. A wrong password, a refusal
+// from sudo, or a console that never answers ends in 'refused' or 'timeout', and the caller kills the process as before.
 
 /** Remove ANSI escape sequences, so a prompt can be recognised even when the guest coloured it. */
 function stripAnsiLike(text: string): string {
@@ -27,8 +26,9 @@ function stripAnsiLike(text: string): string {
 export type PowerOffStep = 'login' | 'password' | 'shell' | 'poweroff';
 
 export type PowerOffOutcome =
-  /** The guest powered itself down: it said so, or the process exited after the command was sent. */
-  | { how: 'guest'; steps: PowerOffStep[] }
+  /** The guest is down, and `via` says which evidence says so: its own halt message, or the process going away after the command
+   * was sent. The two are not the same fact and the sentence for each says only its own. */
+  | { how: 'guest'; steps: PowerOffStep[]; via: 'halt' | 'exit' }
   /** The guest answered but would not do it: a refused login, a refused sudo, no poweroff command. */
   | { how: 'refused'; steps: PowerOffStep[]; why: string }
   /** The guest stopped answering. The caller kills the process; nothing here pretends that was a shutdown. */
@@ -53,10 +53,21 @@ export interface PowerOffOptions {
  * complete line, or the unfinished tail since the last newline. A prompt mentioned mid-line is not a prompt. */
 const LOGIN_RE = /^\s*([A-Za-z0-9][A-Za-z0-9._-]*) login: ?$/;
 const PASSWORD_RE = /^\s*Password: ?$/;
-/** A shell prompt: a `$` or `#` at the end of the line, as bash prints it in a login shell. */
-const SHELL_RE = /[$#] ?$/;
+/** A shell prompt has a shape, not just a last character: `user@host:path$ `, `root@host:~# `, or a bare `$`/`#` from a shell with
+ * no prompt string set. A line that merely ends in `$` or `#` is not a prompt, so a motd or `Last login:` line carrying one does not
+ * fire the command before the shell is up. */
+const SHELL_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*:[^\s]*)?[$#]$/;
 const HALT_MARKERS = ['Power down', 'System halted', 'reboot: Power down', 'systemd-shutdown', 'The system is going down'];
-const REFUSAL_MARKERS = ['Login incorrect', 'not in the sudoers', 'command not found', 'Permission denied', 'Authentication failure'];
+/** A refusal answers something that was typed, so each of these counts only once the step it can follow has been taken: `Login
+ * incorrect` follows the password, and the shell and sudo answers follow the command. A boot log that happens to carry one of
+ * these strings has been asked nothing and must not end the session. */
+const REFUSAL_MARKERS: ReadonlyArray<{ marker: string; after: PowerOffStep }> = [
+  { marker: 'Login incorrect', after: 'password' },
+  { marker: 'not in the sudoers', after: 'poweroff' },
+  { marker: 'command not found', after: 'poweroff' },
+  { marker: 'Permission denied', after: 'poweroff' },
+  { marker: 'Authentication failure', after: 'poweroff' },
+];
 
 /**
  * The state machine. `feed` takes one line of console output; `exited` reports the process going away. Both are safe to call
@@ -162,10 +173,10 @@ export class PowerOffSession {
     return false;
   }
 
-  /** The halt and refusal messages, which end the session whatever step it is on. */
+  /** The halt and refusal messages. A halt counts only after the command, and a refusal only after the step it can follow. */
   private markers(line: string): void {
-
-    for (const marker of REFUSAL_MARKERS) {
+    for (const { marker, after } of REFUSAL_MARKERS) {
+      if (!this.steps.includes(after)) continue;
       if (line.includes(marker)) {
         this.finish({ how: 'refused', steps: this.done(), why: `The guest answered: ${line.trim()}` });
         return;
@@ -173,11 +184,10 @@ export class PowerOffSession {
     }
     for (const marker of HALT_MARKERS) {
       if (line.includes(marker) && this.sentPowerOff) {
-        this.finish({ how: 'guest', steps: this.done() });
+        this.finish({ how: 'guest', steps: this.done(), via: 'halt' });
         return;
       }
     }
-
   }
 
   private processLine(rawLine: string): void {
@@ -189,10 +199,11 @@ export class PowerOffSession {
     this.answered(line);
   }
 
-  /** The process went away. A board that exits after the command was sent powered itself down; one that exits before it did not. */
+  /** The process went away. An exit after the command was sent is recorded as such, and not as a halt the guest never printed:
+   * a QEMU that crashed, or a caller that killed it, also exits. One that exits before the command was sent was never asked. */
   exited(): void {
     if (this.outcome) return;
-    if (this.sentPowerOff) this.finish({ how: 'guest', steps: this.done() });
+    if (this.sentPowerOff) this.finish({ how: 'guest', steps: this.done(), via: 'exit' });
     else this.finish({ how: 'refused', steps: this.done(), why: 'The board stopped before it could be asked to power down.' });
   }
 
@@ -234,7 +245,9 @@ export function powerOffGuest(options: PowerOffOptions): PowerOffHandle {
 export function describePowerOff(outcome: PowerOffOutcome): string {
   switch (outcome.how) {
     case 'guest':
-      return 'The board powered itself down, so the image on disk is as the guest left it.';
+      return outcome.via === 'halt'
+        ? 'The board powered itself down, so the image on disk is as the guest left it.'
+        : 'The board stopped after the power off was sent, so the guest had its chance to shut down cleanly.';
     case 'refused':
       return `The board could not be powered down: ${outcome.why}`;
     case 'timeout':

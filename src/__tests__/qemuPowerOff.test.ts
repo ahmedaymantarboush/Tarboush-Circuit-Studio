@@ -56,6 +56,19 @@ describe('the login and the shell prompt', () => {
     expect(sent).toEqual([]);
     expect(session.done()).toEqual([]);
   });
+
+  it('does not take a line that merely ends in $ or # for a shell prompt', () => {
+    const { sent, session } = recording();
+    session.feed('raspberrypi login: ');
+    session.feed('Password: ');
+    // The motd and the last-login notice print after the password, and either can end in the character a prompt ends in.
+    session.feed('Last login: Thu Dec 10 09:12:33 2026 from 192.168.1.5#\n');
+    session.feed('Debian GNU/Linux 12 raspberrypi ttyAMA0 $\n');
+    expect(sent).toEqual(['pi', 'raspberry']);
+    expect(session.done()).toEqual(['login', 'password']);
+    session.feed('pi@raspberrypi:~$ ');
+    expect(sent).toEqual(['pi', 'raspberry', 'sudo poweroff']);
+  });
 });
 
 describe('the outcomes', () => {
@@ -66,13 +79,37 @@ describe('the outcomes', () => {
     session.feed('pi@raspberrypi:~$ ');
     expect(session.result()).toBeUndefined();
     session.feed('[  120.5] reboot: Power down');
-    expect(session.result()).toEqual({ how: 'guest', steps: ['login', 'password', 'shell', 'poweroff'] });
+    expect(session.result()).toEqual({ how: 'guest', steps: ['login', 'password', 'shell', 'poweroff'], via: 'halt' });
+    expect(describePowerOff(session.result()!)).toBe('The board powered itself down, so the image on disk is as the guest left it.');
   });
 
   it('treats a halt message before the command as nothing of the sort', () => {
     const { session } = recording();
     session.feed('System halted');
     expect(session.result()).toBeUndefined();
+  });
+
+  it('reads no refusal out of a boot log it has not asked anything', () => {
+    const { sent, session } = recording();
+    for (const line of [
+      '[   12.345678] systemd[1]: Failed to start Serial Getty on ttyAMA0: Permission denied',
+      '[   12.401122] rc.local[512]: /etc/rc.local: 9: /opt/thing: command not found',
+      '[   12.900311] CRON[600]: pam_unix(cron:session): Authentication failure',
+    ]) session.feed(`${line}\n`);
+    expect(session.result()).toBeUndefined();
+    expect(sent).toEqual([]);
+    expect(session.done()).toEqual([]);
+  });
+
+  it('still reads a Permission denied as a refusal once the command has gone out', () => {
+    const { session } = recording();
+    session.feed('raspberrypi login: ');
+    session.feed('Password: ');
+    session.feed('pi@raspberrypi:~$ ');
+    session.feed('[  121.0] sudo: unable to execute /usr/sbin/poweroff: Permission denied\n');
+    const outcome = session.result();
+    expect(outcome?.how).toBe('refused');
+    if (outcome?.how === 'refused') expect(outcome.why).toContain('Permission denied');
   });
 
   it('reports a refused login rather than waiting for the clock', () => {
@@ -115,13 +152,17 @@ describe('the outcomes', () => {
     if (outcome?.how === 'refused') expect(outcome.why).toContain('stopped before');
   });
 
-  it('counts an exit after the command as the guest powering down', () => {
+  it('records an exit after the command as an exit, not as a halt the guest never printed', () => {
     const { session } = recording();
     session.feed('raspberrypi login: ');
     session.feed('Password: ');
     session.feed('pi@raspberrypi:~$ ');
     session.exited();
-    expect(session.result()?.how).toBe('guest');
+    const outcome = session.result();
+    expect(outcome).toEqual({ how: 'guest', steps: ['login', 'password', 'shell', 'poweroff'], via: 'exit' });
+    // A crashed QEMU and a caller that killed the process exit too, so the sentence says only what it saw.
+    expect(describePowerOff(outcome!)).toBe('The board stopped after the power off was sent, so the guest had its chance to shut down cleanly.');
+    expect(describePowerOff(outcome!)).not.toContain('powered itself down');
   });
 
   it('times out with the step it was waiting on, and does not call it a shutdown', () => {
@@ -186,7 +227,7 @@ describe('driving a real process through a pipe', () => {
       'printf "[ 120.5] reboot: Power down\\n"\nexit 0',
     );
     const { outcome, sent } = await drive(script);
-    expect(outcome.how).toBe('guest');
+    expect(outcome).toMatchObject({ how: 'guest', via: 'halt' });
     expect(sent).toEqual(['pi', 'raspberry', 'sudo poweroff']);
     expect(readFileSync(record, 'utf8')).toBe('pi|raspberry|sudo poweroff');
   });
@@ -209,7 +250,7 @@ describe('driving a real process through a pipe', () => {
 
 describe('the sentence', () => {
   it('does not claim a shutdown for a timeout or a refusal', () => {
-    const guest = describePowerOff({ how: 'guest', steps: ['login', 'password', 'shell', 'poweroff'] });
+    const guest = describePowerOff({ how: 'guest', steps: ['login', 'password', 'shell', 'poweroff'], via: 'halt' });
     expect(guest).toContain('powered itself down');
     const timeout = describePowerOff({ how: 'timeout', steps: ['login'], why: 'The guest never finished powering down after the login step, so it was stopped instead.' });
     expect(timeout).not.toContain('powered itself down');
