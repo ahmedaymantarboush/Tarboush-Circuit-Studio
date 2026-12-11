@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ShareEmbedModal } from '../components/EditorExtraModals';
+import { ENGINE_TEXT } from '../components/EmulationBadge';
 import { normalizeTcsProject } from '../services/exportService';
 import { SHARE_LINK_SENTENCE } from '../services/shareLink';
 
@@ -17,7 +18,7 @@ import { SHARE_LINK_SENTENCE } from '../services/shareLink';
  * wording; changing it is a decision, not a refactor.
  */
 const APPROVED =
-  'The link opens this circuit and its source in any browser, with nothing installed. A browser cannot build firmware. AVR, RP2040, STM32 and RISC-V boards run an uploaded binary there; ESP32 firmware needs the desktop app.';
+  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; boards with an uploaded binary run that binary, and building real ESP32 firmware needs the desktop app.";
 
 /**
  * Claims that were in the tree at some point and are false for most boards:
@@ -32,7 +33,6 @@ const FORBIDDEN = [
   /download the app/i,
   /where the engine executes it/i,
 ];
-
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { document.body.innerHTML = ''; });
 
@@ -72,6 +72,16 @@ describe('Share dialog wording', () => {
     expect(text).toMatch(/Download/i);
   });
 
+  it('names the chip label the canvas shows, so the two cannot drift apart', () => {
+    // The dialog says "the source interpreter, which is the name the chip
+    // shows". That is only true while the sentence carries the chip's own name.
+    // Renaming the chip and leaving the dialog behind fails here. Compared
+    // without case, because the sentence runs the name inside a clause and the
+    // chip shows it as a label.
+    expect(SHARE_LINK_SENTENCE.toLowerCase()).toContain(ENGINE_TEXT.EN.interpreter.toLowerCase());
+    expect(ENGINE_TEXT.EN.interpreter).toBe('Source interpreter');
+  });
+
   it('keeps the old claim out of the whole source tree, not just this dialog', () => {
     // The false sentence lived in this dialog and then in a comment; it is a
     // claim about boards, so it must not come back anywhere in the app.
@@ -88,7 +98,7 @@ describe('Share dialog wording', () => {
     expect(files.length).toBeGreaterThan(100);
     // This file names the claim in its pattern, so it is the one file exempt.
     const offenders = files.filter(
-      (f) => !f.endsWith('shareDialogCopy.test.tsx') && /Compiled firmware runs in the desktop app|browser cannot build one, so a shared circuit/i.test(readFileSync(f, 'utf8')),
+      (f) => !f.endsWith('shareDialogCopy.test.tsx') && /Compiled firmware runs in the desktop app|browser cannot build one, so a shared circuit|A browser cannot build firmware\. AVR, RP2040/i.test(readFileSync(f, 'utf8')),
     );
     expect(offenders).toEqual([]);
   });

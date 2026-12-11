@@ -13,22 +13,29 @@
  * The link carries the circuit and its sources. It does not carry a compiled
  * firmware image by design: a browser cannot build one. What a browser does
  * with firmware is run an image someone else built: AVR, RP2040, STM32 and
- * RISC-V boards run an uploaded binary there. ESP32 firmware is the exception
- * and needs the desktop app, which is where its engine runs.
+ * RISC-V boards run an uploaded binary there. The ESP32 runs the project's
+ * source through the source interpreter instead, which is not firmware:
+ * building real ESP32 firmware needs the desktop app.
  */
 import type { TcsProject } from '../types/circuit';
 import { normalizeTcsProject, projectVersionRefusal } from './exportService';
 
 /**
  * The one sentence the Share dialog shows about what a link does. Approved
- * wording, final: it promises the circuit and the source, says a browser cannot
- * build firmware, and separates the boards whose images run in the browser from
- * the ESP32, whose firmware needs the desktop app. Do not widen it to promise
- * that the link runs or builds firmware, and do not narrow it to the desktop
- * app alone: the in-browser runners are real.
+ * wording: it promises the circuit and the source, says what the browser does
+ * with each kind of board (the ESP32 runs the project's source through the
+ * source interpreter, and a board with an uploaded binary runs that binary),
+ * and keeps building real ESP32 firmware on the desktop app. Do not widen it
+ * to promise that the link runs or builds firmware, and do not narrow it to
+ * the desktop app alone: the in-browser runners are real, and the interpreter
+ * is one of them.
+ *
+ * It names the chip's own label rather than a phrase of its own, so a reader
+ * can match the dialog to the chip beside the canvas. The copy test fails if
+ * the chip's label changes and this sentence does not follow it.
  */
 export const SHARE_LINK_SENTENCE =
-  'The link opens this circuit and its source in any browser, with nothing installed. A browser cannot build firmware. AVR, RP2040, STM32 and RISC-V boards run an uploaded binary there; ESP32 firmware needs the desktop app.';
+  "The link opens this circuit and its source in any browser, with nothing installed. On ESP32 the browser runs the project's source through the source interpreter, which is the name the chip shows; boards with an uploaded binary run that binary, and building real ESP32 firmware needs the desktop app.";
 
 /** Query parameter that carries the payload, in the hash: `#/editor?p=...`. */
 export const SHARE_PARAM = 'p';
