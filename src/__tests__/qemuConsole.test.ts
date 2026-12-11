@@ -254,6 +254,29 @@ describe('stopping', () => {
   });
 });
 
+describe('typing at the guest', () => {
+  it('types a line at the guest through the console pipe', async () => {
+    // The stand-in reads one line from its standard input and echoes it. With stdin ignored nothing can be typed at a getty.
+    const console = start('read line; printf "got:%s\\n" "$line"; sleep 30');
+    console.write('hello');
+    await waitFor(() => console.lines().includes('got:hello'));
+    expect(console.lines()).toContain('got:hello');
+  });
+
+  it('adds the newline a getty needs, so the caller does not have to', async () => {
+    const console = start('read line; printf "len:%s\\n" "${#line}"; sleep 30');
+    console.write('abc');
+    await waitFor(() => console.lines().includes('len:3'));
+    expect(console.lines()).toContain('len:3');
+  });
+
+  it('does nothing, and does not throw, when the board has already exited', async () => {
+    const console = start('exit 0');
+    await console.done;
+    expect(() => console.write('too late')).not.toThrow();
+  });
+});
+
 describe('the done promise', () => {
   it('resolves on a failed board that is still running, and leaves the process to stop()', async () => {
     const console = start(

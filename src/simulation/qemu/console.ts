@@ -137,6 +137,9 @@ export interface BootConsole {
   onLine(listener: (line: string, meaning: LineMeaning) => void): () => void;
   /** Called on each state change. Returns an unsubscribe function. */
   onState(listener: (state: ConsoleState) => void): () => void;
+  /** Type a line at the guest. A newline is appended when the line has none, because a getty reads lines. Writing to a console
+   * whose process is gone does nothing: this never throws. */
+  write(line: string): void;
   /** Stop the machine: SIGTERM to the process group, then SIGKILL if it is still there. Idempotent. */
   stop(): Promise<ConsoleState>;
   /** Resolves when the console reaches a terminal state, `failed` or `exited`. It does not wait for the process to be gone:
@@ -217,6 +220,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
       lines: () => buffer.lines(),
       onLine: (listener) => { lineListeners.add(listener); return () => lineListeners.delete(listener); },
       onState: (listener) => { stateListeners.add(listener); return () => stateListeners.delete(listener); },
+      write: () => {},
       stop: async () => current,
       done,
     };
@@ -230,7 +234,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
       shell: false,
       detached: platform !== 'win32',
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
   } catch (e) {
     setState({ state: 'failed', why: `The board could not be started: ${e instanceof Error ? e.message : String(e)}` });
@@ -240,6 +244,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
       lines: () => buffer.lines(),
       onLine: (listener) => { lineListeners.add(listener); return () => lineListeners.delete(listener); },
       onState: (listener) => { stateListeners.add(listener); return () => stateListeners.delete(listener); },
+      write: () => {},
       stop: async () => current,
       done,
     };
@@ -295,6 +300,14 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
       child.once('exit', onExit);
     });
 
+  // A getty reads whole lines, so the newline is part of the contract rather than the caller's job. A board that has exited has no
+  // stdin to write to, and a caller typing at a dead console should get nothing rather than an exception.
+  const write = (line: string): void => {
+    const stdin = child.stdin;
+    if (!stdin || stdin.destroyed || child.exitCode !== null) return;
+    stdin.write(line.endsWith('\n') ? line : `${line}\n`);
+  };
+
   const stop = (): Promise<ConsoleState> => {
     stopping ??= (async () => {
       // A failed board can still be a live process (a panic does not always exit QEMU), so the check is the process, not the state.
@@ -314,6 +327,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
     lines: () => buffer.lines(),
     onLine: (listener) => { lineListeners.add(listener); return () => lineListeners.delete(listener); },
     onState: (listener) => { stateListeners.add(listener); return () => stateListeners.delete(listener); },
+    write,
     stop,
     done,
   };
