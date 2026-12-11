@@ -139,3 +139,39 @@ describe('a write with no pad to land on', () => {
     expect(r.notices).toEqual([]);
   });
 });
+
+describe('print(pin) is the pad, end to end', () => {
+  // Every shape below is what the port's own machine_pin_print produces, and the path from Pin() to the printed text has
+  // to hold for each one: a pad read at print time, a name from the port, and the mode word the port tests for.
+  const reprs = (kind: string, body: string) => run(kind, body).out.join('|');
+  // One case per shape, each in its own run: the pad belongs to the gpio, so a second Pin() on the same gpio would
+  // inherit the first one's open-drain bit (rp2 clears it only in the alternate-function branch) and the shapes would
+  // stop being independent.
+  it('rp2 prints mode=IN for a bare Pin', () => {
+    expect(reprs('rp2040-pico-w', 'print(Pin(15))')).toBe('Pin(GP15, mode=IN)');
+  });
+  it('rp2 prints mode=OUT for Pin.OUT', () => {
+    expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.OUT))')).toBe('Pin(GP15, mode=OUT)');
+  });
+  it('rp2 prints mode=OPEN_DRAIN for Pin.OPEN_DRAIN', () => {
+    expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.OPEN_DRAIN))')).toBe('Pin(GP15, mode=OPEN_DRAIN)');
+  });
+  it('rp2 prints mode=IN with pull=PULL_UP', () => {
+    expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.IN, Pin.PULL_UP))')).toBe('Pin(GP15, mode=IN, pull=PULL_UP)');
+  });
+  it('rp2 names the pin the way the port does: GP25 on a Pico W', () => {
+    expect(reprs('rp2040-pico-w', 'print(Pin(25))')).toBe('Pin(GP25, mode=IN)');
+  });
+  it('esp32 prints the gpio number and its own mode constants', () => {
+    expect(reprs('esp32-s3', 'print(Pin(4, Pin.OUT))')).toBe('Pin(4, mode=Pin.OUT)');
+  });
+  it('a board outside the pad model prints the raw object and says nothing', () => {
+    const r = run('rpi-5', 'print(Pin(17, Pin.OUT))');
+    expect(r.out).toEqual(['[object Object]']);
+    expect(r.notices).toEqual([]);
+  });
+  it('the printed mode follows the pad, not the last call: init() after the write changes the print', () => {
+    expect(reprs('rp2040-pico-w', 'p = Pin(15, Pin.OUT)\nprint(p)\np.init(Pin.IN)\nprint(p)'))
+      .toBe('Pin(GP15, mode=OUT)|Pin(GP15, mode=IN)');
+  });
+});
