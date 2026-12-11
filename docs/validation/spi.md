@@ -1,48 +1,67 @@
-# SPI, Arduino master mode (slice notes)
+# Validation card: SPI, Arduino master mode (Uno into a 74HC595)
 
-What this slice adds: a board can be an SPI master and its bytes reach the parts on the wires. The proof part is the
-74HC595, which the catalog already carries and which already had a bit-banged model.
+## Part
 
-## The path a byte takes
+- This card covers the bus, not one catalog part. The proof part is the catalog kind `ic-74hc595` (74HC595 8-bit
+  serial-in parallel-out shift register), which already had a bit-banged model in `src/simulation/simulationEngine.ts`.
+- Board: `arduino-uno`. Its catalog pins are already typed: D13 `spi_sck`, D12 `spi_miso`, D11 `spi_mosi`,
+  D10 `spi_cs` (`src/catalog/mcuCatalog.ts:271-274`).
+- The 74HC595's pins the bus uses: SER (serial data in), SRCLK (shift clock), RCLK (latch clock), SRCLR (active low,
+  held high), OE (active low, held low), QH' (serial out, typed `spi_miso` in the catalog).
 
-1. Arduino `SPI.begin()` and the settings calls (`setBitOrder`, `setDataMode`, `setClockDivider`, `beginTransaction`,
-   `endTransaction`, `usingInterrupt`) do nothing a case can see: the transfer is atomic here, so there is no clock to
-   shape. They are accepted rather than reported unsupported.
-2. `SPI.transfer(v)` calls `callbacks.onSpiByte(v)` (`src/simulation/cPythonRuntime.ts`, `invokeSpi`).
-3. The engine's `spiTransferByte` (`src/simulation/simulationEngine.ts`) puts the byte on the nets the board's own
-   `spi_mosi` and `spi_sck` pads are wired to, shifts it into every 74HC595 whose SER and SRCLK sit on those nets, and
-   reads the byte back off the part whose QH' sits on the board's `spi_miso` net, one bit per clock.
-4. Compiled AVR firmware takes the same route from the chip's own registers: `Avr8HexRunner` hooks SPDR (data space
-   0x4e) and, when SPCR has SPE and MSTR set, clocks the byte out through the same callback, puts the received byte in
-   SPDR and sets SPIF in SPSR (0x4d). A read of SPDR clears SPIF, which is the sequence the AVR library uses.
+## Accuracy label
 
-So a MicroPython or Arduino-source program and a compiled `.hex` share one bus model.
+`generic-model`
 
-## What the cases prove, and what they do not
+## Sources
 
-`src/__tests__/arduinoSpi.test.ts`, four cases, Arduino source mode on an Uno with a 74HC595:
+- Microchip 74HC595 datasheet function table for the shift and storage registers, as already recorded for the
+  bit-banged model in this repository: the register shifts on the rising edge of SRCLK and loads the storage register on
+  the rising edge of RCLK, SRCLR is asynchronous and active low.
+- ATmega328P datasheet register summary for the AVR side: SPCR 0x4c, SPSR 0x4d, SPDR 0x4e in data space, SPE (bit 6)
+  and MSTR (bit 4) in SPCR, SPIF (bit 7) in SPSR. The same map is already in `src/simulation/monitor.ts` for register
+  display.
+- Arduino `SPI.h` API surface for the calls accepted: begin, end, beginTransaction, endTransaction, setBitOrder,
+  setDataMode, setClockDivider, usingInterrupt, transfer.
+- Not opened for this card: the AVR library's own source. The SPIF clear on reading SPDR is written from the datasheet
+  register description, and it is what the library's polling loop requires, not a line read from the library.
 
-- a transferred byte reaches the shift register and, on the latch edge, the storage register;
-- the byte `transfer` returns is the one the part shifted out (shift `0x3C`, then `transfer(0x81)` returns `0x3C`);
-- a second 595 on the same SCK and MOSI but with its latch clock on another pin shifts the same bits and latches
-  nothing;
-- the transfer is reported on the SPI bus with the byte each way.
+## Model
 
-Mutants, each measured:
+A byte-granularity bus, in three pieces:
 
-| mutant | what it does | result |
-| --- | --- | --- |
-| clock dropped | the shift loop does nothing | 3 of 4 red: every case that asserts a shifted byte |
-| MISO constant | `transfer` returns 0 | 1 red: the read-back case |
-| latch ignored | the bus latches every part it shifted | 1 red: the other-latch case |
+- `src/simulation/cPythonRuntime.ts`: `callbacks.onSpiByte`, and `invokeSpi` for the Arduino `SPI` object.
+  begin/end/beginTransaction/endTransaction/setBitOrder/setDataMode/setClockDivider/usingInterrupt/notUsingInterrupt
+  change nothing a case can see, because a transfer is atomic. `transfer(v)` clocks one byte. The buffer form
+  `transfer(buf, len)` and anything else report that they are not supported.
+- `src/simulation/simulationEngine.ts`: `spiTransferByte` puts the byte on the nets the board's own `spi_mosi` and
+  `spi_sck` pads are wired to, shifts it MSB first into every 74HC595 whose SER and SRCLK sit on those nets, and reads
+  one bit per clock off the part whose QH' sits on the board's `spi_miso` net, before that part shifts. The transfer is
+  reported on the `SPI` bus with the byte each way.
+- `src/simulation/mcuEmulators.ts`: `Avr8HexRunner` hooks SPDR so compiled firmware takes the same route. A write to
+  SPDR with SPE and MSTR set clocks the byte out through the same callback, stores the received byte in SPDR and sets
+  SPIF; a read of SPDR clears SPIF.
 
-Not covered, and in the ledger as their own rows: MicroPython `machine.SPI`/`SoftSPI`, slave mode, the buffer form
-`transfer(buf, len)` and any DMA or interrupt transfer, and CPOL/CPHA timing.
+## Test cases
 
-The read-back case is the reason a case here cannot pass with the part removed: the value comes out of the part's
-shift register, so removing the part makes the read return 0.
+- `src/__tests__/arduinoSpi.test.ts` (4 tests), Arduino source mode on an Uno with one 74HC595 (D13 to SRCLK, D11 to
+  SER, D10 to RCLK, QH' to D12): a transferred byte reaches the shift register and, on the latch edge, the storage
+  register; `transfer` returns the byte the part shifted out (shift 0x3C, then `transfer(0x81)` returns 0x3C); a second
+  595 on the same SCK and MOSI but with its latch clock on another pin latches nothing; the transfer is reported on the
+  SPI bus.
+- Mutants, measured: the clock dropped (the shift loop does nothing) reddens three cases, every case that asserts a
+  shifted byte; MISO replaced by a constant reddens the read case only; a bus that latches every part it shifted
+  reddens the other-latch case only.
 
-## What is not proven
+## Known limits
 
-Nothing here was run on real hardware, and Windows, macOS and a real Electron build stay UNVERIFIED. The model is a
-bus at byte granularity: it does not reproduce clock edges, setup times or a part that answers late.
+- No clock edges: CPOL, CPHA, bit order and the clock divider change nothing, and setup/hold times do not exist.
+- Master mode only. A board cannot be the slave on a bus another part drives.
+- One byte at a time. `transfer(buf, len)` and DMA or interrupt-driven transfers are not modelled.
+- MicroPython `machine.SPI` and `machine.SoftSPI` construct but do not clock a bus yet.
+- The SD card keeps its own SPI path (`src/simulation/sdHost.ts`); this bus does not model contention with it.
+- Windows, macOS and a real Electron build are unverified, and nothing here was run on real hardware.
+
+## Status
+
+draft, reviewer: pending, date: 2026-12-11
