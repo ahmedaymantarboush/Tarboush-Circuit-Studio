@@ -131,6 +131,32 @@ void loop() {}`));
     expect(String(r.spi[0].summary)).toContain('sent 0xa5');
   });
 
+  it('one clock edge is one shift: touching another pin on the same port does not shift again', () => {
+    // B's finding: the AVR runner reports a level only when it changes, and without that gate a port sync reports
+    // every pin again, so a part that shifts on a high level shifts once per sync. This program sets SER (D11) high,
+    // gives one rising edge on SRCLK (D13), then touches D8 on the same port and latches: one bit, so 0x01. With the
+    // gate removed the register ends at 0xFF, eight shifts of a 1, and no other case notices.
+    const program = firmware([
+      0x9a23, // sbi DDRB, 3   D11 SER out
+      0x9a25, // sbi DDRB, 5   D13 SRCLK out
+      0x9a22, // sbi DDRB, 2   D10 RCLK out
+      0x9a20, // sbi DDRB, 0   D8 out
+      0x9a2b, // sbi PORTB, 3  SER high
+      0x9a2d, // sbi PORTB, 5  SRCLK rising edge: one bit shifted in
+      0x9a28, // sbi PORTB, 0  another pin on the same port: must not shift again
+      0x9a2a, // sbi PORTB, 2  RCLK rising edge: latch
+      0xcfff, // rjmp .-2
+    ]);
+    const p = rig('', [], []);
+    const hexProject = {
+      ...p,
+      boards: [{ id: 'uno', boardKind: 'arduino-uno', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 9600, libraries: [], firmwareBinary: program }],
+      fileGroups: { g: [] },
+    } as unknown as TcsProject;
+    const r = run(hexProject);
+    expect(r.bits.sr).toBe(0x01);
+  });
+
   it('the transfer is reported on the SPI bus, with the byte each way', () => {
     const r = run(rig(SHIFT_AND_LATCH));
     expect(r.spi.length).toBe(1);

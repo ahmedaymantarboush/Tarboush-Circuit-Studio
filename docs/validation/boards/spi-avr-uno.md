@@ -57,11 +57,14 @@ A byte-granularity bus, in three pieces:
   `sbi DDRB,2` and `sbi PORTB,2` to latch. The part ends up holding 0xA5 and the transfer is reported once, not twice.
 - The buffer form `transfer(buf, 3)`: the notice fires, no SPI event is reported, and the part's register stays at its
   reset value.
-- Mutants, measured: the clock dropped (the shift loop does nothing) reddens three cases, every case that asserts a
-  shifted byte; MISO replaced by a constant reddens the read case only; a bus that latches every part it shifted
-  reddens the other-latch case only; masking a non-numeric argument to a byte reddens the buffer case only; restoring
-  the duplicate report in the AVR runner reddens the hex case only; dropping the AVR runner's onPinWrite routing
-  reddens the hex case only.
+- One clock edge is one shift: a compiled program sets SER high, gives one rising edge on SRCLK, then touches another
+  pin on the same port, and the register holds 0x01 rather than 0xFF.
+- Mutants, measured: the clock dropped (the shift loop does nothing) reddens 4 of 7, the three source-mode cases that
+  assert a shifted byte and the compiled `.hex` case; MISO replaced by a constant reddens the read case only; a bus
+  that latches every part it shifted reddens the other-latch case only; masking a non-numeric argument to a byte
+  reddens the buffer case only; restoring the duplicate report in the AVR runner reddens the hex case only; dropping
+  the AVR runner's onPinWrite routing reddens the hex case only; dropping the edge gate that reports a level only
+  when it changes reddens the one-edge case only.
 
 ## Known limits
 
