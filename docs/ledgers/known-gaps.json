@@ -3049,6 +3049,17 @@
       "nextStep": "Closed in 19cd16a5b. The lesson stands for the next composition: test the seam, not each piece again. Nothing outside the session's own tests imports src/simulation/qemu/session.ts yet, so the stop path is a proven composition and not reachable from a panel.",
       "closedReason": "Fixed in 19cd16a5b: programName() strips either separator and a Windows .exe, so the file name is compared rather than the whole path. The pin is the qemuBoards case that passes three paths including a backslash one and still refuses /usr/bin/qemu, /usr/bin/qemu-img and /usr/bin/not-qemu-system-arm.",
       "added": "2026-12-11"
+    },
+    {
+      "id": "mpy-pad-missing-gpio-inferred-from-header-table",
+      "area": "mcu-emulation",
+      "summary": "A pad the model does not cover was first reported as 'this board has no such pin' whenever the board's header pin table lacked the gpio, and two gates refused it. The first red was the rpi5-traffic-python sample in unit-1: its board is outside the pad model (rp2 and esp32 only) and the machine.Pin value() setter wrote through a non-null assertion, so a board outside the model threw an internal error on working code. The second red was rp2040-pico-w in unit-2, on src/__tests__/mpyMachineModule.test.ts: its on-board LED is GPIO25, which is not a header pad, so the notice fired on working code. A header pin table lists pads, not the pins the chip has.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Per board, record the full set of pins the chip exposes in the catalog, including the on-board LED, the WS2812 and the flash pins, so 'this board has no such pin' is a statement about the chip rather than about a header. Until that set exists the runtime must not infer a missing gpio from the pin table: a null pad means only that the board is outside the pad model, and that case keeps the per-pin summary with no notice. Queued behind SPI. The fix that shipped is the guard with no non-null assertion on the pad, with the rpi5 board and the Pico W LED pin pinned as cases.",
+      "added": "2026-12-11"
     }
   ]
 }
