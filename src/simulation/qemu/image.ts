@@ -11,7 +11,9 @@
 // Read against a real 2026-12-11 Raspberry Pi OS Lite (64-bit) image, the names in that directory are: bootcode.bin, cmdline.txt,
 // config.txt, fixup*.dat, kernel8.img, start*.elf, overlays, the dtbs and the licence.
 //
-// What it does not cover, said plainly. It reads the boot partition only: a boot partition that carries the names but not the
+// What it does not cover, said plainly. Its fourth limit: the root directory walk stops after 256 clusters, and a directory longer
+// than that is reported as incomplete rather than as missing its boot files, so a listing that stops at the cap never becomes a
+// "will not boot" claim. It reads the boot partition only: a boot partition that carries the names but not the
 // bytes passes here, and only the boot log catches that. The ext4 root partition is never opened, so what is in it is unknown to
 // this file. And nothing here has ever been booted: there is no QEMU in the environment this was written in, so twenty green tests
 // are twenty green tests, not a board that started.
@@ -63,11 +65,16 @@ export type PiImageVerdict =
 const SECTOR = 512;
 const FAT_TYPES = new Set([0x0b, 0x0c, 0x0e]);
 const GPT_PROTECTIVE = 0xee;
-/** How many directory clusters to follow before giving up: a boot partition's root holds tens of entries, not thousands. */
+/** How many directory clusters to follow before giving up: a boot partition's root holds tens of entries, not thousands. When the
+ * walk stops here the listing is reported as incomplete, and an incomplete listing never becomes a "will not boot" warning. */
 const MAX_ROOT_CLUSTERS = 256;
 
 /** The names a Pi's boot partition carries, as FAT stores them in short form. Used to say what is there. */
-export const PI_BOOT_FILES = ['bootcode.bin', 'start.elf', 'start4.elf', 'start_cd.elf', 'kernel.img', 'kernel8.img', 'cmdline.txt', 'config.txt'];
+export const PI_BOOT_FILES = [
+  'bootcode.bin', 'start.elf', 'start4.elf', 'start_cd.elf',
+  // kernel7.img is the kernel a 32-bit Raspberry Pi OS image boots on a Pi 2 or 3; kernel8.img is the 64-bit one.
+  'kernel.img', 'kernel7.img', 'kernel8.img', 'cmdline.txt', 'config.txt',
+];
 
 /** Read the four 16-byte partition entries. Returns an empty list when the 0x55AA signature is not there: that is not a disk
  * image with a partition table, whatever else it may be. */
@@ -159,36 +166,47 @@ function readAt(fd: number, offset: number, length: number): Buffer {
  * cluster; on FAT16 it is a fixed region after the FATs. Both are read here, and a chain that leaves the partition stops the walk
  * rather than reading something else.
  */
-export function readRootDirectory(fd: number, partitionOffset: number, partitionSize: number, boot: FatBootSector): string[] {
+export interface RootListing {
+  /** The names found, in directory order. */
+  names: string[];
+  /** True when the walk stopped at MAX_ROOT_CLUSTERS with the chain still going: the list is a prefix, not the directory. */
+  truncated: boolean;
+}
+
+export function readRootDirectory(fd: number, partitionOffset: number, partitionSize: number, boot: FatBootSector): RootListing {
   const clusterBytes = boot.sectorsPerCluster * boot.bytesPerSector;
   const dataStart = partitionOffset + (boot.reservedSectors + boot.fatCount * boot.fatSizeSectors) * boot.bytesPerSector;
 
   if (boot.fat === 'FAT16') {
     const bytes = Math.min(boot.rootEntries * 32, Math.max(0, partitionOffset + partitionSize - dataStart));
-    return parseDirectoryEntries(readAt(fd, dataStart, bytes));
+    return { names: parseDirectoryEntries(readAt(fd, dataStart, bytes)), truncated: false };
   }
 
   const fatOffset = partitionOffset + boot.reservedSectors * boot.bytesPerSector;
   const fat = readAt(fd, fatOffset, boot.fatSizeSectors * boot.bytesPerSector);
   const names: string[] = [];
   let cluster = boot.rootCluster;
-  for (let walked = 0; walked < MAX_ROOT_CLUSTERS; walked++) {
+  let truncated = false;
+  for (let walked = 0; ; walked++) {
     if (cluster < 2) break;
     const offset = dataStart + (cluster - 2) * clusterBytes;
     if (offset + clusterBytes > partitionOffset + partitionSize) break;
     const block = readAt(fd, offset, clusterBytes);
     if (block.length < 32) break;
-    const found = parseDirectoryEntries(block);
-    names.push(...found);
+    names.push(...parseDirectoryEntries(block));
     // The end-of-directory marker is the first zero byte of the first entry; a full cluster means the chain continues.
     if (block.length < clusterBytes || block[0] === 0x00) break;
     const at = cluster * 4;
     if (at + 4 > fat.length) break;
     const next = fat.readUInt32LE(at) & 0x0fffffff;
     if (next < 2 || next >= 0x0ffffff8) break;
+    if (walked + 1 >= MAX_ROOT_CLUSTERS) {
+      truncated = true;
+      break;
+    }
     cluster = next;
   }
-  return names;
+  return { names, truncated };
 }
 
 /**
@@ -244,11 +262,21 @@ export function inspectPiImage(path: string): PiImageVerdict {
     const sizeBytes = bootPartition.sectorCount * SECTOR;
     const fat = parseFatBootSector(readAt(fd, offsetBytes, SECTOR));
     if ('why' in fat) return rejected(`${path}: the boot partition is not a FAT volume this app can read: ${fat.why}.`);
+    // The FAT is read with a length taken from the image, so the length is checked against the partition first. A boot sector that
+    // claims a FAT larger than its own partition is damaged or hostile, and must come back as a sentence, not as a throw.
+    const fatBytes = (fat.reservedSectors + fat.fatCount * fat.fatSizeSectors) * fat.bytesPerSector;
+    if (fatBytes > sizeBytes) {
+      return rejected(`${path}: the boot partition's FAT is larger than the partition, so the image is damaged.`);
+    }
 
-    const rootEntries = readRootDirectory(fd, offsetBytes, sizeBytes, fat);
+    const listing = readRootDirectory(fd, offsetBytes, sizeBytes, fat);
+    const rootEntries = listing.names;
     const bootFiles = PI_BOOT_FILES.filter((name) => rootEntries.includes(name));
     const warnings: string[] = [];
-    if (rootEntries.length === 0) {
+    if (listing.truncated) {
+      // A prefix is not a directory: an incomplete list cannot support a claim that the boot files are missing.
+      warnings.push('The boot partition\'s root directory is longer than this check reads, so the list may be incomplete.');
+    } else if (rootEntries.length === 0) {
       warnings.push('The boot partition\'s root directory is empty, so the board would start and find nothing to boot.');
     } else if (bootFiles.length === 0) {
       warnings.push(

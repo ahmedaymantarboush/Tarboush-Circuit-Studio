@@ -22,12 +22,22 @@ function tmpDir(): string {
 
 const SECTOR = 512;
 const START_LBA = 2048;
-const BOOT_SECTORS = 128;
-const ROOT_LBA = START_LBA + BOOT_SECTORS;
+/** Two FATs of eight sectors each, and 32 reserved sectors: the root directory starts after both terms, so a reader that drops
+ * either one lands somewhere else and finds nothing. On a real image the same two terms put the root megabytes in. */
+const RESERVED_SECTORS = 32;
+const FAT_COUNT = 2;
+const FAT_SIZE_SECTORS = 8;
+const DEFAULT_BOOT_SECTORS = 128;
 const ROOT_SECTORS = 1024;
 
 interface ImageSpec {
   fat?: 'FAT32' | 'FAT16';
+  /** Boot partition size in sectors, when a fixture needs a longer root chain. */
+  bootSectors?: number;
+  /** FAT size in sectors, so a test can claim a FAT larger than the partition. */
+  fatSizeSectors?: number;
+  /** A root directory of this many chained clusters, with `tailFiles` written in the last one only. */
+  rootChain?: { clusters: number; tailFiles: string[] };
   label?: string;
   /** Names written as real directory entries in the boot partition's root directory. */
   files?: string[];
@@ -66,7 +76,8 @@ function dirEntry(name: string, options: { attributes?: number; deleted?: boolea
 /** Build an image file that has the shape the checker reads, and return its path. */
 function makeImage(spec: ImageSpec = {}): string {
   const fat = spec.fat ?? 'FAT32';
-  const totalBytes = (ROOT_LBA + ROOT_SECTORS) * SECTOR;
+  const bootSectors = spec.bootSectors ?? DEFAULT_BOOT_SECTORS;
+  const totalBytes = (START_LBA + bootSectors + ROOT_SECTORS) * SECTOR;
   const image = Buffer.alloc(totalBytes);
 
   if (!spec.noMbrSignature) {
@@ -79,8 +90,8 @@ function makeImage(spec: ImageSpec = {}): string {
       const at = 446 + i * 16;
       image[at] = i === 0 ? 0x80 : 0x00;
       image[at + 4] = type;
-      const start = i === 0 ? START_LBA : ROOT_LBA;
-      const count = i === 0 ? BOOT_SECTORS : ROOT_SECTORS;
+      const start = i === 0 ? START_LBA : START_LBA + bootSectors;
+      const count = i === 0 ? bootSectors : ROOT_SECTORS;
       image.writeUInt32LE(start, at + 8);
       image.writeUInt32LE(spec.truncateIn === i + 1 ? count * 64 : count, at + 12);
     });
@@ -93,22 +104,21 @@ function makeImage(spec: ImageSpec = {}): string {
   image.write('MSWIN4.1', boot + 3, 'latin1');
   image.writeUInt16LE(spec.bytesPerSector ?? SECTOR, boot + 11);
   image[boot + 13] = 1;
-  const reserved = fat === 'FAT32' ? 32 : 4;
-  image.writeUInt16LE(reserved, boot + 14);
-  image[boot + 16] = 1;
+  image.writeUInt16LE(RESERVED_SECTORS, boot + 14);
+  image[boot + 16] = FAT_COUNT;
   image.writeUInt16LE(fat === 'FAT32' ? 0 : 16, boot + 17);
   image[boot + 21] = 0xf8;
-  image.writeUInt16LE(fat === 'FAT32' ? 0 : 1, boot + 22);
-  image.writeUInt32LE(BOOT_SECTORS, boot + 32);
+  image.writeUInt16LE(fat === 'FAT32' ? 0 : FAT_SIZE_SECTORS, boot + 22);
+  image.writeUInt32LE(bootSectors, boot + 32);
+  const fatSizeSectors = spec.fatSizeSectors ?? FAT_SIZE_SECTORS;
+  const fatStart = boot + RESERVED_SECTORS * SECTOR;
   if (fat === 'FAT32') {
-    image.writeUInt32LE(1, boot + 36);
+    image.writeUInt32LE(fatSizeSectors, boot + 36);
     image.writeUInt32LE(2, boot + 44);
     image.writeUInt16LE(1, boot + 48);
     image.writeUInt16LE(6, boot + 50);
     image.write((spec.label ?? 'bootfs').padEnd(11, ' '), boot + 71, 'latin1');
     image.write('FAT32   ', boot + 82, 'latin1');
-    // FAT entry for the root cluster: end of chain.
-    image.writeUInt32LE(0x0fffffff, boot + reserved * SECTOR + 2 * 4);
   } else {
     image.write((spec.label ?? 'boot').padEnd(11, ' '), boot + 43, 'latin1');
     image.write('FAT16   ', boot + 54, 'latin1');
@@ -116,18 +126,31 @@ function makeImage(spec: ImageSpec = {}): string {
   image[boot + 510] = 0x55;
   image[boot + 511] = 0xaa;
 
-  // The root directory: for FAT32 the first cluster after the FATs, for FAT16 the fixed region after the FATs.
-  const dataStart = boot + (reserved + 1) * SECTOR;
-  const rootOffset = fat === 'FAT32' ? dataStart : boot + (reserved + 1) * SECTOR;
-  let at = rootOffset;
-  if (!spec.emptyRoot) {
-    if (spec.noise) {
-      // A long-file-name entry (attribute 0x0f), a volume label (0x08) and a deleted file (0xe5 first byte).
-      at += dirEntry('LONGFI~1.IMG', { attributes: 0x0f }).copy(image, at);
-      at += dirEntry('BOOTPART', { attributes: 0x08 }).copy(image, at);
-      at += dirEntry('gone.txt', { deleted: true }).copy(image, at);
+  // The root directory: for FAT32 the first cluster after the reserved sectors and every FAT, for FAT16 the fixed region there.
+  const dataStart = boot + (RESERVED_SECTORS + FAT_COUNT * fatSizeSectors) * SECTOR;
+  if (fat === 'FAT32' && spec.rootChain) {
+    for (let i = 0; i < spec.rootChain.clusters; i++) {
+      const cluster = 2 + i;
+      const next = i + 1 < spec.rootChain.clusters ? cluster + 1 : 0x0fffffff;
+      image.writeUInt32LE(next, fatStart + cluster * 4);
     }
-    for (const name of spec.files ?? []) at += dirEntry(name).copy(image, at);
+    for (let i = 0; i < spec.rootChain.clusters; i++) {
+      const clusterStart = dataStart + i * SECTOR;
+      const names = i + 1 < spec.rootChain.clusters ? Array.from({ length: 15 }, (_, n) => `f${i}-${n}.TXT`) : spec.rootChain.tailFiles;
+      names.forEach((name, n) => dirEntry(name).copy(image, clusterStart + n * 32));
+    }
+  } else {
+    if (fat === 'FAT32') image.writeUInt32LE(0x0fffffff, fatStart + 2 * 4);
+    let at = dataStart;
+    if (!spec.emptyRoot) {
+      if (spec.noise) {
+        // A long-file-name entry (attribute 0x0f), a volume label (0x08) and a deleted file (0xe5 first byte).
+        at += dirEntry('LONGFI~1.IMG', { attributes: 0x0f }).copy(image, at);
+        at += dirEntry('BOOTPART', { attributes: 0x08 }).copy(image, at);
+        at += dirEntry('gone.txt', { deleted: true }).copy(image, at);
+      }
+      for (const name of spec.files ?? []) at += dirEntry(name).copy(image, at);
+    }
   }
 
   const path = join(tmpDir(), 'pi-os.img');
@@ -143,8 +166,8 @@ describe('the master boot record', () => {
     image[446] = 0x80;
     image[450] = 0x0c;
     image.writeUInt32LE(START_LBA, 454);
-    image.writeUInt32LE(BOOT_SECTORS, 458);
-    expect(parseMbr(image)).toEqual([{ index: 0, type: 0x0c, bootable: true, startLba: START_LBA, sectorCount: BOOT_SECTORS }]);
+    image.writeUInt32LE(DEFAULT_BOOT_SECTORS, 458);
+    expect(parseMbr(image)).toEqual([{ index: 0, type: 0x0c, bootable: true, startLba: START_LBA, sectorCount: DEFAULT_BOOT_SECTORS }]);
   });
 
   it('returns nothing without the 0x55AA signature, and skips empty entries', () => {
@@ -162,8 +185,8 @@ describe('the FAT boot sector', () => {
   it('reads FAT32 geometry from the fields and the type string', () => {
     const sector = readFileSync(makeImage({ fat: 'FAT32', label: 'bootfs' })).subarray(START_LBA * SECTOR, START_LBA * SECTOR + SECTOR);
     expect(parseFatBootSector(sector)).toEqual({
-      fat: 'FAT32', bytesPerSector: 512, sectorsPerCluster: 1, reservedSectors: 32, fatCount: 1,
-      fatSizeSectors: 1, rootEntries: 0, rootCluster: 2, volumeLabel: 'bootfs',
+      fat: 'FAT32', bytesPerSector: 512, sectorsPerCluster: 1, reservedSectors: RESERVED_SECTORS, fatCount: FAT_COUNT,
+      fatSizeSectors: FAT_SIZE_SECTORS, rootEntries: 0, rootCluster: 2, volumeLabel: 'bootfs',
     });
   });
 
@@ -202,7 +225,11 @@ describe('the root directory', () => {
         const sector = readFileSync(path).subarray(START_LBA * SECTOR, START_LBA * SECTOR + SECTOR);
         const boot = parseFatBootSector(sector);
         if ('why' in boot) throw new Error(boot.why);
-        expect(readRootDirectory(fd, START_LBA * SECTOR, BOOT_SECTORS * SECTOR, boot)).toEqual(['bootcode.bin', 'start.elf']);
+        // Both terms of the offset matter here: reserved 32 plus two FATs of eight sectors puts the root at sector 48 of the partition.
+        expect(readRootDirectory(fd, START_LBA * SECTOR, DEFAULT_BOOT_SECTORS * SECTOR, boot)).toEqual({
+          names: ['bootcode.bin', 'start.elf'],
+          truncated: false,
+        });
       } finally {
         closeSync(fd);
       }
@@ -224,7 +251,7 @@ describe('inspecting an image', () => {
     if (verdict.state !== 'ok') throw new Error('expected ok');
     expect(verdict.boot.fat).toBe('FAT32');
     expect(verdict.boot.offsetBytes).toBe(START_LBA * SECTOR);
-    expect(verdict.boot.sizeBytes).toBe(BOOT_SECTORS * SECTOR);
+    expect(verdict.boot.sizeBytes).toBe(DEFAULT_BOOT_SECTORS * SECTOR);
     expect(verdict.bootFiles).toEqual(['bootcode.bin', 'start4.elf', 'kernel8.img', 'cmdline.txt']);
     expect(verdict.warnings).toEqual([]);
     // The noise entries are not reported as files.
@@ -311,6 +338,39 @@ describe('inspecting an image', () => {
     const verdict = inspectPiImage(makeImage({ truncateIn: 2 }));
     if (verdict.state !== 'rejected') throw new Error('expected a refusal');
     expect(verdict.why).toContain('partition 2');
+  });
+
+  it('refuses a boot sector whose FAT is larger than the partition, instead of throwing', () => {
+    // (32 reserved + 2 FATs x 0xFFFFFFFF sectors) x 512 bytes is far past this partition: a damaged or hostile boot sector.
+    const verdict = inspectPiImage(makeImage({ fatSizeSectors: 0xffffffff }));
+    expect(verdict.state).toBe('rejected');
+    if (verdict.state !== 'rejected') throw new Error('expected a refusal');
+    expect(verdict.why).toContain("the boot partition's FAT is larger than the partition, so the image is damaged");
+  });
+
+  it('reports a root directory longer than the cap as incomplete, and never as missing its boot files', () => {
+    // 300 chained clusters with kernel8.img in the last one: past the 256-cluster cap, so the listing is a prefix.
+    const verdict = inspectPiImage(makeImage({ bootSectors: 512, rootChain: { clusters: 300, tailFiles: ['KERNEL8.IMG'] } }));
+    expect(verdict.state).toBe('ok');
+    if (verdict.state !== 'ok') throw new Error('expected ok');
+    expect(verdict.warnings).toHaveLength(1);
+    expect(verdict.warnings[0]).toContain('longer than this check reads');
+    expect(verdict.warnings[0]).not.toContain('will not boot');
+    expect(verdict.bootFiles).toEqual([]);
+    expect(describeImageVerdict(verdict)).not.toContain('will not boot');
+  });
+
+  it('finds the boot files in a root directory that fits under the cap', () => {
+    const verdict = inspectPiImage(makeImage({ bootSectors: 512, rootChain: { clusters: 4, tailFiles: ['KERNEL8.IMG', 'CMDLINE.TXT'] } }));
+    if (verdict.state !== 'ok') throw new Error('expected ok');
+    expect(verdict.warnings).toEqual([]);
+    expect(verdict.bootFiles).toEqual(['kernel8.img', 'cmdline.txt']);
+  });
+
+  it('counts kernel7.img, the kernel a 32-bit image boots on a Pi 2 or 3', () => {
+    const verdict = inspectPiImage(makeImage({ files: ['KERNEL7.IMG'] }));
+    if (verdict.state !== 'ok') throw new Error('expected ok');
+    expect(verdict.bootFiles).toEqual(['kernel7.img']);
   });
 
   it('refuses a boot partition that is not FAT', () => {
