@@ -2981,6 +2981,17 @@
       "evidence": "docs/PLAN-RASPBERRY-PI.md",
       "nextStep": "When Phase 6 decides between raspi4b and virt, decide the floor in the same breath: if Ethernet is promised on raspi4b, raise the minimum QEMU version in the finder and in the Phase 0 text, and say in the board sentence which version that is. If the floor stays at 9.0, Phase 6 may not promise Ethernet on that machine.",
       "added": "2026-12-11"
+    },
+    {
+      "id": "qemu-console-exit-versus-close-unmeasured",
+      "area": "simulation",
+      "summary": "The console treats the child's 'exit' event as the end of the output. If a stream's 'close' could arrive after 'exit' with data still buffered, the last lines a board printed could be lost, and with them a panic that would otherwise be reported as a failure. The shape is possible and unmeasured, not known to happen: a reviewer tried five times to lose a failure line that way and could not. Nothing here is measured on Windows, where the pipe semantics differ.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/console.ts",
+      "nextStep": "When a real QEMU runs under this console on each host OS, boot a board that panics immediately and confirm the failure line is reported. If it is not, wait for 'close' rather than 'exit' before the final read and add a case that loses a line today.",
+      "added": "2026-12-11"
     }
   ]
 }
