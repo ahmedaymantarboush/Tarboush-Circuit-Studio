@@ -114,3 +114,28 @@ describe('machine.ADC', () => {
     expect(run(S3, 'a = ADC(Pin(4))\na.atten(3)\nprint(1)').notices.join('|')).toMatch(/ADC\.atten\(\): the simulator did not model this fully/);
   });
 });
+
+describe('a write with no pad to land on', () => {
+  // The rpi5-traffic-python sample is a Linux SBC: it is outside the pad model, which covers rp2 and esp32 only. Its
+  // Pin.value(1) used to reach padWriteValue with a null pad and turn into "internal error (Cannot read properties of
+  // null (reading 'port'))" — a false alarm on working code. The old per-pin summary is the right answer there, and no
+  // notice is owed: nothing is missing, the board is simply outside the model.
+  it('a board outside the pad model writes its pin and says nothing', () => {
+    const r = run('rpi-5', "p = Pin(17, Pin.OUT)\np.value(1)\nprint(p.value())\np.off()\nprint(p.value())");
+    expect(r.out).toEqual(['1', '0']);
+    expect(r.notices).toEqual([]);
+  });
+  // The header pin table is not the board's gpio set, and a notice keyed on it called the Pico W's own LED pin missing:
+  // GPIO25 drives the on-board LED and is not a header pad. This pins that a modelled board's non-header gpio writes
+  // quietly, which is what the gate caught on mpyMachineModule.test.ts.
+  it('a modelled board writes a gpio that is not on its header without a notice', () => {
+    const r = run('rp2040-pico-w', "p = Pin(25, Pin.OUT)\np.value(1)\nprint(p.value())");
+    expect(r.out).toEqual(['1']);
+    expect(r.notices).toEqual([]);
+  });
+  it('a gpio the modelled board does have still reaches its pad', () => {
+    const r = run(S3, "p = Pin(4, Pin.OUT)\np.value(1)\nprint(p.value())");
+    expect(r.out).toEqual(['1']);
+    expect(r.notices).toEqual([]);
+  });
+});

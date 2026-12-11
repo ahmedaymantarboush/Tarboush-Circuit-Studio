@@ -5942,6 +5942,29 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /**
+   * The pad a write should land on, or null when there is none to write.
+   *
+   * Null means one thing only: this board is outside the pad model (only rp2 and esp32 are modelled), so the per-pin
+   * summary is all this engine keeps for it. Nothing is missing there and nothing is reported: that is the model's stated
+   * scope, and the rpi5 sample is the case in point.
+   *
+   * It does NOT mean the board lacks the gpio. The header pin table is not the board's gpio set: rp2040-pico-w drives its
+   * on-board LED on GPIO25, which is not a header pad, and a notice keyed on the table called that pin missing. A gpio the
+   * chip does not have at all is a ValueError on the real port and a known gap, not something to guess here from a table
+   * that lists pads.
+   *
+   * A `!` on the pad is what made the rpi5 sample crash: value() asserted where on(), off() and toggle() tested, so a
+   * board outside the model threw "Cannot read properties of null (reading 'port')" instead of keeping its summary.
+   */
+  private mpyPadForWrite(gpio: number): PadState | null {
+    if (gpio === NO_LED) return null;
+    const port = this.mpyPadPort();
+    if (!port) return null;
+    if (!this.mpyPadStore) this.mpyPadStore = new PadStore(port);
+    return this.mpyPadStore.pad(gpio);
+  }
+
+  /**
    * What `print(pin)` says: derived from the pad now, not from the last call that ran.
    *
    * The name is the port's own. ports/rp2/machine_pin.c prints `Pin(%q, ...)` with `self->name`, and that name comes
@@ -10957,25 +10980,25 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       switch (method) {
         case 'value':
           if (args.length === 0) return this.mpyPinLevel(obj.__pyPin);
-          this.mpyPadWrite(obj.__pyPin, padWriteValue(this.mpyPad(obj.__pyPin)!, Boolean(args[0])));
+          { const pad = this.mpyPadForWrite(obj.__pyPin); if (pad) this.mpyPadWrite(obj.__pyPin, padWriteValue(pad, Boolean(args[0]))); }
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: Boolean(args[0]), pwmDuty: args[0] ? 1 : 0 });
           return 0;
         case 'read_analog': case 'read_digital': case 'write_digital': case 'write_analog': case 'is_touched': case 'set_pull': case 'get_pull': case 'get_mode': case 'set_analog_period': case 'set_analog_period_microseconds': case 'read_pulse_high': case 'read_pulse_low':
           if (!obj.__mbPin) return this.libcFail(`Pin.${method}`, `Pin.${method}() is a micro:bit method; machine.Pin has no ${method}(), so it returned 0 and did nothing`, 0);
           return this.microbitPinMethod(obj, method, args);
         case 'on': case 'high':
-          if (this.mpyPad(obj.__pyPin)) this.mpyPadWrite(obj.__pyPin, padWriteHigh(this.mpyPad(obj.__pyPin)!));
+          { const pad = this.mpyPadForWrite(obj.__pyPin); if (pad) this.mpyPadWrite(obj.__pyPin, padWriteHigh(pad)); }
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: true, pwmDuty: 1 });
           return 0;
         case 'off': case 'low':
-          if (this.mpyPad(obj.__pyPin)) this.mpyPadWrite(obj.__pyPin, padWriteLow(this.mpyPad(obj.__pyPin)!));
+          { const pad = this.mpyPadForWrite(obj.__pyPin); if (pad) this.mpyPadWrite(obj.__pyPin, padWriteLow(pad)); }
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: false, pwmDuty: 0 });
           return 0;
         case 'toggle': {
           const d = this.pinDrives[`${this.board.id}:GPIO${obj.__pyPin}`];
           if (obj.__pyPin !== NO_LED && !(d && d.mode === 'output')) return this.libcFail('Pin.toggle', 'toggle() on a pin that is not set up as an output (Pin.OUT); nothing changed', 0);
           const hi = obj.__pyPin === NO_LED ? true : !this.mpyPinLevel(obj.__pyPin);
-          if (this.mpyPad(obj.__pyPin)) this.mpyPadWrite(obj.__pyPin, padToggle(this.mpyPad(obj.__pyPin)!));
+          { const pad = this.mpyPadForWrite(obj.__pyPin); if (pad) this.mpyPadWrite(obj.__pyPin, padToggle(pad)); }
           this.setGpioState(obj.__pyPin, { mode: 'output', digitalHigh: hi, pwmDuty: hi ? 1 : 0 });
           return 0;
         }
