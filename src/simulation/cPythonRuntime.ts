@@ -16,6 +16,7 @@ import type { BoardMonitor, MemoryRegion, Monitorable, RegisterEntry } from './m
 import type { I2cBus } from './devices/i2c';
 import { I2cPadMaster, I2C_MAX_SCL_HZ, type I2cPadEdge } from './esp32sim/i2cPad';
 import { Gfx } from './devices/gfx';
+import { cpuPinSet, type CpuPinDef } from '../catalog/cpuPinSets';
 import type { SdCard } from './devices/sd';
 import { sdSpiInit, SpiBlockIO } from './sdHost';
 import { mountFat32 } from './fat32';
@@ -6027,6 +6028,58 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * not what MicroPython prints.
    */
   /**
+   * The pin a machine.Pin() argument names on this board, in the port's own terms.
+   *
+   * ports/rp2/machine_pin.c, machine_pin_find: a string is looked up in the board's names and then the cpu names, and
+   * anything else is ValueError('unknown named pin "<name>"'); an int is accepted when
+   * `0 <= wanted_pin && wanted_pin < MP_ARRAY_SIZE(machine_pin_obj_table)`, which is NUM_BANK0_GPIOS long, and returns
+   * `&machine_pin_obj_table[wanted_pin]`. tools/boardgen.py fills that table only where pins.csv has a row, so an index
+   * inside the range with no row is a zero-initialised entry: the port hands back an object with id 0 and no name
+   * rather than refusing. That is modelled here, with a notice of our own, because refusing where the port does not
+   * would be a different simulator from the one this project is for.
+   */
+  private mpyResolvePin(arg: unknown, set: { chipGpioCount: number; pins: CpuPinDef[] }): { pin: CpuPinDef } | { zeroed: true } {
+    if (typeof arg === 'string') {
+      const hit = set.pins.find((p) => p.names.includes(arg));
+      if (!hit) throw new PyException('ValueError', `unknown named pin "${arg}"`);
+      return { pin: hit };
+    }
+    const n = Number(arg);
+    if (!Number.isInteger(n) || n < 0 || n >= set.chipGpioCount) throw new PyException('ValueError', 'invalid pin');
+    const hit = set.pins.find((p) => !p.ext && p.gpio === n);
+    return hit ? { pin: hit } : { zeroed: true };
+  }
+
+  /**
+   * The notice our simulator adds where the port is silent: a number inside the chip's range with no row in this board's
+   * pins.csv. The port returns a zeroed entry that acts on GPIO0; we do the same and say so, in our own words, because a
+   * beginner should not drive GPIO0 by asking for pin 25 without being told.
+   */
+  private mpyZeroedPinNotice(arg: unknown): void {
+    this.callbacks.onProtocolEvent({
+      bus: 'Sim',
+      boardId: this.board.id,
+      summary: `Pin(${String(arg)}) has no row in this board's pin table`,
+      detail: `MicroPython's machine_pin_obj_table keeps a zeroed entry where the board's pins.csv has no row, so the object it returns has no name and acts on GPIO0. This notice is the simulator's, not the port's: the port does not refuse this pin and does not warn.`,
+    });
+  }
+
+  /** What the port prints for a pin it resolved: the cpu name, with the mode word and, on the rp2 bank0 path, pull and alt. */
+  private mpyPinPrintNamed(gpio: number, cpuName: string, ext: boolean): string {
+    const pad = this.mpyPad(gpio);
+    if (!pad) return `Pin(${cpuName})`;
+    // machine_pin_print's is_ext branch (ports/rp2/machine_pin.c:240-245) prints OUT or IN and nothing else.
+    if (ext) return `Pin(${cpuName}, mode=${pad.dirOut ? 'OUT' : 'IN'})`;
+    return padRepr(pad, cpuName, gpio);
+  }
+
+  /** What the port prints for a zeroed table entry: no name at all, and the state of the gpio it defaults to. */
+  private mpyPinPrintZeroed(): string {
+    const pad = this.mpyPad(0);
+    return `Pin(, mode=${pad && pad.dirOut ? 'OUT' : 'IN'})`;
+  }
+
+  /**
    * What `print(pin)` says. For an rp2 external pin (the Pico W's LED on the wireless chip) the port prints the name the
    * program asked for and nothing else: machine_pin_print takes the is_ext_pin branch at ports/rp2/machine_pin.c:240-245,
    * which prints `Pin(%q, mode=%q` with OUT or IN and never a pull or an alt.
@@ -6112,16 +6165,31 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if ((ctor === 'Pin' || ctor === 'PWM') && !this.functions.has(ctor) && (callee.kind === 'id' || isMachine)) {
       const { pos, kw } = this.mpyArgs(argNodes, scope);
       if (ctor === 'Pin') {
-        const gpio = this.pinNumber(pos[0] ?? kw.id);
-        // A pin the port's own table does not have is refused before anything is configured, with the port's sentence.
-        if (Number.isNaN(gpio)) throw new PyException('ValueError', this.mpyBadPinMessage(pos[0] ?? kw.id));
+        const arg = pos[0] ?? kw.id;
+        const set = cpuPinSet(this.boardDef.kind);
+        if (set) {
+          // The port's own resolution: cpu table by number, names by the board's aliases, and its two ValueErrors.
+          const r = this.mpyResolvePin(arg, set);
+          if ('zeroed' in r) {
+            this.mpyZeroedPinNotice(arg);
+            this.mpyPinConfig(0, pos.slice(1), kw, 'Pin()'); // the zeroed entry's id is 0
+            const z: any = { __pyPin: 0, __pyZeroed: true };
+            if (this.mpyPadPort()) mpyNativeReprLiveSet(z, () => this.mpyPinPrintZeroed());
+            return { v: z };
+          }
+          this.mpyPinConfig(r.pin.gpio, pos.slice(1), kw, 'Pin()');
+          const pinObj: any = { __pyPin: r.pin.gpio, __pyCpuName: r.pin.cpuName, __pyExt: r.pin.ext };
+          // Two Pin objects on one gpio share a pad, so the print has to be read when it is printed, not now.
+          if (this.mpyPadPort()) mpyNativeReprLiveSet(pinObj, () => this.mpyPinPrintNamed(r.pin.gpio, r.pin.cpuName, r.pin.ext));
+          return { v: pinObj };
+        }
+        const gpio = this.pinNumber(arg);
+        // A board outside the table model keeps the numeric path: a non-numeric id is refused with the port's sentence.
+        if (Number.isNaN(gpio)) throw new PyException('ValueError', this.mpyBadPinMessage(arg));
         this.mpyPinConfig(gpio, pos.slice(1), kw, 'Pin()');
         const pinObj: any = { __pyPin: gpio };
-        // An external pin prints the name the program used, not a GPIO number it never had.
-        const extName = this.mpyExtPinName(pos[0] ?? kw.id);
-        if (extName) pinObj.__pyName = extName;
         // Two Pin objects on one gpio share a pad, so the print has to be read when it is printed, not now.
-        if (this.mpyPadPort()) mpyNativeReprLiveSet(pinObj, () => this.mpyPinPrint(gpio, pinObj.__pyName));
+        if (this.mpyPadPort()) mpyNativeReprLiveSet(pinObj, () => this.mpyPinPrint(gpio));
         return { v: pinObj };
       }
       const gpio = Number(pos[0]?.__pyPin ?? pos[0] ?? 2);

@@ -3055,11 +3055,12 @@
       "area": "mcu-emulation",
       "summary": "A pad the model does not cover was first reported as 'this board has no such pin' whenever the board's header pin table lacked the gpio, and two gates refused it. The first red was the rpi5-traffic-python sample in unit-1: its board is outside the pad model (rp2 and esp32 only) and the machine.Pin value() setter wrote through a non-null assertion, so a board outside the model threw an internal error on working code. The second red was rp2040-pico-w in unit-2, on src/__tests__/mpyMachineModule.test.ts: its on-board LED is GPIO25, which is not a header pad, so the notice fired on working code. A header pin table lists pads, not the pins the chip has.",
       "severity": "medium",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
       "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Per board, record the full set of pins the chip exposes in the catalog, including the on-board LED, the WS2812 and the flash pins, so 'this board has no such pin' is a statement about the chip rather than about a header. Until that set exists the runtime must not infer a missing gpio from the pin table: a null pad means only that the board is outside the pad model, and that case keeps the per-pin summary with no notice. Queued behind SPI. The fix that shipped is the guard with no non-null assertion on the pad, with the rpi5 board and the Pico W LED pin pinned as cases. One branch of that guard is dead for numbers and the row must not read as if numbers were covered: pinNumber returns Number(arg ?? 2), which is never NaN for an integer, so print(Pin(99)) on a plain Pico prints Pin(GP99, mode=IN) where the port raises ValueError('invalid pin'). That is the same missing per-board gpio set, not a second defect, and the per-board set closes it. Measured on this head in the run that wrote this row: print(Pin(99)) on rp2040-pico gives Pin(GP99, mode=IN) with no notice, and print(Pin('LED')) on the same board gives Pin(GP25, mode=IN). The board tables themselves, re-read by reviewer B in its run: RPI_PICO_W/pins.csv is 30 lines with WL_GPIO0,EXT_GPIO0 at line 27 and LED,EXT_GPIO0 at line 30 and no GP25 anywhere, and RPI_PICO/pins.csv is 28 lines with GP25,GPIO25 at line 24 and LED,GPIO25 at line 28. So the Pico W's chip pin GP25 is not in its own table, which is why the port raises invalid pin for it.",
-      "added": "2026-12-11"
+      "nextStep": "Nothing left here for the rp2 boards that have a table. badger-2350 has no MicroPython board directory, so it has no table and stays unmodelled under its own row.",
+      "added": "2026-12-11",
+      "closedReason": "Closed in the pin-set commit: each rp2 board now carries its chip pin table as catalog data (src/catalog/cpuPinSets.ts, generated from that board's pins.csv), machine.Pin resolves a number against the chip range and a name against the board's aliases, and the runtime no longer infers anything from the header table. A number inside the chip range with no row in the board's table is now the port's zeroed entry with a Sim notice of ours, which is the port's behaviour rather than a made-up name. Card: docs/validation/boards/rp2-pin-table.md."
     },
     {
       "id": "spi-micropython-machine-class",
@@ -3103,6 +3104,28 @@
       "owner": "mcu-emulation",
       "evidence": "src/simulation/simulationEngine.ts",
       "nextStep": "Model the shift as eight clocked edges with the configured polarity and phase once a part needs edge-level timing; then setBitOrder and setDataMode become real state and get cases.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "rp2-pin-set-badger-2350-missing",
+      "area": "mcu-emulation",
+      "summary": "badger-2350 has no chip pin table in the simulator because MicroPython ships no Pimoroni Badger 2350 board directory, so there is no pins.csv to read. machine.Pin on that board keeps the older numeric path, which means its names are not resolved the way the port resolves them.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/catalog/cpuPinSets.ts",
+      "nextStep": "Read Pimoroni's own board definition for the Badger 2350 and add a table, or record the board as not supporting named pins. Not invented from the catalog's header table, which is what this slice removed.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "esp32-pin-sets-not-modelled",
+      "area": "mcu-emulation",
+      "summary": "The rp2 boards now resolve machine.Pin numbers and names against the port's own chip pin table. esp32 boards do not: their port refuses differently (ports/esp32/machine_pin.c raises invalid pin for a string and an int alike) and their pin tables were not read, so an esp32 pin name resolves through the older numeric path.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Read ports/esp32/machine_pin.c's table generation and each esp32 board's pins.csv, then add the same per-board tables and a card for them. Its own slice.",
       "added": "2026-12-11"
     }
   ]

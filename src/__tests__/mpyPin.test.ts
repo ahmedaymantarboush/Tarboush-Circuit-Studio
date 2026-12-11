@@ -130,10 +130,12 @@ describe('a write with no pad to land on', () => {
   // The header pin table is not the board's gpio set, and a notice keyed on it called the Pico W's own LED pin missing:
   // GPIO25 drives the on-board LED and is not a header pad. This pins that a modelled board's non-header gpio writes
   // quietly, which is what the gate caught on mpyMachineModule.test.ts.
-  it('a modelled board writes a gpio that is not on its header without a notice', () => {
+  it('a number with no row in this board table is the port zeroed entry, with a notice of ours', () => {
+    // RPI_PICO_W's pins.csv has no GPIO25 row, so machine_pin_obj_table[25] is zero-initialised: the port hands back an
+    // object with id 0 and no name. We do the same and say so, because the port stays silent.
     const r = run('rp2040-pico-w', "p = Pin(25, Pin.OUT)\np.value(1)\nprint(p.value())");
     expect(r.out).toEqual(['1']);
-    expect(r.notices).toEqual([]);
+    expect(r.notices.join('|')).toMatch(/has no row in this board's pin table/);
   });
   it('a gpio the modelled board does have still reaches its pad', () => {
     const r = run(S3, "p = Pin(4, Pin.OUT)\np.value(1)\nprint(p.value())");
@@ -150,34 +152,55 @@ describe('print(pin) is the pad, end to end', () => {
   // inherit the first one's open-drain bit (rp2 clears it only in the alternate-function branch) and the shapes would
   // stop being independent.
   it('rp2 prints mode=IN for a bare Pin', () => {
-    expect(reprs('rp2040-pico-w', 'print(Pin(15))')).toBe('Pin(GP15, mode=IN)');
+    expect(reprs('rp2040-pico-w', 'print(Pin(15))')).toBe('Pin(GPIO15, mode=IN)');
   });
   it('rp2 prints mode=OUT for Pin.OUT', () => {
-    expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.OUT))')).toBe('Pin(GP15, mode=OUT)');
+    expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.OUT))')).toBe('Pin(GPIO15, mode=OUT)');
   });
   it('rp2 prints mode=OPEN_DRAIN for Pin.OPEN_DRAIN', () => {
-    expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.OPEN_DRAIN))')).toBe('Pin(GP15, mode=OPEN_DRAIN)');
+    expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.OPEN_DRAIN))')).toBe('Pin(GPIO15, mode=OPEN_DRAIN)');
   });
   it('rp2 prints mode=IN with pull=PULL_UP', () => {
-    expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.IN, Pin.PULL_UP))')).toBe('Pin(GP15, mode=IN, pull=PULL_UP)');
+    expect(reprs('rp2040-pico-w', 'print(Pin(15, Pin.IN, Pin.PULL_UP))')).toBe('Pin(GPIO15, mode=IN, pull=PULL_UP)');
   });
   // The GP shape belongs to a board that has the pin. A Pico W does not: its pins.csv is GP0-GP22, GP26-GP28, WL_GPIO0-2
   // and LED, with no GPIO25, so the case that used to assert GP25 on a Pico W was asserting a string for a pin that board
   // does not have. A plain Pico 2040 does have GP25.
   it('rp2 names the pin the way the port does: GP25 on a Pico', () => {
-    expect(reprs('rp2040-pico', 'print(Pin(25))')).toBe('Pin(GP25, mode=IN)');
+    expect(reprs('rp2040-pico', 'print(Pin(25))')).toBe('Pin(GPIO25, mode=IN)');
   });
   // The Pico W's user LED is an external pin on the wireless chip, and pins.csv gives it two names for one id, so the
   // port prints whichever name the program used: machine_pin_print prints self->name (ports/rp2/machine_pin.c:218), and
   // the is_ext_pin branch (240-245) prints the mode word only, never a pull or an alt.
-  it('the Pico W LED prints the name the program asked for', () => {
-    expect(reprs('rp2040-pico-w', "print(Pin('LED'))")).toBe('Pin(LED, mode=IN)');
-    expect(reprs('rp2040-pico-w', "print(Pin('WL_GPIO0'))")).toBe('Pin(WL_GPIO0, mode=IN)');
+  it('the Pico W LED prints the cpu name, not the alias the program asked for', () => {
+    // Corrected 2026-12-11 against the port's own source: machine_pin_find returns the cpu pin object for every alias
+    // (tools/boardgen.py parse_board_csv adds board names to one pin), and machine_pin_print prints self->name, which
+    // rp2_prefix.c's PIN macro sets from the cpu name. So LED and WL_GPIO0 both print EXT_GPIO0.
+    expect(reprs('rp2040-pico-w', "print(Pin('LED'))")).toBe('Pin(EXT_GPIO0, mode=IN)');
+    expect(reprs('rp2040-pico-w', "print(Pin('WL_GPIO0'))")).toBe('Pin(EXT_GPIO0, mode=IN)');
     // The ext branch's mode word is set from is_output (ports/rp2/machine_pin.c:240-245), so an OUT object prints OUT
     // and not IN. Pinning it here because forcing that word to a constant IN kept all four suites green: padRepr, which
     // mpyPad.test.ts asserts, is a different function and never reaches this branch.
-    expect(reprs('rp2040-pico-w', "print(Pin('LED', Pin.OUT))")).toBe('Pin(LED, mode=OUT)');
-    expect(reprs('rp2040-pico-w', "print(Pin('WL_GPIO0', Pin.OUT))")).toBe('Pin(WL_GPIO0, mode=OUT)');
+    expect(reprs('rp2040-pico-w', "print(Pin('LED', Pin.OUT))")).toBe('Pin(EXT_GPIO0, mode=OUT)');
+    expect(reprs('rp2040-pico-w', "print(Pin('WL_GPIO0', Pin.OUT))")).toBe('Pin(EXT_GPIO0, mode=OUT)');
+  });
+  it('names resolve through the board aliases to one object, and the print is the cpu name', () => {
+    // RPI_PICO's pins.csv aliases GPIO25 twice, as GP25 and as LED: both names are the same object, so both print GPIO25.
+    expect(reprs('rp2040-pico', "print(Pin('GP25'))")).toBe('Pin(GPIO25, mode=IN)');
+    expect(reprs('rp2040-pico', "print(Pin('LED'))")).toBe('Pin(GPIO25, mode=IN)');
+    // A board whose csv names many pins: D0 and A0 are both GPIO26 on the XIAO.
+    expect(reprs('xiao-rp2040', "print(Pin('D0'))")).toBe('Pin(GPIO26, mode=IN)');
+    expect(reprs('xiao-rp2040', "print(Pin('A0'))")).toBe('Pin(GPIO26, mode=IN)');
+    // The Feather names exactly one pin, its LED on GPIO13.
+    expect(reprs('feather-rp2040', "print(Pin('LED'))")).toBe('Pin(GPIO13, mode=IN)');
+    expect(reprs('feather-rp2040', 'print(Pin(13))')).toBe('Pin(GPIO13, mode=IN)');
+  });
+  it('a number outside the chip range is invalid pin, and a name the board lacks is unknown named pin', () => {
+    // NUM_BANK0_GPIOS is 30, so 0 to 29 is the range and 30 is out of it (ports/rp2/machine_pin.c, machine_pin_find).
+    expect(run('rp2040-pico', 'print(Pin(30))').notices.join('|')).toMatch(/invalid pin/);
+    expect(run('rp2040-pico-w', 'print(Pin(99))').notices.join('|')).toMatch(/invalid pin/);
+    // RPI_PICO_W's pins.csv has no GP25 row, so the name is unknown there while it is a real name on a plain Pico.
+    expect(run('rp2040-pico-w', "print(Pin('GP25'))").notices.join('|')).toMatch(/unknown named pin "GP25"/);
   });
   it('a pin the port table does not have is refused with the port sentence', () => {
     expect(run('rp2040-pico', "print(Pin('abc'))").notices.join('|')).toMatch(/unknown named pin "abc"/);
@@ -189,8 +212,8 @@ describe('print(pin) is the pad, end to end', () => {
   // is_ext_pin branch only takes the wireless chip's pins. This case exists because the ext-name change broke exactly
   // this string and the suite was green either way.
   it("the plain Pico's LED still prints GP25, the chip pin the port prints", () => {
-    expect(reprs('rp2040-pico', "print(Pin('LED'))")).toBe('Pin(GP25, mode=IN)');
-    expect(reprs('rp2040-pico', "print(Pin('LED', Pin.OUT))")).toBe('Pin(GP25, mode=OUT)');
+    expect(reprs('rp2040-pico', "print(Pin('LED'))")).toBe('Pin(GPIO25, mode=IN)');
+    expect(reprs('rp2040-pico', "print(Pin('LED', Pin.OUT))")).toBe('Pin(GPIO25, mode=OUT)');
   });
   it('esp32 prints the gpio number and its own mode constants', () => {
     expect(reprs('esp32-s3', 'print(Pin(4, Pin.OUT))')).toBe('Pin(4, mode=Pin.OUT)');
@@ -202,7 +225,7 @@ describe('print(pin) is the pad, end to end', () => {
   });
   it('the printed mode follows the pad, not the last call: init() after the write changes the print', () => {
     expect(reprs('rp2040-pico-w', 'p = Pin(15, Pin.OUT)\nprint(p)\np.init(Pin.IN)\nprint(p)'))
-      .toBe('Pin(GP15, mode=OUT)|Pin(GP15, mode=IN)');
+      .toBe('Pin(GPIO15, mode=OUT)|Pin(GPIO15, mode=IN)');
   });
 });
 
@@ -265,6 +288,6 @@ describe('value() reaches the pad on an open-drain pin', () => {
   // same gpio prints OPEN_DRAIN with the new pull.
   it('the open-drain bit carries across a later Pin() on the same gpio, and the print says so', () => {
     const out = run('rp2040-pico-w', 'Pin(15, Pin.OPEN_DRAIN)\nprint(Pin(15, Pin.IN, Pin.PULL_UP))').out;
-    expect(out).toEqual(['Pin(GP15, mode=OPEN_DRAIN, pull=PULL_UP)']);
+    expect(out).toEqual(['Pin(GPIO15, mode=OPEN_DRAIN, pull=PULL_UP)']);
   });
 });
