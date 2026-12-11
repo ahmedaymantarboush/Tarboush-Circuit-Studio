@@ -119,12 +119,25 @@ describe('planBoot', () => {
     }
   });
 
-  it('keeps a path with spaces and commas as one argument, unquoted', () => {
+  it('doubles a comma in the image path, because -drive reads its value as a comma-separated list', () => {
     const path = '/home/ahmed/My Images/pi os, bookworm.img';
     const plan = planBoot('pi-2', { imagePath: path });
     if (plan.state !== 'ready') throw new Error('expected a ready plan');
-    expect(plan.argv[3]).toBe(`file=${path},format=raw,if=sd`);
-    expect(plan.argv.filter((a) => a.includes('pi os, bookworm.img'))).toHaveLength(1);
+    // QEMU parses "file=...,format=raw,if=sd" as options separated by commas, so an undoubled comma in the path would end
+    // the filename at "pi os" and read " bookworm.img" as an option. A doubled comma is QEMU's escape for a literal one.
+    expect(plan.argv[3]).toBe('file=/home/ahmed/My Images/pi os,, bookworm.img,format=raw,if=sd');
+    expect(plan.argv.filter((a) => a.includes('pi os'))).toHaveLength(1);
+  });
+
+  it('tells a Pi 4 owner what QEMU actually has, and never says there is no Pi 4 machine', () => {
+    const plan = planBoot('pi-4', { imagePath: IMG });
+    if (plan.state !== 'no-faithful-model') throw new Error('expected a refusal');
+    expect(plan.why).toContain('raspi4b');
+    expect(plan.why).toContain('Phase 6');
+    expect(plan.why).not.toMatch(/no faithful Pi 4 model|no Pi 4 model/i);
+    const five = planBoot('pi-5', { imagePath: IMG });
+    if (five.state !== 'no-faithful-model') throw new Error('expected a refusal');
+    expect(five.why).toContain('Phase 7');
   });
 
   it('takes the program the finder found, and refuses one it does not know', () => {

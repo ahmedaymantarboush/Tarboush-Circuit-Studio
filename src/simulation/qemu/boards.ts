@@ -35,7 +35,8 @@ export interface QemuBoard {
   approximatedBy?: QemuBoardId;
   /** The plan's exact label string for this model ("Exact strings, because the label is the promise"). */
   label: string;
-  /** 64-bit boards prefer qemu-system-aarch64; 32-bit boards can only be started by qemu-system-arm. */
+  /** Which program the app prefers by default. Both binaries carry every raspi machine and only the default CPU
+   * differs, so this is a preference the caller may override, not a restriction. */
   bits: 32 | 64;
 }
 
@@ -101,16 +102,31 @@ export const QEMU_BOARDS: Record<QemuBoardId, QemuBoard> = {
 };
 
 /** The two boards this table refuses to start, with the plan's labels for the machine they get instead. */
-export const QEMU_VIRTUAL_BOARDS: Record<QemuVirtualBoardId, { name: string; label: string }> = {
+export interface QemuVirtualBoard {
+  name: string;
+  label: string;
+  /** The plan phase that builds the machine this board runs on instead of a raspi machine. */
+  phase: 6 | 7;
+  /** One sentence a board's owner can act on: what QEMU does have, what it does not, and what this build does instead. */
+  why: string;
+}
+
+export const QEMU_VIRTUAL_BOARDS: Record<QemuVirtualBoardId, QemuVirtualBoard> = {
   'pi-4': {
     name: 'Pi 4',
+    phase: 6,
     label:
       'Pi 4-compatible virtual machine. Runs Raspberry Pi OS software on our kernel. Not the Pi 4 board: no VideoCore, no real GPIO hardware. USB devices are passed through from your computer.',
+    why:
+      "QEMU has a Pi 4 machine (raspi4b) since 9.0, but it models USB 2 and not the Pi 4's USB 3, it has no PWM, and its PCIe root complex and Ethernet arrived only in later releases, so this build runs Pi 4 software on its own virtual machine instead.",
   },
   'pi-5': {
     name: 'Pi 5',
+    phase: 7,
     label:
       'Software-compatible with Pi 5. Not hardware-faithful: no RP1 chip, no Pi 5 kernel. USB devices are passed through from your computer.',
+    why:
+      "QEMU has no Pi 5 machine at all - its newest Raspberry Pi board model is raspi4b - and nothing models the RP1 southbridge, so this build runs Pi 5 software on its own virtual machine instead.",
   },
 };
 
@@ -152,6 +168,12 @@ export function isRawImage(imagePath: string): boolean {
   return /\.img$/i.test(imagePath.trim());
 }
 
+/** QEMU's -drive parses its value as a comma-separated list of options, so a comma inside a path has to be doubled to
+ * survive the parse. The path is the user's, so this is the app's job and not the user's. */
+function doubledCommas(path: string): string {
+  return path.replace(/,/g, ',,');
+}
+
 /**
  * The command line that boots `imagePath` as the board, or a refusal that says why not.
  *
@@ -160,14 +182,14 @@ export function isRawImage(imagePath: string): boolean {
  * because the boot log is what this phase is for: the caller reads the child's stdout and shows it in a panel.
  */
 export function planBoot(id: string, request: QemuBootRequest): QemuBootPlan {
-  const virtual = (QEMU_VIRTUAL_BOARDS as Record<string, { name: string; label: string }>)[id];
+  const virtual = (QEMU_VIRTUAL_BOARDS as Record<string, QemuVirtualBoard>)[id];
   if (virtual) {
     return {
       state: 'no-faithful-model',
       id: id as QemuVirtualBoardId,
       name: virtual.name,
       label: virtual.label,
-      why: `There is no faithful ${virtual.name} model in QEMU, so it does not run as a Raspberry Pi board. It runs on the app's own kernel as a virtual machine instead (Phase 6 of the plan), which is not built yet.`,
+      why: `${virtual.why} That machine is not built yet: it is Phase ${virtual.phase} of the plan.`,
     };
   }
   const board = boardFor(id);
@@ -195,7 +217,7 @@ export function planBoot(id: string, request: QemuBootRequest): QemuBootPlan {
     imagePath,
     argv: [
       '-machine', board.machine,
-      '-drive', `file=${imagePath},format=raw,if=sd`,
+      '-drive', `file=${doubledCommas(imagePath)},format=raw,if=sd`,
       '-display', 'none',
       '-serial', 'stdio',
       '-no-reboot',

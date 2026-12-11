@@ -2904,6 +2904,28 @@
       "evidence": "src/simulation/qemu/finder.ts",
       "nextStep": "Add a stand-in whose output is the two real lines (the version line, then the Copyright line) and assert ready with the same version text. Keep it as a second case rather than replacing the one-line stand-ins, so both shapes stay covered.",
       "added": "2026-12-11"
+    },
+    {
+      "id": "pi-qemu-program-not-checked-against-image-arch",
+      "area": "simulation",
+      "summary": "planBoot takes the QEMU program the finder reported and never compares it with the architecture of the image. A 64-bit Pi OS image started with only qemu-system-arm installed passes every check here and fails inside QEMU with its own message, so the app reports a QEMU failure instead of refusing the combination and saying why. Both binaries carry every raspi machine, so the program choice is a preference, which is exactly why a mismatch is not caught by QEMU's machine list.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/boards.ts",
+      "nextStep": "Read the image's partition or the firmware it carries to learn the architecture before building the argv, and refuse with a sentence naming both facts (this image is 64-bit, only qemu-system-arm is installed, install qemu-system-aarch64) rather than handing it to QEMU. A test with a 64-bit image and only the 32-bit program must assert the refusal, and a mutant that skips the check must go red.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "pi-qemu-raspi4b-pcie-ethernet-version-dependent",
+      "area": "simulation",
+      "summary": "QEMU's raspi4b machine exists since 9.0, but what it models changed after that: the 9.0 release notes list PCIe root port and GENET Ethernet as missing on it, while the master documentation lists both as implemented and still lists PWM as missing. Any statement about a Pi 4's PCIe or Ethernet under QEMU is therefore a statement about a version range, not about QEMU. The Pi 4 sentence in boards.ts says 'only in later releases' for that reason.",
+      "severity": "low",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/boards.ts",
+      "nextStep": "When Phase 6 evaluates raspi4b, record the QEMU version it was evaluated on and check the PCIe and Ethernet claims against that version's documentation rather than master. If the app ever shows a Pi 4 capability line, it must name the version floor it assumes.",
+      "added": "2026-12-11"
     }
   ]
 }

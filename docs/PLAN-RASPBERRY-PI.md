@@ -33,10 +33,15 @@ Two mechanisms, and they are not equally faithful:
   virtio disk, virtio net and a real XHCI controller. It runs Pi OS software, and
   it is not a Pi. There is no VideoCore, no Pi firmware, no real GPIO hardware.
 
-Pi 1, 2, 3 and Zero fall in the first group. Pi 4 and Pi 5 fall in the second,
-because no faithful model of either exists in any open emulator. That is the
-honest answer, and the UI labels below say it in the user's words rather than
-ours.
+Pi 1, 2, 3 and Zero fall in the first group. Pi 5 falls in the second: no QEMU
+machine models it (QEMU's newest Raspberry Pi board model is `raspi4b`), and
+nothing models the RP1 southbridge. Pi 4 is the open case. QEMU has had a Pi 4
+machine (`raspi4b`) since 9.0, but it models USB 2 and not the Pi 4's USB 3, it
+has no PWM, and its PCIe root complex and Ethernet arrived only in later
+releases. Phase 6 therefore begins by evaluating `raspi4b` as the preferred
+machine for Pi 4, with `virt` as the documented fallback, and decides between
+them on evidence at that point rather than on a premise. That is the honest
+answer, and the UI labels below say it in the user's words rather than ours.
 
 ## Where a model cannot be faithful, said plainly
 
