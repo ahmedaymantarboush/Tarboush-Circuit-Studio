@@ -222,7 +222,9 @@ describe('machine.Pin constants are the port\'s, not one table for the catalog',
 
   it('Pin() still configures an output from the port OUT value on both ports', () => {
     for (const [board, out] of [[PICO_W, '1'], ['esp32-s3', '3']] as const) {
-      const r = run(board, `import machine\nprint(machine.Pin.OUT)\np = machine.Pin(25, machine.Pin.OUT)\np.value(1)\nprint(p.value())`);
+      // Pin 15, not 25: the Pico W's pins.csv has no GPIO25 row, so 25 is the port's zeroed entry now (its own case lives
+      // in mpyPin.test.ts) and this case is about the OUT constant, not about the gap.
+      const r = run(board, `import machine\nprint(machine.Pin.OUT)\np = machine.Pin(15, machine.Pin.OUT)\np.value(1)\nprint(p.value())`);
       expect(r.out, board).toEqual([out, '1']);
       expect(r.notices, board).toEqual([]);
     }

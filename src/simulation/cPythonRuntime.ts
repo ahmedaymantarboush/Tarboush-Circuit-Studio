@@ -6177,10 +6177,14 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
             if (this.mpyPadPort()) mpyNativeReprLiveSet(z, () => this.mpyPinPrintZeroed());
             return { v: z };
           }
-          this.mpyPinConfig(r.pin.gpio, pos.slice(1), kw, 'Pin()');
-          const pinObj: any = { __pyPin: r.pin.gpio, __pyCpuName: r.pin.cpuName, __pyExt: r.pin.ext };
+          // An external pin is a pin on another chip: the Pico W's EXT_GPIO0 is the board's own LED, which this simulator
+          // numbers above the bank0 range (boardDef.internalLed.gpio). EXT_GPIOn maps to that number plus its index, so
+          // the LED still lights and the header pins are untouched.
+          const hwGpio = r.pin.ext ? (this.boardDef.internalLed ? this.boardDef.internalLed.gpio + r.pin.gpio : NO_LED) : r.pin.gpio;
+          this.mpyPinConfig(hwGpio, pos.slice(1), kw, 'Pin()');
+          const pinObj: any = { __pyPin: hwGpio, __pyCpuName: r.pin.cpuName, __pyExt: r.pin.ext };
           // Two Pin objects on one gpio share a pad, so the print has to be read when it is printed, not now.
-          if (this.mpyPadPort()) mpyNativeReprLiveSet(pinObj, () => this.mpyPinPrintNamed(r.pin.gpio, r.pin.cpuName, r.pin.ext));
+          if (this.mpyPadPort()) mpyNativeReprLiveSet(pinObj, () => this.mpyPinPrintNamed(hwGpio, r.pin.cpuName, r.pin.ext));
           return { v: pinObj };
         }
         const gpio = this.pinNumber(arg);
