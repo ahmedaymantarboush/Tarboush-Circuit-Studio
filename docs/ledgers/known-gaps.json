@@ -3058,7 +3058,51 @@
       "status": "open",
       "owner": "mcu-emulation",
       "evidence": "src/simulation/cPythonRuntime.ts",
-      "nextStep": "Per board, record the full set of pins the chip exposes in the catalog, including the on-board LED, the WS2812 and the flash pins, so 'this board has no such pin' is a statement about the chip rather than about a header. Until that set exists the runtime must not infer a missing gpio from the pin table: a null pad means only that the board is outside the pad model, and that case keeps the per-pin summary with no notice. Queued behind SPI. The fix that shipped is the guard with no non-null assertion on the pad, with the rpi5 board and the Pico W LED pin pinned as cases. One branch of that guard is dead for numbers and the row must not read as if numbers were covered: pinNumber returns Number(arg ?? 2), which is never NaN for an integer, so print(Pin(99)) on a plain Pico prints Pin(GP99, mode=IN) where the port raises ValueError('invalid pin'). That is the same missing per-board gpio set, not a second defect, and the per-board set closes it. Measured on this head in the run that wrote this row: print(Pin(99)) on rp2040-pico gives Pin(GP99, mode=IN) with no notice, and print(Pin('LED')) on the same board gives Pin(GP25, mode=IN).",
+      "nextStep": "Per board, record the full set of pins the chip exposes in the catalog, including the on-board LED, the WS2812 and the flash pins, so 'this board has no such pin' is a statement about the chip rather than about a header. Until that set exists the runtime must not infer a missing gpio from the pin table: a null pad means only that the board is outside the pad model, and that case keeps the per-pin summary with no notice. Queued behind SPI. The fix that shipped is the guard with no non-null assertion on the pad, with the rpi5 board and the Pico W LED pin pinned as cases. One branch of that guard is dead for numbers and the row must not read as if numbers were covered: pinNumber returns Number(arg ?? 2), which is never NaN for an integer, so print(Pin(99)) on a plain Pico prints Pin(GP99, mode=IN) where the port raises ValueError('invalid pin'). That is the same missing per-board gpio set, not a second defect, and the per-board set closes it. Measured on this head in the run that wrote this row: print(Pin(99)) on rp2040-pico gives Pin(GP99, mode=IN) with no notice, and print(Pin('LED')) on the same board gives Pin(GP25, mode=IN). The board tables themselves, re-read by reviewer B in its run: RPI_PICO_W/pins.csv is 30 lines with WL_GPIO0,EXT_GPIO0 at line 27 and LED,EXT_GPIO0 at line 30 and no GP25 anywhere, and RPI_PICO/pins.csv is 28 lines with GP25,GPIO25 at line 24 and LED,GPIO25 at line 28. So the Pico W's chip pin GP25 is not in its own table, which is why the port raises invalid pin for it.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "spi-micropython-machine-class",
+      "area": "mcu-emulation",
+      "summary": "MicroPython's machine.SPI and machine.SoftSPI are listed as classes and construct, but a transfer does not clock a bus: only the Arduino SPI.h master path and the SD card path reach real parts. A MicroPython program that drives a 74HC595 over SPI moves nothing.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Route machine.SPI read/write/write_readinto through the same callbacks.onSpiByte path the Arduino path uses, on the pads the constructor was given (baudrate, polarity, phase, sck/mosi/miso/cs). Its own slice, not part of the Arduino master slice that landed.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "spi-slave-mode",
+      "area": "mcu-emulation",
+      "summary": "Only SPI master mode exists. A board cannot be the slave on a bus another part drives, so nothing can clock bytes into the board.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/simulation/mcuEmulators.ts",
+      "nextStep": "Slave mode needs the part side to drive SCK and MOSI as a clock and data source, plus the SPDR receive path with SPIF on the byte. Its own slice.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "spi-buffer-and-dma-transfer",
+      "area": "mcu-emulation",
+      "summary": "SPI.transfer(buf, len) and any interrupt- or DMA-driven transfer are not modelled: the one-byte form works, and the buffer form reports that it is not supported rather than silently doing nothing.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/simulation/cPythonRuntime.ts",
+      "nextStep": "Loop the one-byte path over the buffer and return the received bytes in place; keep the unsupported notice until then.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "spi-mode-and-clock-ignored",
+      "area": "mcu-emulation",
+      "summary": "SPI.beginTransaction settings, setDataMode, setBitOrder and setClockDivider change nothing: a transfer is atomic, so the bit order is fixed MSB first and there is no clock to shape. A case cannot see a difference today, and a program that depends on CPOL/CPHA timing is not modelled.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/simulation/simulationEngine.ts",
+      "nextStep": "Model the shift as eight clocked edges with the configured polarity and phase once a part needs edge-level timing; then setBitOrder and setDataMode become real state and get cases.",
       "added": "2026-12-11"
     }
   ]

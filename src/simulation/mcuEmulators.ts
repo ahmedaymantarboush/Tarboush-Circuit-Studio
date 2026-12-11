@@ -172,6 +172,33 @@ export class Avr8HexRunner implements BoardRunner {
     }
     this.flashBytes = progBytes;
     this.programmedBytes = firmware.totalBytes;
+
+    // ATmega328P SPI, from the datasheet register summary in data space: SPCR 0x4c, SPSR 0x4d, SPDR 0x4e.
+    // The Arduino SPI library is compiled AVR code, so it writes these registers itself: a write to SPDR with SPE and
+    // MSTR set clocks one byte out and one byte back, and the wire is the parts on the bus, not a constant.
+    const SPCR = 0x4c;
+    const SPSR = 0x4d;
+    const SPDR = 0x4e;
+    this.cpu.writeHooks[SPDR] = (value: number) => {
+      const spcr = this.cpu.data[SPCR];
+      const master = (spcr & 0x40) !== 0 && (spcr & 0x10) !== 0; // SPE and MSTR
+      if (!master || !this.callbacks.onSpiByte) return false; // SPI off: the register just holds the byte
+      this.cpu.data[SPDR] = this.callbacks.onSpiByte(value & 0xff) & 0xff;
+      this.cpu.data[SPSR] = (this.cpu.data[SPSR] | 0x80) & 0xff; // SPIF: the eight bits are done
+      this.callbacks.onProtocolEvent({
+        bus: 'SPI',
+        boardId: this.board.id,
+        summary: `SPI master: sent 0x${(value & 0xff).toString(16).padStart(2, '0')}, received 0x${(this.cpu.data[SPDR] & 0xff).toString(16).padStart(2, '0')}`,
+        detail: `SPCR=0x${spcr.toString(16)}, avr8js cycle=${this.cpu.cycles}`,
+      });
+      return true; // the byte went out on the wire; SPDR already holds what came back
+    };
+    // The library clears SPIF by reading SPSR and then SPDR, so a read of SPDR clears it here.
+    this.cpu.readHooks[SPDR] = () => {
+      const v = this.cpu.data[SPDR];
+      this.cpu.data[SPSR] = this.cpu.data[SPSR] & ~0x80 & 0xff;
+      return v;
+    };
   }
 
   private programmedBytes = 0;

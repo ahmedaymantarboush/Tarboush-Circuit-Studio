@@ -5,6 +5,7 @@ import type {
   ComponentDefinition,
   CpuDebugSnapshot,
   ProtocolEvent,
+  TcsBoard,
   TcsProject,
 } from '../types/circuit';
 import { getBoardDefinition, activeLowLedLit } from '../catalog/mcuCatalog';
@@ -394,6 +395,7 @@ export class SimulationEngine {
             }
           }
         },
+        onSpiByte: (mosi) => this.spiTransferByte(board, def, mosi),
         onPinWrite: (gpio, high) => {
           if (def.internalLed && gpio === def.internalLed.gpio) this.boardLeds[board.id] = high;
           const pin = def.pins.find((p) => p.gpioNumber === gpio);
@@ -459,6 +461,50 @@ export class SimulationEngine {
   private shiftRegPowered(id: string): boolean {
     const v = (p: string) => this.latestTelemetry.nodeVoltages[`${id}:${p}`] ?? 0;
     return v('VCC') >= 2 && v('VCC') - v('GND') >= 2; // supply range 2 V to 6 V (datasheet)
+  }
+
+  /**
+   * One byte clocked out by a board's SPI peripheral in master mode, and the byte the wire gave back.
+   *
+   * The byte goes onto the nets the board's own spi_mosi and spi_sck pads are wired to: every 74HC595 whose SER and
+   * SRCLK sit on those two nets shifts it in, exactly as it would from eight clock edges. The byte that comes back is
+   * read off the part whose QH' (serial out) sits on the board's spi_miso net, one bit per clock, before that part
+   * shifts. So the value read is the part's own shift register and not a constant, and a case where the clock never
+   * toggles reads back wrong rather than passing: that is what the clock mutant proves.
+   */
+  private spiTransferByte(board: TcsBoard, def: BoardDefinition, mosi: number): number {
+    const net = this.nets();
+    const spiNet = (type: string) => {
+      const pin = def.pins.find((p) => p.type === type);
+      return pin ? net(board.id, pin.id) : null;
+    };
+    const sckNet = spiNet('spi_sck');
+    const mosiNet = spiNet('spi_mosi');
+    const misoNet = spiNet('spi_miso');
+    if (!sckNet || !mosiNet) return 0;
+    const parts = this.project.components.filter((r) => r.kind === 'ic-74hc595'
+      && net(r.id, 'SER') === mosiNet && net(r.id, 'SRCLK') === sckNet
+      && this.shiftRegPowered(r.id) && !this.clearHeldLow(r.id, net(r.id, 'SRCLR')));
+    const reader = misoNet ? parts.find((r) => net(r.id, 'QH') === misoNet) : undefined;
+    let received = 0;
+    for (let i = 7; i >= 0; i--) {
+      if (reader) received |= ((this.shiftRegState(reader.id).sr >> 7) & 1) << i;
+      const bit = (mosi >> i) & 1;
+      for (const r of parts) {
+        const st = this.shiftRegState(r.id);
+        st.sr = ((st.sr << 1) | bit) & 0xff;
+      }
+    }
+    this.protocolEvents.unshift({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timeMs: Math.round(this.simTimeMs),
+      bus: 'SPI',
+      boardId: board.id,
+      summary: `SPI master: sent 0x${(mosi & 0xff).toString(16).padStart(2, '0')}, received 0x${(received & 0xff).toString(16).padStart(2, '0')}`,
+      detail: `${parts.length} part(s) on the bus${reader ? `, ${reader.id} answering on MISO` : ', nothing wired to MISO'}`,
+    });
+    if (this.protocolEvents.length > 80) this.protocolEvents.pop();
+    return received;
   }
 
   /** SRCLR low right now: the level the sketch just wrote if a GPIO drives that net, else the last solved voltage. */

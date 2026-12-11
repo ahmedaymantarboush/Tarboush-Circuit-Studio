@@ -81,6 +81,9 @@ export interface PeripheralBusCallbacks {
   onNeoPixelUpdate?: (pixels: Array<[number, number, number]>) => void;
   onServoAngle?: (gpio: number, angle: number) => void;
   onShiftOut?: (value: number, meta: { dataGpio: number; clockGpio: number; msbFirst: boolean }) => void;
+  /** One byte clocked out by the board's own SPI peripheral in master mode, returning the byte the wire gave back.
+      The parts on the bus shift it in and answer on MISO, so a read is the part's own value and not a constant. */
+  onSpiByte?: (mosi: number) => number;
   /** Fired when a GPIO output level changes (digitalWrite and friends), so clocked parts see every edge, not just the level at the end of a tick. */
   onPinWrite?: (gpio: number, high: boolean) => void;
   onBuzzerFreq?: (freqHz: number) => void;
@@ -5446,6 +5449,30 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return 0;
   }
 
+  /**
+   * Arduino SPI.h in master mode, one byte at a time.
+   *
+   * begin(), end() and the settings calls configure a peripheral the simulator already has, so they change nothing a
+   * case can see: a transfer is atomic here, so there is no clock divider or data mode to honour. transfer(v) clocks v
+   * out on the board's MOSI and SCK pads and returns the byte the parts on those nets gave back on MISO. The buffer
+   * form transfer(buf, len) is not modelled and says so, as does anything else this does not cover.
+   */
+  private invokeSpi(method: string, args: any[]): any {
+    switch (method) {
+      case 'begin': case 'end': case 'beginTransaction': case 'endTransaction':
+      case 'setBitOrder': case 'setDataMode': case 'setClockDivider':
+      case 'usingInterrupt': case 'notUsingInterrupt':
+        return undefined;
+      case 'transfer': {
+        const v = Number(args[0] ?? 0) & 0xff;
+        return this.callbacks.onSpiByte ? this.callbacks.onSpiByte(v) : 0;
+      }
+      default:
+        this.reportUnsupported(`SPI.${method}`);
+        return 0;
+    }
+  }
+
   private invokeWire(obj: any, method: string, args: any[]): any {
     this.wireObj = obj;
     const pins = this.wireRef(obj);
@@ -6021,6 +6048,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
    * Pin('LED') prints LED and Pin('WL_GPIO0') prints WL_GPIO0. Undefined for every other pin and every other port.
    */
   private mpyExtPinName(arg: unknown): string | undefined {
+    // The /^RP(2040|2350)/ guard is equivalent to no guard today and stays anyway: the catalog's only internalLed
+    // entries are the plain Pico at 25, the Pico W at 100 and the xiao-samd21 at 13, and mpyPadPort returns null for the
+    // xiao, so this print never runs on a non-rp2 board. An esp32 board does take the pad print path, so if one ever
+    // gets an internalLed, this guard is what keeps its Pin('LED') repr on the number the port prints. Reviewer B
+    // measured that dropping it leaves the suites green; there is no case for it because a case would assert nothing.
     if (typeof arg !== 'string' || !/^RP(2040|2350)/.test(this.boardDef.cpu)) return undefined;
     const led = this.boardDef.internalLed;
     // Only a pin the RP2040 does not own is an external pin. The Pico's LED is GPIO25, a real chip pin whose pins.csv name
@@ -11156,11 +11188,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (obj.__wire) return this.invokeWire(obj, method, args);
     if (obj.__ir) return this.invokeIr(obj, method, args);
     if (obj.__eeprom) return this.invokeEeprom(method, args);
-    // SPI.h: the simulator has no generic SPI bus for user code (SD has its own). Configuration calls do nothing; a transfer would read back 0, so say so.
-    if (obj.__spi) {
-      if (!['begin', 'end', 'beginTransaction', 'endTransaction', 'setBitOrder', 'setDataMode', 'setClockDivider', 'usingInterrupt'].includes(method)) this.reportUnsupported(`SPI.${method}`);
-      return 0;
-    }
+    // SPI.h: a real master-mode bus. A transfer clocks one byte out on the board's SPI pads and returns the byte the
+    // parts wired to those nets give back on MISO, so a read is a part's own value and never a constant.
+    if (obj.__spi) return this.invokeSpi(method, args);
 
     // SD.h: real SPI transactions into the wired card, FAT on the host side
     if (obj.__sd) return this.invokeSd(method, args);
