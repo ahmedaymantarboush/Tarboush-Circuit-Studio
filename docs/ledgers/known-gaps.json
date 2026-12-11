@@ -2996,13 +2996,14 @@
     {
       "id": "pi-poweroff-prompt-space-before-sigil",
       "area": "simulation",
-      "summary": "A shell prompt with a space before the sigil is not recognised, so `pi@raspberrypi:~ $` sends nothing and the power off session waits out its clock instead of running the command. Stock Raspberry Pi OS prints no space there, so the session fails safe rather than sending the wrong thing. Found by review on 2026-12-11 against 191397aaf.",
+      "summary": "A shell prompt with a space before the sigil was not recognised, so `pi@raspberrypi:~ $` sent nothing and the power off session waited out its clock instead of running the command. Closed: see closedReason. The row is kept for the record because the shape it left behind, `^(?:[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*:[^\\s]* ?)?[$#]$`, is what the fix uses.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "circuit-simulation",
       "evidence": "src/simulation/qemu/poweroff.ts",
       "nextStep": "Allow the space without reopening the motd hole: the shape the reviewer measured as matching four prompt shapes and rejecting four non-prompt lines is `^(?:[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*:[^\\s]* ?)?[$#]$`. Acceptance: that shape in the file, a case per prompt shape and per non-prompt line, and a mutant that removes the optional space and fails the spaced-prompt case.",
-      "added": "2026-12-11"
+      "added": "2026-12-11",
+      "closedReason": "Fixed in bbe75a1bb on p0/pi-board-session, which landed as part of the board session: the prompt shape accepts the space before the sigil, and a case asserts that a line merely ending in a sigil still does not fire the command. The row's own wording about stock images was also wrong and is replaced: whether a stock image prints the space is TERM-dependent, since the trixie image's /etc/skel/.bashrc sets the prompt both with and without a space and force_color_prompt picks the spaced form when tput succeeds."
     },
     {
       "id": "pi-poweroff-shutdown-refusal-marker-wins",
@@ -3016,14 +3017,14 @@
       "added": "2026-12-11"
     },
     {
-      "id": "hex-uploader-sample-row-click-loads-default",
+      "id": "hex-uploader-opens-with-first-sample-loaded",
       "area": "desktop",
-      "summary": "In the firmware uploader's list of built-in verified .HEX sample binaries, clicking a sample row does not select it and nothing on screen says which sample is selected; pressing the flash button then loaded the first sample in the list. Measured 2026-12-11 on 191397aaf in a cold browser profile through the app's own share link, on an Uno R3: the row click registered no control, the flash button was pressed, and the notice read `Loaded uno_blink_d13.hex (30 bytes, AVR8 / Generic)` although the UART sample was the row aimed at. A user who wants the second sample silently gets the first. On an ESP32 DevKit V1 the same panel offers nothing and says why, which is the good case.",
+      "summary": "The firmware uploader opens with the first built-in sample already loaded, and nothing on screen marks which sample that is: a user who presses the flash button without choosing a row silently flashes the first sample in the list. Clicking a row does select that sample, so the selection path exists; what is missing is the marking and the refusal to flash an unmarked default. Measured 2026-12-11 on 191397aaf in a cold browser profile through the app's own share link, on an Uno R3: the panel opened on uno_blink_d13.hex and the flash button took it, 30 bytes. The rows are real buttons whose click sets the hex text and the parse, so this is not a dead control.",
       "severity": "medium",
       "status": "open",
       "owner": "desktop",
       "evidence": "src/components/HexUploadModal.tsx",
-      "nextStep": "Make a sample row select that sample and show it as selected, and make the flash button take only the selected sample, refusing with a sentence when none is selected rather than falling back to the first. Acceptance: a test that clicks the second sample, flashes, and asserts the loaded notice names that sample's file, and a test that flashing with nothing selected refuses and says so.",
+      "nextStep": "Open the panel with no image and either mark the loaded sample as the chosen one or refuse to flash until one is chosen, and keep a case that clicks a row and asserts the loaded notice names that sample's file as a regression guard. The notice a case should match is the one rendered at src/App.tsx:1800, `? `Loaded ${activeBoard.firmwareBinary.fileName} (${activeBoard.firmwareBinary.totalBytes} bytes · ${activeBoard.firmwareBinary.archHint})``.",
       "added": "2026-12-11"
     },
     {
@@ -3035,6 +3036,18 @@
       "owner": "desktop",
       "evidence": "src/components/EditorExtraModals.tsx",
       "nextStep": "Show the count only where it decides something: keep it in the too-big refusal, drop it from the happy path, and keep the copy test consistent with the change. Acceptance: a copy case asserting the happy-path panel does not contain \"characters, under the\", and the too-big notice still naming the link's size and the limit.",
+      "added": "2026-12-11"
+    },
+    {
+      "id": "qemu-planboot-program-path-versus-bare-name",
+      "area": "simulation",
+      "summary": "A board could not start on any machine, and both pieces involved were green in their own slices. The finder reports a program path (`/usr/bin/qemu-system-aarch64`) and planBoot compared the whole string against the bare names, so every real QEMU was refused as 'not a QEMU program this app looks for'. Each slice was tested against its own output, so the seam between them was never exercised: the finder's test checked the path it produced, and planBoot's test handed it the bare name its own comparison expected. Found on 2026-12-11 by composing the pieces into one board session, which is the only place the two meet.",
+      "severity": "high",
+      "status": "closed",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/boards.ts",
+      "nextStep": "Closed in 19cd16a5b: planBoot compares the program's file name, on either separator and without a Windows .exe suffix, and a case feeds it a real path on both separators plus three programs that are not QEMU. The lesson stands for the next composition: test the seam, not each piece again. Note for the record: nothing outside the session's own tests imports src/simulation/qemu/session.ts yet, so the composition is proven and not reachable from a panel.",
+      "closedReason": "Fixed in 19cd16a5b: the file name is compared rather than the whole path, and src/__tests__/qemuBoards.test.ts asserts a real path is accepted on either separator and that qemu-img and other non-QEMU programs are still refused.",
       "added": "2026-12-11"
     }
   ]
