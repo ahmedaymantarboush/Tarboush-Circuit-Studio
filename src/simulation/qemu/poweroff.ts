@@ -56,7 +56,7 @@ const PASSWORD_RE = /^\s*Password: ?$/;
 /** A shell prompt has a shape, not just a last character: `user@host:path$ `, `root@host:~# `, or a bare `$`/`#` from a shell with
  * no prompt string set. A line that merely ends in `$` or `#` is not a prompt, so a motd or `Last login:` line carrying one does not
  * fire the command before the shell is up. */
-const SHELL_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*:[^\s]*)?[$#]$/;
+const SHELL_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*:[^\s]*?\s?)?[$#]$/;
 const HALT_MARKERS = ['Power down', 'System halted', 'reboot: Power down', 'systemd-shutdown', 'The system is going down'];
 /** A refusal answers something that was typed, so each of these counts only once the step it can follow has been taken: `Login
  * incorrect` follows the password, and the shell and sudo answers follow the command. A boot log that happens to carry one of
@@ -199,12 +199,36 @@ export class PowerOffSession {
     this.answered(line);
   }
 
-  /** The process went away. An exit after the command was sent is recorded as such, and not as a halt the guest never printed:
-   * a QEMU that crashed, or a caller that killed it, also exits. One that exits before the command was sent was never asked. */
-  exited(): void {
+  /**
+   * The process went away. An exit after the command was sent counts as a shutdown only when it is code 0: a QEMU that crashed
+   * also exits, and so does one a caller killed, so the code is part of the decision and not a detail. A signal, a non-zero code,
+   * or an exit before the command was sent is a board that stopped, never one that shut itself down.
+   */
+  exited(code: number | null = null, signal: NodeJS.Signals | null = null): void {
     if (this.outcome) return;
-    if (this.sentPowerOff) this.finish({ how: 'guest', steps: this.done(), via: 'exit' });
-    else this.finish({ how: 'refused', steps: this.done(), why: 'The board stopped before it could be asked to power down.' });
+    if (!this.sentPowerOff) {
+      this.finish({ how: 'refused', steps: this.done(), why: 'The board stopped before it could be asked to power down.' });
+      return;
+    }
+    if (signal) {
+      this.finish({ how: 'refused', steps: this.done(), why: `The board was killed by ${signal} after the poweroff command, so it did not shut itself down.` });
+      return;
+    }
+    if (code === 0) {
+      this.finish({ how: 'guest', steps: this.done(), via: 'exit' });
+      return;
+    }
+    this.finish({
+      how: 'refused',
+      steps: this.done(),
+      why: `The board exited with code ${code ?? 'unknown'} after the poweroff command, so it stopped rather than powered down.`,
+    });
+  }
+
+  /** The console reported a failure while the power off was in progress: a panic is not a shutdown, whatever the exit code says. */
+  crashed(why: string): void {
+    if (this.outcome) return;
+    this.finish({ how: 'refused', steps: this.done(), why });
   }
 
   /** The caller's clock ran out. */

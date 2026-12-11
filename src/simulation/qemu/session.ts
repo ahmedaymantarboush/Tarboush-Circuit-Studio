@@ -6,8 +6,9 @@
 // guest, and stops it. Nothing here is imported by a component, and nothing here touches a panel or a route.
 //
 // Two behaviours are the reason this file exists rather than the caller gluing the pieces together:
-//   - a stop asks the guest to power off first, and only kills the process when the guest will not. A stop that kills first loses
-//     whatever the guest had not written to the image yet.
+//   - a stop asks the guest to power off when the board is sitting at a login prompt, and only kills when the guest will not. A
+//     stop that kills first loses whatever the guest had not written to the image yet. A board that has not reached a prompt is
+//     stopped rather than shut down, and the state says so.
 //   - a board that crashed is never reported as a clean shutdown. "Clean" means the guest said it halted or exited after the
 //     poweroff command was typed; a panic, an early exit, a refused login and a silent console all end as `killed`, with the
 //     reason kept.
@@ -171,9 +172,16 @@ export function createBoardSession(options: BoardSessionOptions): BoardSession {
         // The raw stream, not the lines: a login prompt and a password prompt arrive with no newline after them, so they never
         // become lines, and a power off driven from lines alone would wait for a prompt it had already been given.
         const unsubscribe = console.onRaw((text) => handle.session.feed(text));
+        // The other half of "the guest shut itself down" is the process going away, and the exit code decides it: a QEMU that
+        // crashed also exits, so exit 0 after the command is a shutdown and anything else is a board that stopped.
+        const unsubscribeExit = console.onState((state) => {
+          if (state.state === 'exited') handle.session.exited(state.code, state.signal);
+          else if (state.state === 'failed') handle.session.crashed(state.why);
+        });
         handle.session.feed(`${promptHost} login: `);
         const outcome = await handle.result;
         unsubscribe();
+        unsubscribeExit();
         poweredOffByGuest = outcome.how === 'guest';
         const why = outcome.how === 'guest' ? undefined : describePowerOff(outcome);
         await console.stop();

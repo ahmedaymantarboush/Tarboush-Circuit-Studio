@@ -283,6 +283,94 @@ describe('stopping', () => {
     expect(state.why).toContain('without being asked');
   });
 
+  it('takes an exit 0 after the command as the guest shutting down, without waiting for a halt marker', async () => {
+    // The prompts, the command, then exit 0 and no halt line: the ordering case the review measured as a full timeout.
+    const record = join(tmpDir(), 'exit0.txt');
+    const session = createBoardSession({
+      boardId: 'pi-3',
+      imagePath: makeImage(),
+      credentials: { user: 'pi', password: 'raspberry' },
+      finder: () => ready(standIn(
+        'printf "raspberrypi login: "\nread user\nprintf "Password: "\nread pass\nprintf "pi@raspberrypi:~$ "\nread cmd\n' +
+        `printf "%s" "$cmd" > ${record}\nexit 0`,
+      )),
+      powerOffTimeoutMs: 1500,
+      stopTimeoutMs: 300,
+    });
+    live.push(session);
+    await session.start();
+    await waitFor(() => session.state().state === 'login-prompt');
+    const started = Date.now();
+    const state = await session.stop();
+    const took = Date.now() - started;
+    expect(state.state).toBe('exited');
+    if (state.state !== 'exited') throw new Error('expected exited');
+    expect(state.how).toBe('guest');
+    expect(readFileSync(record, 'utf8')).toBe('sudo poweroff');
+    // Well under the budget: the exit decided it, not the clock.
+    expect(took).toBeLessThan(1000);
+  });
+
+  it('takes a non-zero exit after the command as a board that stopped, and keeps the code', async () => {
+    const session = createBoardSession({
+      boardId: 'pi-3',
+      imagePath: makeImage(),
+      credentials: { user: 'pi', password: 'raspberry' },
+      finder: () => ready(standIn(
+        'printf "raspberrypi login: "\nread user\nprintf "Password: "\nread pass\nprintf "pi@raspberrypi:~$ "\nread cmd\nexit 7',
+      )),
+      powerOffTimeoutMs: 1500,
+      stopTimeoutMs: 300,
+    });
+    live.push(session);
+    await session.start();
+    await waitFor(() => session.state().state === 'login-prompt');
+    const state = await session.stop();
+    if (state.state !== 'exited') throw new Error('expected exited');
+    expect(state.how).toBe('killed');
+    expect(state.why).toContain('code 7');
+  });
+
+  it('reports a refused login as killed, with the guest own words', async () => {
+    const session = createBoardSession({
+      boardId: 'pi-3',
+      imagePath: makeImage(),
+      credentials: { user: 'pi', password: 'wrong' },
+      finder: () => ready(standIn(
+        'printf "raspberrypi login: "\nread user\nprintf "Password: "\nread pass\nprintf "Login incorrect\n"\nsleep 30',
+      )),
+      powerOffTimeoutMs: 1500,
+      stopTimeoutMs: 300,
+    });
+    live.push(session);
+    await session.start();
+    await waitFor(() => session.state().state === 'login-prompt');
+    const state = await session.stop();
+    if (state.state !== 'exited') throw new Error('expected exited');
+    expect(state.how).toBe('killed');
+    expect(state.why).toContain('Login incorrect');
+  });
+
+  it('reports a guest that never halts as killed, with the timeout sentence', async () => {
+    const session = createBoardSession({
+      boardId: 'pi-3',
+      imagePath: makeImage(),
+      credentials: { user: 'pi', password: 'raspberry' },
+      finder: () => ready(standIn(
+        'printf "raspberrypi login: "\nread user\nprintf "Password: "\nread pass\nprintf "pi@raspberrypi:~$ "\nread cmd\nsleep 30',
+      )),
+      powerOffTimeoutMs: 400,
+      stopTimeoutMs: 300,
+    });
+    live.push(session);
+    await session.start();
+    await waitFor(() => session.state().state === 'login-prompt');
+    const state = await session.stop();
+    if (state.state !== 'exited') throw new Error('expected exited');
+    expect(state.how).toBe('killed');
+    expect(state.why).toContain('stopped instead');
+  });
+
   it('is idempotent, and safe before a start', async () => {
     const record = join(tmpDir(), 'received2.txt');
     const session = createBoardSession({

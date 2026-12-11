@@ -36,6 +36,24 @@ describe('the login and the shell prompt', () => {
     expect(session.done()).toEqual(['login', 'password', 'shell', 'poweroff']);
   });
 
+  it('answers a prompt that has a space before the sigil', () => {
+    // Some images print "pi@raspberrypi:~ $ ". Missing that prompt is not a failed power off, it is a minute-long stall on every
+    // stop, so it is worth its own case.
+    const { sent, session } = recording();
+    session.feed('raspberrypi login: ');
+    session.feed('Password: ');
+    session.feed('pi@raspberrypi:~ $ ');
+    expect(sent).toEqual(['pi', 'raspberry', 'sudo poweroff']);
+  });
+
+  it('does not fire on a line that merely ends in a sigil', () => {
+    const { sent, session } = recording();
+    session.feed('raspberrypi login: ');
+    session.feed('Password: ');
+    session.feed('Last login: Tue May 13 from 10.0.0.2 $');
+    expect(sent).toEqual(['pi', 'raspberry']);
+  });
+
   it('uses plain poweroff when the shell is already root', () => {
     const { sent, session } = recording('root', '');
     session.feed('raspberrypi login: ');
@@ -157,12 +175,34 @@ describe('the outcomes', () => {
     session.feed('raspberrypi login: ');
     session.feed('Password: ');
     session.feed('pi@raspberrypi:~$ ');
-    session.exited();
+    session.exited(0);
     const outcome = session.result();
     expect(outcome).toEqual({ how: 'guest', steps: ['login', 'password', 'shell', 'poweroff'], via: 'exit' });
     // A crashed QEMU and a caller that killed the process exit too, so the sentence says only what it saw.
     expect(describePowerOff(outcome!)).toBe('The board stopped after the power off was sent, so the guest had its chance to shut down cleanly.');
     expect(describePowerOff(outcome!)).not.toContain('powered itself down');
+  });
+
+  it('does not take a non-zero exit after the command as a shutdown', () => {
+    const { session } = recording();
+    session.feed('raspberrypi login: ');
+    session.feed('Password: ');
+    session.feed('pi@raspberrypi:~$ ');
+    session.exited(9);
+    const outcome = session.result();
+    expect(outcome?.how).toBe('refused');
+    if (outcome?.how === 'refused') expect(outcome.why).toContain('code 9');
+  });
+
+  it('does not take a signal after the command as a shutdown', () => {
+    const { session } = recording();
+    session.feed('raspberrypi login: ');
+    session.feed('Password: ');
+    session.feed('pi@raspberrypi:~$ ');
+    session.exited(null, 'SIGKILL');
+    const outcome = session.result();
+    expect(outcome?.how).toBe('refused');
+    if (outcome?.how === 'refused') expect(outcome.why).toContain('SIGKILL');
   });
 
   it('times out with the step it was waiting on, and does not call it a shutdown', () => {
