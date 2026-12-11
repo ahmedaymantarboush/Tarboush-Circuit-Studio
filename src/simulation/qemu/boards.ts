@@ -130,6 +130,11 @@ export const QEMU_VIRTUAL_BOARDS: Record<QemuVirtualBoardId, QemuVirtualBoard> =
   },
 };
 
+/** The file name of a program path, on either separator, without a Windows .exe suffix. */
+function programName(program: string): string {
+  return program.split(/[\\/]/).pop()!.replace(/\.exe$/i, '');
+}
+
 /** The board, or undefined for an id this table does not carry. */
 export function boardFor(id: string): QemuBoard | undefined {
   return (QEMU_BOARDS as Record<string, QemuBoard>)[id];
@@ -196,7 +201,9 @@ export function planBoot(id: string, request: QemuBootRequest): QemuBootPlan {
   if (!board) return { state: 'unknown-board', id };
 
   const program = request.program ?? preferredProgram(board);
-  if (!(QEMU_PROGRAMS as readonly string[]).includes(program)) return { state: 'unknown-program', program };
+  // The finder reports a path ("/usr/bin/qemu-system-aarch64"), not a bare name, so the name is what is compared. A program that
+  // is not one of QEMU's two system emulators is still refused, whatever directory it is in.
+  if (!(QEMU_PROGRAMS as readonly string[]).includes(programName(program))) return { state: 'unknown-program', program };
 
   const imagePath = request.imagePath.trim();
   if (!imagePath) {

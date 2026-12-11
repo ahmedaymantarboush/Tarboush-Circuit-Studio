@@ -140,6 +140,18 @@ describe('planBoot', () => {
     expect(five.why).toContain('Phase 7');
   });
 
+  it('accepts the path the finder reports, and still refuses a program that is not QEMU', () => {
+    // findQemu returns a path such as /usr/bin/qemu-system-aarch64, so the name is what has to be recognised.
+    for (const program of ['/usr/bin/qemu-system-aarch64', '/opt/qemu/bin/qemu-system-arm', 'C:\\qemu\\qemu-system-aarch64.exe']) {
+      const plan = planBoot('pi-3', { imagePath: IMG, program });
+      expect(plan.state).toBe('ready');
+      if (plan.state === 'ready') expect(plan.program).toBe(program);
+    }
+    for (const program of ['/usr/bin/qemu', '/usr/bin/qemu-img', '/usr/bin/not-qemu-system-arm']) {
+      expect(planBoot('pi-3', { imagePath: IMG, program })).toEqual({ state: 'unknown-program', program });
+    }
+  });
+
   it('takes the program the finder found, and refuses one it does not know', () => {
     const withArm = planBoot('pi-3', { imagePath: IMG, program: 'qemu-system-arm' });
     if (withArm.state !== 'ready') throw new Error('expected a ready plan');

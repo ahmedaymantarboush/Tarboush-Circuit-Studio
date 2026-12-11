@@ -135,6 +135,9 @@ export interface BootConsole {
   lines(): string[];
   /** Called for each completed line, with what it meant. Returns an unsubscribe function. */
   onLine(listener: (line: string, meaning: LineMeaning) => void): () => void;
+  /** Called with the text exactly as it arrived, before it is split into lines. A login prompt has no newline after it, so it
+   * never reaches `onLine`; anything that types at the guest needs the raw stream to see it. */
+  onRaw(listener: (text: string) => void): () => void;
   /** Called on each state change. Returns an unsubscribe function. */
   onState(listener: (state: ConsoleState) => void): () => void;
   /** Type a line at the guest. A newline is appended when the line has none, because a getty reads lines. Writing to a console
@@ -166,6 +169,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
   let lastPrompt: { host: string } | undefined;
   let stopping: Promise<ConsoleState> | undefined;
   const lineListeners = new Set<(line: string, meaning: LineMeaning) => void>();
+  const rawListeners = new Set<(text: string) => void>();
   const stateListeners = new Set<(state: ConsoleState) => void>();
   let resolveDone: (state: ConsoleState) => void = () => {};
   const done = new Promise<ConsoleState>((resolve) => { resolveDone = resolve; });
@@ -220,6 +224,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
       pid: () => undefined,
       lines: () => buffer.lines(),
       onLine: (listener) => { lineListeners.add(listener); return () => lineListeners.delete(listener); },
+      onRaw: (listener) => { rawListeners.add(listener); return () => rawListeners.delete(listener); },
       onState: (listener) => { stateListeners.add(listener); return () => stateListeners.delete(listener); },
       write: () => {},
       stop: async () => current,
@@ -244,6 +249,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
       pid: () => undefined,
       lines: () => buffer.lines(),
       onLine: (listener) => { lineListeners.add(listener); return () => lineListeners.delete(listener); },
+      onRaw: (listener) => { rawListeners.add(listener); return () => rawListeners.delete(listener); },
       onState: (listener) => { stateListeners.add(listener); return () => stateListeners.delete(listener); },
       write: () => {},
       stop: async () => current,
@@ -256,7 +262,9 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
   // bytes over to the next read.
   const decoder = new StringDecoder('utf8');
   const read = (chunk: Buffer | string) => {
-    const lines = buffer.push(typeof chunk === 'string' ? chunk : decoder.write(chunk));
+    const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
+    for (const listener of rawListeners) listener(text);
+    const lines = buffer.push(text);
     if (current.state === 'starting' && lines.length > 0) setState({ state: 'booting' });
     emitLines(lines);
   };
@@ -331,6 +339,7 @@ export function startBootConsole(options: BootConsoleOptions): BootConsole {
     pid: () => child.pid,
     lines: () => buffer.lines(),
     onLine: (listener) => { lineListeners.add(listener); return () => lineListeners.delete(listener); },
+    onRaw: (listener) => { rawListeners.add(listener); return () => rawListeners.delete(listener); },
     onState: (listener) => { stateListeners.add(listener); return () => stateListeners.delete(listener); },
     write,
     stop,
