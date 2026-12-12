@@ -158,7 +158,7 @@ describe('a missing served ROM is a deployment fault, worded differently from a 
     delete (files as Record<string, unknown>)['/esp32sim/roms/esp32s3.elf'];
     const api = createServedBridge(page(files).fetchFn, '/esp32sim/');
     const act = await activateEsp32sim({
-      api, slots: new WorkerSlots(4), createPort: () => ({ postMessage() {}, onmessage: null, onerror: null, terminate() {} }) as never,
+      apis: api ? [api] : [], slots: new WorkerSlots(4), createPort: () => ({ postMessage() {}, onmessage: null, onerror: null, terminate() {} }) as never,
       createFallback: () => ({ engineName: 'x', engineKind: 'generic-hex', step() {}, getPinDrives: () => ({}), getDebugSnapshot: () => ({}), dispose() {} }) as never,
     });
     expect(act).toBe('active');

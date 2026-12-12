@@ -31,7 +31,7 @@ async function run(label: string, url: string) {
   setEsp32simStatus({ installed: false }); registerEsp32simFactory(null);
   const wasm = new Uint8Array(await (await fetch(url)).arrayBuffer());
   const api = { status: async () => ({ ok: true, data: { installed: true, accuracyLabel: 'generic-model' } }), engine: async () => ({ ok: true, data: { wasm } }) };
-  res[label] = await activateEsp32sim({ api, slots: new WorkerSlots(), createPort: () => { throw new Error('no worker here'); }, createFallback: () => { throw new Error('unused'); } });
+  res[label] = await activateEsp32sim({ apis: [api], slots: new WorkerSlots(), createPort: () => { throw new Error('no worker here'); }, createFallback: () => { throw new Error('unused'); } });
   res[label + 'Factory'] = getEsp32simFactory() !== null;
 }
 (async () => {

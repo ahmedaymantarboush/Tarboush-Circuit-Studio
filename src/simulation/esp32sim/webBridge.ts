@@ -30,10 +30,24 @@ export function createWebBridge(loc: { protocol: string; hostname: string } | un
 }
 
 /**
- * Desktop bridge first (it is the verified Electron path); otherwise the loopback web bridge; otherwise the assets this
- * page's own server publishes under /esp32sim/. The third is what a built copy of the app has: no Electron, no loopback,
- * and the engine and ROMs served beside the page. Each bridge checks its own files before anything runs.
+ * Every bridge this page can reach, in the order to try them: the desktop bridge (the verified Electron path), else the
+ * loopback web endpoint, else the assets the page's own server publishes under /esp32sim/. It is a LIST and not one winner
+ * because the loopback bridge exists on every loopback origin whether or not that endpoint is there: a static build served
+ * on 127.0.0.1 has no /__esp32sim/, so the bridge answers not-ok, and picking it alone hid the ROMs the same server was
+ * publishing. Activation takes the first bridge that reports the engine installed; each bridge checks its own files first.
  */
+export function pickBridges(g: { tarboushDesktop?: { esp32sim?: Esp32simBridge }; location?: { protocol: string; hostname: string }; fetch?: FetchLike }): Esp32simBridge[] {
+  const desktop = g.tarboushDesktop?.esp32sim;
+  if (desktop) return [desktop];
+  const out: Esp32simBridge[] = [];
+  const dev = createWebBridge(g.location, g.fetch);
+  if (dev) out.push(dev);
+  const served = createServedBridge(g.fetch);
+  if (served) out.push(served);
+  return out;
+}
+
+/** The first candidate, for a caller that wants one bridge. Activation asks for the list. */
 export function pickBridge(g: { tarboushDesktop?: { esp32sim?: Esp32simBridge }; location?: { protocol: string; hostname: string }; fetch?: FetchLike }): Esp32simBridge | undefined {
-  return g.tarboushDesktop?.esp32sim ?? createWebBridge(g.location, g.fetch) ?? createServedBridge(g.fetch);
+  return pickBridges(g)[0];
 }

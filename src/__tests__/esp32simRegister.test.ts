@@ -15,11 +15,16 @@ function goodWasm(): Uint8Array {
   return new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, ...sec(1, [1, 0x60, 0, 0]), ...sec(3, [...u(names.length), ...names.map(() => 0)]), ...sec(4, [1, 0x70, 0, 1]), ...sec(5, [1, 1, 1, 16]), ...sec(7, [...u(names.length), ...exp.flat()]), ...sec(10, [...u(names.length), ...names.flatMap(() => [2, 0, 0x0b])])]);
 }
 const ok = (data: unknown) => ({ ok: true, data });
-const deps = (over: Record<string, unknown> = {}) => ({
-  api: { status: async () => ok({ installed: true, commit: 'abc', license: 'MIT', accuracyLabel: 'generic-model' }), engine: async () => ok({ wasm: goodWasm() }) },
-  slots: new WorkerSlots(4), createPort: () => ({ postMessage() {}, onmessage: null, onerror: null }) as never,
-  createFallback: () => { throw new Error('unused'); }, ...over,
-}) as never;
+const deps = (over: Record<string, unknown> = {}) => {
+  // `api` in an override names the one bridge to offer, and `api: undefined` names none; activation takes a list now.
+  const { api: given, ...rest } = over as { api?: unknown };
+  const api = 'api' in over ? given : { status: async () => ok({ installed: true, commit: 'abc', license: 'MIT', accuracyLabel: 'generic-model' }), engine: async () => ok({ wasm: goodWasm() }) };
+  return {
+    apis: api ? [api] : [],
+    slots: new WorkerSlots(4), createPort: () => ({ postMessage() {}, onmessage: null, onerror: null }) as never,
+    createFallback: () => { throw new Error('unused'); }, ...rest,
+  } as never;
+};
 
 describe('activation of the esp32sim runtime (probe once, register only when installed and valid)', () => {
   it('installed and valid: sets the status and registers the factory', async () => {

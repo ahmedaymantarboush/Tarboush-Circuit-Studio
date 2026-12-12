@@ -18,7 +18,8 @@ export const C3_PINS: number[] = [...Array.from({ length: 12 }, (_, i) => i), 18
 /** The ROM calls are optional: an older desktop has none, and a binary-mode board of that chip is then STOPPED (design section 4), never the built-in executor. */
 export interface Esp32simBridge { status(): Promise<unknown>; engine(): Promise<unknown>; romS3?(): Promise<unknown>; romClassic?(): Promise<unknown> }
 export interface ActivateDeps {
-  api: Esp32simBridge | undefined;
+  /** Candidate bridges in the order to try them: the first that reports the engine installed is the one used. */
+  apis: Esp32simBridge[];
   /** ONE instance for the whole app: the cap is global. */
   slots: WorkerSlots;
   createPort: () => WorkerPort;
@@ -31,15 +32,21 @@ let wasmBytes: Uint8Array | null = null;
 
 export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
   if (getEsp32simFactory()) return 'active'; // once
-  if (!d.api) return 'unavailable';
-  let st: Record<string, unknown>;
+  // The first bridge that reports the engine installed wins, and the engine and ROMs then come from that same bridge.
+  // A loopback dev endpoint that answers not-ok (a static build served on 127.0.0.1 has none) must not hide the assets the
+  // page's own server publishes, which is the one deployment a built copy has.
+  let api: Esp32simBridge | null = null;
+  let st: Record<string, unknown> | null = null;
+  for (const cand of d.apis) {
+    try {
+      const r = await cand.status();
+      if (!isRec(r) || r.ok !== true || !isRec(r.data) || r.data.installed !== true) continue;
+      api = cand; st = r.data; break;
+    } catch { continue; }
+  }
+  if (!api || !st) return 'unavailable';
   try {
-    const r = await d.api.status();
-    if (!isRec(r) || r.ok !== true || !isRec(r.data) || r.data.installed !== true) return 'unavailable';
-    st = r.data;
-  } catch { return 'unavailable'; }
-  try {
-    const r = await d.api.engine();
+    const r = await api.engine();
     if (!isRec(r) || r.ok !== true || !isRec(r.data)) throw new Error('engine reply');
     const w = r.data.wasm;
     if (!(w instanceof Uint8Array) || w.length === 0 || w.length > LIMITS.wasmBytes) throw new Error('engine bytes');
@@ -48,7 +55,7 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
   } catch { wasmBytes = null; setEsp32simStatus({ installed: false }); return 'refused'; }
   // The Xtensa chips boot through their mask ROM. Without a verified ROM those kinds stay off the engine; the C3 does not need one.
   for (const chip of ['esp32s3', 'esp32'] as const) {
-    const call = chip === 'esp32s3' ? d.api.romS3 : d.api.romClassic;
+    const call = chip === 'esp32s3' ? api.romS3 : api.romClassic;
     setEsp32simRom(chip, null);
     setEsp32simRomIssue(chip, call ? 'missing' : 'old-desktop');
     try {
