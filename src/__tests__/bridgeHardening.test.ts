@@ -343,6 +343,11 @@ describe('QA1-8: leftover bytes after upgrade, max-session timer', () => {
   it('a header trickled one byte per half-timeout still dies at its one clock (QA1 r3)', async () => {
     const b = await start({ headerTimeoutMs: 400 });
     const s = net.connect(b.port, '127.0.0.1');
+    // The bridge destroys this socket mid-drip, so the client can see ECONNRESET or EPIPE on the next write. That reset is
+    // the expected end of the case, not a failure: without a listener Node raises it as an unhandled 'error' event and the
+    // whole run dies. The listener swallows it, so the case still cannot tell a clean FIN from a reset - recorded as
+    // bridge-harness-client-reset-swallowed in docs/ledgers/known-gaps.json rather than left implicit.
+    s.on('error', () => {});
     let t0 = 0;
     // a valid-but-never-finished header block: the parser stays in headers, only the bridge clock can kill it
     s.on('connect', () => { t0 = Date.now(); s.write('GET / HTTP/1.1\r\nX-Fill: '); }); // first byte starts the ONE header clock
