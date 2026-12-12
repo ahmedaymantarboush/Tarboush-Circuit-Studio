@@ -405,7 +405,7 @@ export class SimulationEngine {
             }
           }
         },
-        onSpiByte: (mosi) => this.spiTransferByte(board, def, mosi),
+        onSpiByte: (mosi, pins) => this.spiTransferByte(board, def, mosi, pins),
         onPinWrite: (gpio, high) => {
           if (def.internalLed && gpio === def.internalLed.gpio) this.boardLeds[board.id] = high;
           const pin = def.pins.find((p) => p.gpioNumber === gpio);
@@ -482,9 +482,19 @@ export class SimulationEngine {
    * shifts. So the value read is the part's own shift register and not a constant, and a case where the clock never
    * toggles reads back wrong rather than passing: that is what the clock mutant proves.
    */
-  private spiTransferByte(board: TcsBoard, def: BoardDefinition, mosi: number): number {
+  private spiTransferByte(board: TcsBoard, def: BoardDefinition, mosi: number, pins?: { sck?: number; mosi?: number; miso?: number }): number {
     const net = this.nets();
+    // A bus the program configured itself (machine.SPI(0, sck=..., mosi=..., miso=...)) names its own pads; a bus the board
+    // declares (Arduino SPI.h) uses the board's spi_sck/spi_mosi/spi_miso pads. The gpio numbers come from the program, so an
+    // entry the board does not have is not a net and the transfer gets nothing back rather than a default pad's answer.
+    const pinNet = (gpio: number | undefined) => {
+      if (gpio === undefined) return null;
+      const pin = def.pins.find((p) => p.gpioNumber === gpio);
+      return pin ? net(board.id, pin.id) : null;
+    };
     const spiNet = (type: string) => {
+      const given = pins ? (type === 'spi_sck' ? pins.sck : type === 'spi_mosi' ? pins.mosi : pins.miso) : undefined;
+      if (given !== undefined) return pinNet(given);
       const pin = def.pins.find((p) => p.type === type);
       return pin ? net(board.id, pin.id) : null;
     };

@@ -71,12 +71,22 @@ describe('the rest of the module: a value or a named notice, never a silent 0', 
   });
 
   it('a class this simulator does not model says nothing was created', () => {
-    for (const call of ['machine.Timer(0)', 'machine.UART(0)', 'machine.SPI(0)', 'machine.I2C(0)', 'machine.WDT()',
+    // machine.SPI and machine.SoftSPI are modelled now (mpySpi.test.ts), so they are not in this list: a class that creates
+    // a working object here would make this case pass for the wrong reason.
+    for (const call of ['machine.Timer(0)', 'machine.UART(0)', 'machine.I2C(0)', 'machine.WDT()',
       'machine.Signal(2)', 'machine.RTC()']) {
       const cls = call.slice(0, call.indexOf('('));
       const r = run(PICO_W, `import machine\n${call}\nprint("after")`);
       expect(r.out, call).toEqual(['after']);
       expect(r.notices.join('|'), call).toContain(`${cls}: not modelled, nothing was created`);
+    }
+  });
+
+  it('machine.SPI and machine.SoftSPI are objects now, and a bus with no pads says so on a transfer', () => {
+    for (const call of ['machine.SPI(0)', 'machine.SoftSPI()']) {
+      const r = run(PICO_W, `import machine\nspi = ${call}\nprint(spi)\nspi.write(b"\\x01")`);
+      expect(r.out, call).toEqual(['<SPI object at 0x20000000>']);
+      expect(r.notices.join('|'), call).toMatch(/was created without both sck and mosi/);
     }
   });
 
