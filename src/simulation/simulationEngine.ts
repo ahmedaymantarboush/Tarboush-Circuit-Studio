@@ -160,6 +160,16 @@ export class SimulationEngine {
     for (const board of this.project.boards) this.createRunner(board);
   }
 
+  /**
+   * Give up every board runner. The app builds a new engine per run, and a runner that is dropped without this keeps its
+   * worker slot: the pool then refuses that board its own slot on a later run, which on a ROM kind is a stopped board with
+   * "no esp32sim worker is available". Nothing else in the engine holds a worker, so this is the whole of the teardown.
+   */
+  public dispose(): void {
+    for (const r of this.runners.values()) { try { void r.dispose?.(); } catch { /* already gone */ } }
+    this.runners.clear();
+  }
+
   /** Hardware reset of one board: fresh CPU / interpreter state, serial log kept. */
   public resetBoard(boardId: string): void {
     const board = this.project.boards.find((b) => b.id === boardId);

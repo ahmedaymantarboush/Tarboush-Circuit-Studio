@@ -592,11 +592,15 @@ export function App() {
   const rebuildEngine = (proj: TcsProject, parts: ComponentDefinition[] = mergedComponents) => {
     // No engine for a project nothing can run: building one would run the fallback board in silence.
     if (unresolvedBoards(proj).length > 0) {
+      try { engineRef.current?.dispose(); } catch { /* the old engine is on its way out either way */ }
       engineRef.current = null;
       builtProjectRef.current = undefined;
       setIsRunning(false);
       return;
     }
+    // The engine being replaced owns every board runner it built: dropping the reference without this kept their worker
+    // slots, so a board restarted a few times was refused its own slot ("no esp32sim worker is available").
+    try { engineRef.current?.dispose(); } catch { /* the old engine is on its way out either way */ }
     const engine = new SimulationEngine(proj, customBoards, parts);
     engineRef.current = engine;
     radioHubRef.current?.attach(engine);
