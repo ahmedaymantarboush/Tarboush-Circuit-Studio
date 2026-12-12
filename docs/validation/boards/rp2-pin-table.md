@@ -54,8 +54,13 @@ All read from `micropython/micropython` master on 2026-12-11:
 
 ## Known limits
 
-- `badger-2350` has no table: MicroPython ships no Pimoroni Badger 2350 board, so there is no pins.csv to read. It stays
-  unmodelled and the ledger says so.
+- `badger-2350` now has a table, read 2026-12-12 from Pimoroni's own board definition in the product repo
+  (`pimoroni/badger2350`, `board/pins.csv`, 26 rows: 25 on bank0 and `CHARGE_STAT` on `EXT_GPIO2`). What was true before
+  is narrower than it was written: `micropython/micropython` has no directory for the board, and the board ships its own.
+  The board is a QFN-60 RP2350A (`board/pimoroni_badger2350.h` sets `PICO_RP2350A 1`), so its range is 30, and it is now
+  inside the pad model by its chip rather than by its name: `mpyPadPort` takes an `RP2040`/`RP2350` cpu as the rp2 port
+  even when the board kind matches neither `/pico|rp2040/` nor `/^esp32/`. An external pin gets a pad space above bank0
+  (`EXT_PIN_BASE` 100) whether or not the board's external pin is its LED, which is the Pico W's case.
 - The chip range is the port's `NUM_BANK0_GPIOS`, read 2026-12-12 from the headers the port compiles against rather than
   from make-pins.py's shared comment (that comment is the RP2040 sentence, and the port's `cpu_table_size()` hands the
   array bound to pico-sdk). RP2040: `src/rp2040/hardware_regs/include/hardware/platform_defs.h` defines it as 30. RP2350:

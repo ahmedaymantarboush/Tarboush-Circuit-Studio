@@ -3109,13 +3109,14 @@
     {
       "id": "rp2-pin-set-badger-2350-missing",
       "area": "mcu-emulation",
-      "summary": "badger-2350 has no chip pin table in the simulator because MicroPython ships no Pimoroni Badger 2350 board directory, so there is no pins.csv to read. machine.Pin on that board keeps the older numeric path, which means its names are not resolved the way the port resolves them. The board is also outside the pad model (mpyPadPort matches only /pico|rp2040/ and ^esp32), so no live repr is installed: print(Pin(25)) and print(Pin('LED')) both print [object Object] with no notice, measured 2026-12-11. The row does not keep a working numeric print.",
+      "summary": "badger-2350 had no chip pin table and sat outside the pad model, so print(Pin(25)) and print(Pin('LED')) both printed [object Object] with no notice (measured 2026-12-11). Pimoroni ships the board's MicroPython definition in the product repo, so the table and the pad model both exist for it now.",
       "severity": "low",
-      "status": "open",
+      "status": "closed",
       "owner": "mcu-emulation",
       "evidence": "src/catalog/cpuPinSets.ts",
-      "nextStep": "Read Pimoroni's own board definition for the Badger 2350 and add a table, or record the board as not supporting named pins. Not invented from the catalog's header table, which is what this slice removed. The repr gap is a separate question: decide whether a board outside the pad model should print anything at all, and if so give it a case. Reading Pimoroni's board definition comes first.",
-      "added": "2026-12-11"
+      "nextStep": "Nothing left for this board. Its on-screen pin order and the RM2 radio lines stay UNVERIFIED as the catalog says.",
+      "added": "2026-12-11",
+      "closedReason": "Closed 2026-12-12: the table is built from pimoroni/badger2350 board/pins.csv (26 rows) with chipGpioCount 30 (PICO_RP2350A 1 in the board header), mpyPadPort now takes an RP2040/RP2350 cpu as the rp2 port, and external pins get their own pad space above bank0. Cases in src/__tests__/mpyPin.test.ts cover a named pin, a write that reaches the pad, the zeroed entry, the external pin and the absent LED name. Card: docs/validation/boards/rp2-pin-table.md."
     },
     {
       "id": "esp32-pin-sets-not-modelled",
