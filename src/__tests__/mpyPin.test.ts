@@ -203,6 +203,14 @@ describe('print(pin) is the pad, end to end', () => {
     // RPI_PICO_W's pins.csv has no GP25 row, so the name is unknown there while it is a real name on a plain Pico.
     expect(run('rp2040-pico-w', "print(Pin('GP25'))").notices.join('|')).toMatch(/unknown named pin "GP25"/);
   });
+  // Reviewer B on 8834ff690: the RP2040 constant was pinned only from above. Pin(30) is invalid pin at 30 and at 29, so a
+  // constant of 29 left every case green. RPI_PICO's pins.csv has no GPIO29 row, so on the port 29 is inside the range and
+  // comes back as the zeroed entry, which is what a constant of 29 would break.
+  it('the RP2040 range is pinned from below too: Pin(29) on a plain Pico is the zeroed entry', () => {
+    const r = run('rp2040-pico', 'print(Pin(29))');
+    expect(r.out).toEqual(['Pin(, mode=IN)']);
+    expect(r.notices.join('|')).toMatch(/has no row in this board's pin table/);
+  });
   // The RP2350 range, read 2026-12-12 rather than inherited from make-pins.py's shared comment: pico-sdk's pico2.h sets
   // PICO_RP2350A 1, rp2350's platform_defs.h makes NUM_BANK0_GPIOS 30 under that define (48 on a QFN-80 RP2350B), and
   // MicroPython's RPI_PICO2 build leaves PICO_NUM_GPIOS at its 30 default. RPI_PICO2's pins.csv has no GPIO29 row, so 29
