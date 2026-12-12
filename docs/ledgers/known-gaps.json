@@ -3024,7 +3024,7 @@
       "status": "open",
       "owner": "desktop",
       "evidence": "src/components/HexUploadModal.tsx",
-      "nextStep": "Open the panel with no image and either mark the loaded sample as the chosen one or refuse to flash until one is chosen, and keep a case that clicks a row and asserts the loaded notice names that sample's file as a regression guard. The notice a case should match is the one rendered at src/App.tsx:1800, `Loaded ${activeBoard.firmwareBinary.fileName} (${activeBoard.firmwareBinary.totalBytes} bytes · ${activeBoard.firmwareBinary.archHint})`.",
+      "nextStep": "Open the panel with no image and either mark the loaded sample as the chosen one or refuse to flash until one is chosen, and keep a case that clicks a row and asserts the loaded notice names that sample's file as a regression guard. The notice a case should match is the one rendered at src/App.tsx:1804, `Loaded ${activeBoard.firmwareBinary.fileName} (${activeBoard.firmwareBinary.totalBytes} bytes · ${activeBoard.firmwareBinary.archHint})`.",
       "added": "2026-12-11"
     },
     {
