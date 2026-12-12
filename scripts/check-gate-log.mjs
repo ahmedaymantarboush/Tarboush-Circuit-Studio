@@ -12,7 +12,7 @@
 // them, verifies each run's log (raw and gzipped) and its head line, reports every run, and takes the verdict from the latest run
 // of each part. summary.json is still read, as a cross-check on which run was latest and on the tree state it recorded.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +50,22 @@ let bad = 0;
 let verifiedRuns = 0;
 for (const part of PARTS) {
   const found = stampsOnDisk(part);
-  if (found.length === 0) { console.error(`check-gate-log: ${part} has no stamp on disk in ${dir}`); bad++; continue; }
+  if (found.length === 0) {
+    // A part that never ran has a summary entry and no stamp, so "no stamp on disk" alone reads as lost evidence. Say which of the
+    // two it is: skipped in the summary (and why), or missing from both.
+    const inSummaryOnly = (summary.parts ?? []).find((p) => p.part === part);
+    if (inSummaryOnly && inSummaryOnly.rc === 'skipped') {
+      const because = inSummaryOnly.skipped_because ? ` (${inSummaryOnly.skipped_because} failed)` : '';
+      console.log(`check-gate-log: ${part} has no stamp on disk because summary.json records it as skipped${because}, so it never ran`);
+    } else if (inSummaryOnly) {
+      console.error(`check-gate-log: ${part} is in summary.json with rc=${inSummaryOnly.rc} but has no stamp on disk, so its run cannot be verified`);
+      bad++;
+    } else {
+      console.error(`check-gate-log: ${part} has no stamp on disk in ${dir} and no entry in summary.json`);
+      bad++;
+    }
+    continue;
+  }
   for (const { run, path } of found) {
     const stamp = JSON.parse(readFileSync(path, 'utf8'));
     // A part that never ran has no log, and its stamp says so with log: null. Saying "names unit-2.log, which is not there"
@@ -82,11 +97,28 @@ for (const part of PARTS) {
   // Cross-check against the summary: it names the latest run it saw, and if that is not the latest stamp on disk the summary is
   // describing a different run from the one this verdict rests on.
   const inSummary = (summary.parts ?? []).find((p) => p.part === part);
-  if (inSummary && (inSummary.run ?? 1) !== (last.run ?? 1)) {
-    console.error(`check-gate-log: ${part}: summary.json names run ${inSummary.run ?? 1} but the latest stamp on disk is run ${last.run ?? 1}`);
+  if (inSummary && typeof inSummary.run === 'number' && inSummary.run !== (last.run ?? 1)) {
+    console.error(`check-gate-log: ${part}: summary.json names run ${inSummary.run} but the latest stamp on disk is run ${last.run ?? 1}`);
     bad++;
+  } else if (inSummary && inSummary.run === null) {
+    // A skipped entry from an earlier invocation has run null. Comparing that with a fallback of 1 invented a run number the summary
+    // never claimed, so it is reported as what it is: the summary records a skip, and the disk holds a later run.
+    const because = inSummary.skipped_because ? ` (${inSummary.skipped_because} failed)` : '';
+    console.log(`check-gate-log: ${part}: summary.json records this part as skipped${because} with no run number, and the latest stamp on disk is run ${last.run ?? 1}`);
   }
 }
+
+// A log with no stamp beside it is an orphan: evidence of a run that nothing names, which is the class this branch exists to catch.
+// It is a warning rather than a failure, because a gate can be green and still own a log whose stamp was deleted by hand.
+const orphans = [];
+for (const name of readdirSync(dir)) {
+  const m = /^(static|unit-1|unit-2|engine)(?:\.run(\d+))?\.log$/.exec(name);
+  if (!m) continue;
+  const run = m[2] ? Number(m[2]) : 1;
+  const stampName = run === 1 ? `${m[1]}.stamp.json` : `${m[1]}.stamp.run${run}.json`;
+  if (!existsSync(join(dir, stampName))) orphans.push(`${name} (no ${stampName})`);
+}
+if (orphans.length) console.error(`check-gate-log: WARNING ${orphans.length} log(s) in ${dir} have no stamp beside them, so nothing names the run they came from: ${orphans.join(', ')}`);
 
 if (bad) { console.error(`check-gate-log: ${want} is NOT a clean gate: ${bad} problem(s) above`); process.exit(1); }
 console.log(`check-gate-log: ${want} has a green four-part gate over ${verifiedRuns} verified run(s), driver ${summary.driver_sha256.slice(0, 12)}, tree after ${summary.tree_after}`);
