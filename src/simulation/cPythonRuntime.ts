@@ -5504,6 +5504,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       return undefined;
     };
     const transfer = (mosi: number): number => {
+      if (obj.__spiRefused) {
+        this.libcFail(`${obj.__spiKind}.transfer`, `this ${obj.__spiKind} was created with ${obj.__spiRefused}, which is not modelled, so it refuses every transfer: nothing was sent and nothing was clocked`, 0);
+        return 0;
+      }
       if (obj.__spiNoWire) {
         this.libcFail(`${obj.__spiKind}.transfer`, `${obj.__spiKind} was created without both sck and mosi, so there is no pad to clock a bit onto and nothing was sent`, 0);
         return 0;
@@ -6264,9 +6268,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         const n = v && typeof v === 'object' ? v.__pyPin : v;
         return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
       };
-      // Options that change the wire this model does not model are refused by name and once, rather than accepted and
-      // ignored: a program that asked for LSB-first would otherwise read back a byte in the wrong bit order.
-      const unmodelled = (k: string, why: string) => this.libcFail(`${ctor}() ${k}`, `${why}; the option was refused and the bus runs MSB-first, 8 bits, mode 0`, 0);
+      // Options that change the wire are refused for real: the bus is created, but it carries nothing. A notice alone was
+      // not enough - B measured firstbit=machine.SPI.LSB on 2fbf8816e and the byte still landed in the 595 MSB-first while a
+      // notice said the option had been refused, which is a sentence explaining a state the bus was not in. For a learner
+      // the bit order is exactly the thing that shows up in their data, so a simulator that reorders it while claiming to
+      // refuse it teaches something false. Refused here means: every transfer returns 0, says why, and nothing is clocked.
+      const refused: string[] = [];
+      const unmodelled = (k: string, why: string) => {
+        refused.push(k);
+        this.libcFail(`${ctor}() ${k}`, `${why}; so this bus refuses every transfer rather than clocking bytes the program did not ask for`, 0);
+      };
       for (const k of Object.keys(kw)) {
         if (!['sck', 'mosi', 'miso', 'baudrate', 'polarity', 'phase', 'firstbit', 'bits', 'id'].includes(k)) this.libcFail(`${ctor}() ${k}`, `the ${k} option is not modelled and was ignored`, 0);
       }
@@ -6276,9 +6287,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       // baudrate is accepted, because nearly every MicroPython example sets it, and it is SAID OUT LOUD that it does nothing:
       // a transfer is atomic here, so there is no clock and no rate to run at, and a program that believed it was at 1 MHz
       // would be believing a number this model never produced.
-      if (kw.baudrate !== undefined) this.libcFail(`${ctor}() baudrate`, `the baudrate (${Number(kw.baudrate)}) is not modelled: a transfer is atomic here, so there is no SPI clock and the bus runs at no particular speed`, 0);
+      if (kw.baudrate !== undefined) this.libcFail(`${ctor}() baudrate`, `the baudrate (${Number(kw.baudrate)}) is not modelled: a transfer is atomic here, so there is no SPI clock, the bus runs at no particular speed, and the program's timing assumptions do not hold`, 0);
       const spi: any = { __mpySpi: 1, __spiKind: ctor, __spiBus: typeof pos[0] === 'number' ? pos[0] : undefined,
         __spiSck: gpioOf(kw.sck ?? pos[1]), __spiMosi: gpioOf(kw.mosi ?? pos[2]), __spiMiso: gpioOf(kw.miso ?? pos[3]) };
+      if (refused.length) spi.__spiRefused = refused.join(' and ');
       if (spi.__spiMosi === undefined || spi.__spiSck === undefined) {
         // Without a MOSI and an SCK pad there is no wire to clock a bit onto. The object still exists so the program keeps
         // running, and every transfer says why it carried nothing.

@@ -99,7 +99,7 @@ latch = machine.Pin(5, machine.Pin.OUT)
 spi.write(b"\xa5")
 latch.value(1)`));
     expect(r.bits.sr).toBe(0xa5);
-    expect(r.sim.join('|')).toMatch(/the baudrate \(1000000\) is not modelled: a transfer is atomic here, so there is no SPI clock and the bus runs at no particular speed/);
+    expect(r.sim.join('|')).toMatch(/the baudrate \(1000000\) is not modelled: a transfer is atomic here, so there is no SPI clock, the bus runs at no particular speed, and the program.s timing assumptions do not hold/);
   });
 
   it('LSB-first is refused by name rather than clocking the byte in the wrong bit order', () => {
