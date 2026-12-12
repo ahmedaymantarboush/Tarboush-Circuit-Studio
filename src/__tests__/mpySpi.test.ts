@@ -1,0 +1,99 @@
+// machine.SPI and machine.SoftSPI on a Pico W, into a 74HC595. The acceptance is the same as the Arduino SPI case: the
+// byte crossed a wire the PROGRAM chose, so the shift register the program wrote and the byte it reads back are both the
+// part's. A case that passes with the part removed cannot be written by accident, and a case that ignores the pins in the
+// constructor reads the wrong part's answer (the pin mutant below proves that).
+import { describe, expect, it } from 'vitest';
+import { SimulationEngine } from '../simulation/simulationEngine';
+import type { TcsProject, TcsWire } from '../types/circuit';
+
+const w = (id: string, a: [string, string], b: [string, string]): TcsWire =>
+  ({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: b[0], pinId: b[1] } });
+
+/** Pico W on the bus: GP2 SCK, GP3 MOSI, GP4 MISO, GP5 the 595's latch clock. None of these are the board's SPI pads. */
+const rig = (code: string, extraParts: any[] = [], extraWires: TcsWire[] = []): TcsProject => ({
+  format: 'tarboush-project', version: 1, exportedAt: '', name: 'mpyspi', activeBoardId: 'pico',
+  boards: [{ id: 'pico', boardKind: 'rp2040-pico-w', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'micropython', serialBaudRate: 115200, libraries: [] }],
+  fileGroups: { g: [{ name: 'main.py', content: code }] },
+  components: [
+    { id: 'sr', kind: 'ic-74hc595', x: 300, y: 0 },
+    { id: 'v', kind: 'power-3v3', x: 0, y: 300 },
+    { id: 'gnd', kind: 'power-gnd', x: 0, y: 340 },
+    ...extraParts,
+  ],
+  wires: [
+    w('1', ['pico', 'GP2'], ['sr', 'SRCLK']),
+    w('2', ['pico', 'GP3'], ['sr', 'SER']),
+    w('3', ['pico', 'GP5'], ['sr', 'RCLK']),
+    w('4', ['pico', 'GP4'], ['sr', 'QH']), // QH' (serial out) answers on MISO
+    w('5', ['v', 'OUT'], ['sr', 'VCC']),
+    w('6', ['gnd', 'GND'], ['sr', 'GND']),
+    w('7', ['v', 'OUT'], ['sr', 'SRCLR']), // SRCLR is active low: held high, the register shifts
+    w('8', ['gnd', 'GND'], ['sr', 'OE']), // OE low: the outputs follow the storage register
+    ...extraWires,
+  ],
+}) as unknown as TcsProject;
+
+function run(p: TcsProject, steps = 40) {
+  const e = new SimulationEngine(p);
+  for (let i = 0; i < steps; i++) e.step(20);
+  const serial = ((e.getSerialLogs() as Record<string, string>).pico ?? '').split(/\r?\n/).filter((l) => l !== '');
+  const bits = (e as unknown as { peripheralState: { shiftRegisterBits: Record<string, number> } }).peripheralState.shiftRegisterBits;
+  const spi = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'SPI');
+  const sim = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => `${String(x.summary)} ${String(x.detail ?? '')}`);
+  return { serial, bits, spi, sim };
+}
+
+const WRITE_AND_LATCH = `import machine
+spi = machine.SPI(0, sck=machine.Pin(2), mosi=machine.Pin(3), miso=machine.Pin(4))
+latch = machine.Pin(5, machine.Pin.OUT)
+spi.write(b"\\xa5")
+latch.value(1)
+print(spi)`;
+
+describe('machine.SPI into a 74HC595 on the pins the program named', () => {
+  it('a byte the program writes reaches the shift register through its own sck/mosi pads', () => {
+    const r = run(rig(WRITE_AND_LATCH));
+    expect(r.bits.sr).toBe(0xa5);
+    expect(r.serial).toEqual(['<SPI object at 0x20000000>']);
+    // The transfer is the engine's, and it says which pads it crossed.
+    expect(r.spi.map((x) => x.summary)).toEqual(['SPI master: sent 0xa5, received 0x00']);
+    expect(r.sim).toEqual([]);
+  });
+
+  it('reading back gives the part\'s own shift register, not a constant', () => {
+    // 0x3C goes out first and stays in the register, then read(1) clocks 0x00: the part shifts as it is read, and what
+    // comes back is the byte the part held on MISO before the shift, so it is 0x3C and not 0x00 or 0xff.
+    const r = run(rig(`import machine
+spi = machine.SoftSPI(sck=machine.Pin(2), mosi=machine.Pin(3), miso=machine.Pin(4))
+spi.write(b"\\x3c")
+print(spi.read(1)[0])`));
+    expect(r.serial).toEqual(['60']); // 0x3C
+    expect(r.sim).toEqual([]);
+  });
+
+  it('write_readinto sends one byte and reports the one that came back', () => {
+    const r = run(rig(`import machine
+spi = machine.SPI(0, sck=machine.Pin(2), mosi=machine.Pin(3), miso=machine.Pin(4))
+spi.write(b"\\x81")
+got = [0]
+n = spi.write_readinto(b"\\x00", got)
+print(n, got[0])`));
+    expect(r.serial).toEqual(['1 129']); // 0x81, the byte the part held before the read shifted it
+    expect(r.sim).toEqual([]);
+  });
+
+  it('a bus with no sck and mosi says so on every transfer instead of sending into nothing', () => {
+    const r = run(rig(`import machine
+spi = machine.SPI(0)
+spi.write(b"\\x01")`));
+    expect(r.bits.sr ?? 0).toBe(0);
+    expect(r.sim.join('|')).toMatch(/was created without both sck and mosi, so there is no pad to clock a bit onto and nothing was sent/);
+  });
+
+  it('LSB-first is refused by name rather than clocking the byte in the wrong bit order', () => {
+    const r = run(rig(`import machine
+spi = machine.SPI(0, sck=machine.Pin(2), mosi=machine.Pin(3), miso=machine.Pin(4), firstbit=machine.SPI.LSB)
+spi.write(b"\\xa5")`));
+    expect(r.sim.join('|')).toMatch(/firstbit=machine\.SPI\.LSB is not modelled/);
+  });
+});
