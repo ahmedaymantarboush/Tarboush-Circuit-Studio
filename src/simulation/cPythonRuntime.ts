@@ -84,7 +84,7 @@ export interface PeripheralBusCallbacks {
   onShiftOut?: (value: number, meta: { dataGpio: number; clockGpio: number; msbFirst: boolean }) => void;
   /** One byte clocked out by the board's own SPI peripheral in master mode, returning the byte the wire gave back.
       The parts on the bus shift it in and answer on MISO, so a read is the part's own value and not a constant. */
-  onSpiByte?: (mosi: number) => number;
+  onSpiByte?: (mosi: number, pins?: { sck?: number; mosi?: number; miso?: number }) => number;
   /** Fired when a GPIO output level changes (digitalWrite and friends), so clocked parts see every edge, not just the level at the end of a tick. */
   onPinWrite?: (gpio: number, high: boolean) => void;
   onBuzzerFreq?: (freqHz: number) => void;
@@ -5483,6 +5483,75 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
   }
 
+  /**
+   * machine.SPI / machine.SoftSPI methods, in master mode.
+   *
+   * write(buf) clocks every byte out and returns how many it sent; read(n, write=0xff) clocks n bytes and returns what
+   * came back; readinto(buf) fills a buffer; write_readinto(wr, rd) clocks one byte out and one in per position. Every
+   * byte is one atomic transfer, so there is no clock divider, polarity or phase to honour - the constructor refuses a
+   * non-default one by name rather than pretending. init() and deinit() change nothing a case can see.
+   */
+  private invokeMpySpi(obj: any, method: string, args: any[]): any {
+    const pins = { sck: obj.__spiSck, mosi: obj.__spiMosi, miso: obj.__spiMiso };
+    const byteOf = (v: any): number | undefined => {
+      if (typeof v === 'number' && Number.isFinite(v)) return v & 0xff;
+      if (v instanceof CChar) return v.num() & 0xff;
+      return undefined;
+    };
+    const bytesOf = (v: any): number[] | undefined => {
+      if (v instanceof PyBytes) return Array.from({ length: v.length }, (_, i) => v.byte(i));
+      if (Array.isArray(v)) return v.map((b) => byteOf(b) ?? 0);
+      return undefined;
+    };
+    const transfer = (mosi: number): number => {
+      if (obj.__spiNoWire) {
+        this.libcFail(`${obj.__spiKind}.transfer`, `${obj.__spiKind} was created without both sck and mosi, so there is no pad to clock a bit onto and nothing was sent`, 0);
+        return 0;
+      }
+      return this.callbacks.onSpiByte ? this.callbacks.onSpiByte(mosi & 0xff, pins) : 0;
+    };
+    switch (method) {
+      case 'init': case 'deinit':
+        return undefined;
+      case 'write': {
+        const data = bytesOf(args[0]);
+        if (!data) return this.libcFail('SPI.write', 'SPI.write() takes a bytes-like value; nothing was sent', 0);
+        data.forEach(transfer);
+        return data.length;
+      }
+      case 'read': {
+        const n = Number(args[0] ?? 0);
+        if (!Number.isInteger(n) || n < 0) return this.libcFail('SPI.read', 'SPI.read() takes a byte count; nothing was read', new PyBytes(''));
+        const fill = args.length > 1 ? (byteOf(args[1]) ?? 0) : 0;
+        let out = '';
+        for (let i = 0; i < n; i++) out += String.fromCharCode(transfer(fill) & 0xff);
+        return new PyBytes(out);
+      }
+      case 'readinto': {
+        const buf = args[0];
+        const n = buf instanceof PyBytes ? buf.length : Array.isArray(buf) ? buf.length : 0;
+        for (let i = 0; i < n; i++) {
+          const b = transfer(0) & 0xff;
+          if (Array.isArray(buf)) buf[i] = b;
+        }
+        return n;
+      }
+      case 'write_readinto': {
+        const wr = bytesOf(args[0]);
+        const rd = args[1];
+        if (!wr || !(rd instanceof PyBytes || Array.isArray(rd))) return this.libcFail('SPI.write_readinto', 'SPI.write_readinto() takes a buffer to write and a buffer to fill; nothing was transferred', 0);
+        const n = Math.min(wr.length, rd instanceof PyBytes ? rd.length : rd.length);
+        const got: number[] = [];
+        for (let i = 0; i < n; i++) got.push(transfer(wr[i]) & 0xff);
+        if (Array.isArray(rd)) got.forEach((b, i) => { rd[i] = b; });
+        return n;
+      }
+      default:
+        this.reportUnsupported(`SPI.${method}`);
+        return 0;
+    }
+  }
+
   private invokeWire(obj: any, method: string, args: any[]): any {
     this.wireObj = obj;
     const pins = this.wireRef(obj);
@@ -6185,6 +6254,34 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       const d = kw.duty_u16 !== undefined ? Number(kw.duty_u16) / 65535 : kw.duty !== undefined ? Number(kw.duty) / 1023 : pos[2] !== undefined ? Number(pos[2]) / 1023 : undefined;
       if (d !== undefined) this.mpyPwmDuty(pwm, d);
       return { v: pwm };
+    }
+    // machine.SPI and machine.SoftSPI: a real master-mode bus the program configures itself. The pins are the ones the
+    // constructor names, not the board's defaults, and every byte goes through the same onSpiByte path Arduino's SPI.h
+    // uses, so what a part on the bus receives is what it would receive from eight clock edges on those pads.
+    if ((ctor === 'SPI' || ctor === 'SoftSPI') && !this.functions.has(ctor) && (callee.kind === 'id' || isMachine)) {
+      const { pos, kw } = this.mpyArgs(argNodes, scope);
+      const gpioOf = (v: any): number | undefined => {
+        const n = v && typeof v === 'object' ? v.__pyPin : v;
+        return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
+      };
+      // Options that change the wire this model does not model are refused by name and once, rather than accepted and
+      // ignored: a program that asked for LSB-first would otherwise read back a byte in the wrong bit order.
+      const unmodelled = (k: string, why: string) => this.libcFail(`${ctor}() ${k}`, `${why}; the option was refused and the bus runs MSB-first, 8 bits, mode 0`, 0);
+      for (const k of Object.keys(kw)) {
+        if (!['sck', 'mosi', 'miso', 'baudrate', 'polarity', 'phase', 'firstbit', 'bits', 'id'].includes(k)) this.libcFail(`${ctor}() ${k}`, `the ${k} option is not modelled and was ignored`, 0);
+      }
+      if (kw.firstbit !== undefined && Number(kw.firstbit) !== 1) unmodelled('firstbit', 'firstbit=machine.SPI.LSB is not modelled: bytes are clocked MSB-first, so an LSB-first transfer would read back in the wrong bit order');
+      if (kw.bits !== undefined && Number(kw.bits) !== 8) unmodelled('bits', `bits=${Number(kw.bits)} is not modelled: a transfer is one byte here, so a word of ${Number(kw.bits)} bits would be cut`);
+      if ((kw.polarity !== undefined && Number(kw.polarity) !== 0) || (kw.phase !== undefined && Number(kw.phase) !== 0)) unmodelled('polarity/phase', 'clock polarity and phase are not modelled: a transfer is atomic here, so the byte on the wire is the same for every mode');
+      const spi: any = { __mpySpi: 1, __spiKind: ctor, __spiBus: typeof pos[0] === 'number' ? pos[0] : undefined,
+        __spiSck: gpioOf(kw.sck ?? pos[1]), __spiMosi: gpioOf(kw.mosi ?? pos[2]), __spiMiso: gpioOf(kw.miso ?? pos[3]) };
+      if (spi.__spiMosi === undefined || spi.__spiSck === undefined) {
+        // Without a MOSI and an SCK pad there is no wire to clock a bit onto. The object still exists so the program keeps
+        // running, and every transfer says why it carried nothing.
+        spi.__spiNoWire = true;
+      }
+      mpyNativeReprSet(spi, `<SPI object at 0x20000000>`);
+      return { v: spi };
     }
     if (this.languageMode === 'micropython' && callee.kind === 'member' && callee.prop === 'isclose' && callee.obj.kind === 'id' && callee.obj.name === 'math' && this.importedNames.has('math') && !this.functions.has('math')) {
       const m = this.pureValue(callee.obj, scope);
@@ -8162,6 +8259,17 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         // machine.Pin.OUT)` read OUT as 0 (IN) before this, so the pin was set up as an input in silence. The namespace hands
         // back the port's own Pin table, the same one the bare `Pin.OUT` name reads, so both spellings agree.
         if (obj && typeof obj === 'object' && (obj as any).__machine !== undefined && expr.prop === 'Pin') return mpyNativeReprSet({ __mpyPinNs: 1 }, "<class 'Pin'>");
+        // machine.SPI and machine.SoftSPI are classes here now, and their firstbit constants are the values a program passes
+        // as firstbit=. Only their being distinct matters to this model: anything but MSB is refused by name, so a program
+        // written for LSB-first is told rather than clocked in the wrong bit order. (The numbers are MicroPython's enum;
+        // this simulator reads firstbit by name, not by value.)
+        if (obj && typeof obj === 'object' && (obj as any).__machine !== undefined && (expr.prop === 'SPI' || expr.prop === 'SoftSPI'))
+          return mpyNativeReprSet({ __mpySpiNs: 1, __kind: expr.prop }, `<class '${expr.prop}'>`);
+        if (obj && typeof obj === 'object' && (obj as any).__mpySpiNs !== undefined) {
+          const fb: Record<string, number> = { MSB: 1, LSB: 0 };
+          if (Object.prototype.hasOwnProperty.call(fb, String(expr.prop))) return fb[String(expr.prop)];
+          return this.libcFail(`machine.${String((obj as any).__kind)}.${String(expr.prop)} read`, `reading machine.${String((obj as any).__kind)}.${String(expr.prop)} is not modelled; the ${String((obj as any).__kind)} constants this simulator models are MSB and LSB, so the read returned 0`, 0, `machine.${String((obj as any).__kind)}.${String(expr.prop)}: reading it returned 0; the simulator does not model that constant`);
+        }
         if (obj && typeof obj === 'object' && (obj as any).__mpyPinNs !== undefined) {
           const pc = this.mpyPinConst();
           return Object.prototype.hasOwnProperty.call(pc, expr.prop)
@@ -11251,6 +11359,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // SPI.h: a real master-mode bus. A transfer clocks one byte out on the board's SPI pads and returns the byte the
     // parts wired to those nets give back on MISO, so a read is a part's own value and never a constant.
     if (obj.__spi) return this.invokeSpi(method, args);
+    if (obj.__mpySpi) return this.invokeMpySpi(obj, method, args);
 
     // SD.h: real SPI transactions into the wired card, FAT on the host side
     if (obj.__sd) return this.invokeSd(method, args);
