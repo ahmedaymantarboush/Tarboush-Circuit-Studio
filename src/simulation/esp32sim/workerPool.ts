@@ -15,6 +15,8 @@ export class WorkerSlots {
     if (!Number.isInteger(maxSlots) || maxSlots < 1) throw new Error('worker slot limit must be a positive integer');
   }
   live(): number { return this.held.size; }
+  /** Whether this board is one of the holders right now, which is what tells a leaked slot from a full pool. */
+  has(boardId: string): boolean { return this.held.has(boardId); }
   /** The cap, so a refusal can say whether it was the board's own slot or the whole pool. */
   get max(): number { return this.maxSlots; }
   /** Returns a release function, or null when the board already holds a worker or the total is full. */
@@ -111,7 +113,10 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       rom = r;
     }
     const release = d.slots.acquire(board.id);
-    if (!release) { d.onRefuse?.(d.slots.live() >= d.slots.max ? 'slot-cap' : 'slot-held'); return null; }
+    // The board's own slot first: when the pool is full AND this board is one of the holders, the state is exactly what a
+    // leaked slot looks like, and calling it a cap problem is the misdiagnosis this whole slice exists to remove. B measured
+    // it on aee5546eb: two slots, both held, one holder asks again, and it was told "the app already holds 2 of its 2".
+    if (!release) { d.onRefuse?.(d.slots.has(board.id) ? 'slot-held' : 'slot-cap'); return null; }
     let port: WorkerPort;
     try { port = d.createPort(); } catch { release(); d.onRefuse?.('port-failed'); return null; }
     const wrapped: WorkerPort = {

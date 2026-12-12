@@ -32,6 +32,25 @@ describe('a refused worker says which board and which cause', () => {
     expect(why).toContain('1 of 4 workers in use');
     expect(why).not.toContain('cap');
   });
+  it('a full pool that also holds the asking board is still the board\'s own slot, not a cap', () => {
+    // The state the leak actually produces: every slot taken and the asking board is one of the holders. The old test asked
+    // whether the pool was full, so it answered "cap" here - which is the misdiagnosis this slice exists to remove, and the
+    // reason B's first case passed while the pool still got it wrong. B measured this on aee5546eb: two slots, both held,
+    // one holder asks again, reasons ['slot-cap'], sentence "the app already holds 2 of its 2 esp32sim workers".
+    const slots = new WorkerSlots(2);
+    const reasons: WorkerRefusal[] = [];
+    const make = factory(slots, reasons);
+    expect(make(board('a'), def, app)).not.toBeNull();
+    expect(make(board('b'), def, app)).not.toBeNull();
+    expect(slots.live()).toBe(2);
+    expect(make(board('a'), def, app), 'a holder asks again while the pool is full').toBeNull();
+    expect(reasons).toEqual(['slot-held']);
+    const why = describeWorkerRefusal('a', reasons[0], slots.live(), slots.max);
+    expect(why).toContain('board a still holds the worker from its previous run');
+    expect(why).toContain('2 of 2 workers in use');
+    expect(why).not.toContain('already holds');
+  });
+
   it('a full pool is a cap, and says so', () => {
     const slots = new WorkerSlots(1);
     const reasons: WorkerRefusal[] = [];
