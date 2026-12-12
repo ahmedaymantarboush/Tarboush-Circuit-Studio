@@ -102,10 +102,31 @@ latch.value(1)`));
     expect(r.sim.join('|')).toMatch(/the baudrate \(1000000\) is not modelled: a transfer is atomic here, so there is no SPI clock, the bus runs at no particular speed, and the program.s timing assumptions do not hold/);
   });
 
-  it('LSB-first is refused by name rather than clocking the byte in the wrong bit order', () => {
+  it('a refused bit order means nothing reaches the wire', () => {
+    // Not "the notice appeared": B measured the earlier version of this case on 2fbf8816e and the byte still landed in the
+    // 595 MSB-first while the notice claimed the option had been refused. What this asserts is the wire: the register stays
+    // 0, no SPI transfer event exists, and the notice says the bus refuses every transfer.
     const r = run(rig(`import machine
 spi = machine.SPI(0, sck=machine.Pin(2), mosi=machine.Pin(3), miso=machine.Pin(4), firstbit=machine.SPI.LSB)
-spi.write(b"\\xa5")`));
+latch = machine.Pin(5, machine.Pin.OUT)
+spi.write(b"\\xa5")
+latch.value(1)`));
+    expect(r.bits.sr ?? 0).toBe(0);
+    expect(r.spi).toEqual([]);
     expect(r.sim.join('|')).toMatch(/firstbit=machine\.SPI\.LSB is not modelled/);
+    expect(r.sim.join('|')).toMatch(/refuses every transfer: nothing was sent and nothing was clocked/);
+  });
+
+  it('bits other than 8 and a non-zero polarity refuse the bus the same way', () => {
+    for (const opt of ['bits=16', 'polarity=1', 'phase=1']) {
+      const r = run(rig(`import machine
+spi = machine.SPI(0, sck=machine.Pin(2), mosi=machine.Pin(3), miso=machine.Pin(4), ${opt})
+latch = machine.Pin(5, machine.Pin.OUT)
+spi.write(b"\\xa5")
+latch.value(1)`));
+      expect(r.bits.sr ?? 0, opt).toBe(0);
+      expect(r.spi, opt).toEqual([]);
+      expect(r.sim.join('|'), opt).toMatch(/refuses every transfer/);
+    }
   });
 });
