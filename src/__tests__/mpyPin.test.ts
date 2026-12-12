@@ -321,15 +321,29 @@ describe('badger-2350, whose board definition lives in the product repo', () => 
     expect(run('badger-2350', "print(Pin('CL0'))").out).toEqual(['Pin(GPIO0, mode=IN)']);
     expect(run('badger-2350', "print(Pin('BUTTON_A'))").out).toEqual(['Pin(GPIO7, mode=IN)']);
   });
-  it('a write reaches the pad, so the print follows the direction and value() reads it back', () => {
-    const r = run('badger-2350', "p = Pin('BUTTON_A', Pin.OUT)\np.value(1)\nprint(p)\nprint(p.value())");
-    expect(r.out).toEqual(['Pin(GPIO7, mode=OUT)', '1']);
+  it('a write reaches the gpio its row names, and not the hole beside it', () => {
+    // B on c735d5390: a wrong gpio in a table row was invisible. Mapping BUTTON_A to GPIO8 and leaving its cpuName alone
+    // kept all 55 cases green, because the case printed the object it had built instead of the pin the table points at.
+    // So this asserts the gpio the row names, read back through a fresh Pin built by number, and the hole beside it:
+    // GPIO8 has no row, so it is the port's zeroed entry, which acts on GPIO0 and must not show BUTTON_A's write.
+    const r = run('badger-2350', "p = Pin('BUTTON_A', Pin.OUT)\np.value(1)\nprint(p)\nprint(p.value())\nprint(Pin(7))\nprint(Pin(8))");
+    expect(r.out).toEqual(['Pin(GPIO7, mode=OUT)', '1', 'Pin(GPIO7, mode=OUT)', 'Pin(, mode=IN)']);
+    expect(r.notices.join('|')).toMatch(/has no row in this board's pin table/);
+    // One row past the hole: BUTTON_B is GPIO9, so driving it prints GPIO9 and leaves the hole alone. A table shifted by
+    // one anywhere in this csv has to show up here.
+    const r2 = run('badger-2350', "q = Pin('BUTTON_B', Pin.OUT)\nq.value(1)\nprint(Pin(9))\nprint(Pin(8))");
+    expect(r2.out).toEqual(['Pin(GPIO9, mode=OUT)', 'Pin(, mode=IN)']);
   });
   it('a number with no row is the zeroed entry, and the range is the RP2350A 30', () => {
     const r = run('badger-2350', 'print(Pin(25))');
     expect(r.out).toEqual(['Pin(, mode=IN)']);
     expect(r.notices.join('|')).toMatch(/has no row in this board's pin table/);
     expect(run('badger-2350', 'print(Pin(30))').notices.join('|')).toMatch(/invalid pin/);
+    // And from below, as B asked on c735d5390: chipGpioCount 29 kept all 55 cases green because Pin(30) is invalid at 29
+    // too. The csv stops at 28, so 29 is inside the range and is the zeroed entry.
+    const r29 = run('badger-2350', 'print(Pin(29))');
+    expect(r29.out).toEqual(['Pin(, mode=IN)']);
+    expect(r29.notices.join('|')).toMatch(/has no row in this board's pin table/);
   });
   it('the external pin prints its own name and a mode word, nothing else', () => {
     expect(run('badger-2350', "print(Pin('CHARGE_STAT'))").out).toEqual(['Pin(EXT_GPIO2, mode=IN)']);
