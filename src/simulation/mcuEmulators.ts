@@ -55,6 +55,10 @@ export interface BoardRunner extends Partial<Monitorable> {
   getPinDrives(): Record<string, McuPinDriveState>;
   getDebugSnapshot(): CpuDebugSnapshot;
   sendSerialRx?(text: string): void;
+  /** Text into one UART port's RX queue (0 = console). The Arduino-mode runtime carries text, not framed bytes. */
+  sendUartRx?(port: number, text: string): void;
+  /** The UART ports of this runtime whose receive pin is this GPIO: empty when no port listens there. */
+  uartRxPortsFor?(gpio: number): number[];
   /** Console UART TX pad edges synthesized by the engine since the last take (empty when no pad is configured). */
   takeUartPadEdges?(): import('./esp32sim/uartPad').UartPadEdge[];
   /** The pad those edges belong to, with its baud and the guest clock the engine reported; null when none is configured. */

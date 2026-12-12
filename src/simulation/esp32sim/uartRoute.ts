@@ -12,7 +12,7 @@
 // Accuracy label: generic-model. The edges are synthesized from console text at a caller-supplied baud, not captured
 // from silicon; the console ABI carries text, so bytes above 0x7f are UTF-8 re-encodings (uartPad.ts); and the baud the
 // firmware configured is not readable from the engine, so pad timing is only right when it matches the baud used here.
-import type { BoardDefinition, ComponentDefinition, TcsProject } from '../../types/circuit';
+import type { BoardDefinition, ComponentDefinition, PinDef, TcsProject } from '../../types/circuit';
 import { getBoardDefinition } from '../../catalog/mcuCatalog';
 import { getComponentDefinition } from '../../catalog/componentCatalog';
 import { buildNets } from '../devices/factory';
@@ -81,6 +81,19 @@ export function buildUartLinks(
     out.push({ boardId, boardPin: pad.id, gpio, compId: comp.id, compKind: comp.kind, rxPin: rx.id });
   }
   return out;
+}
+
+/** The pad a board's console byte stream leaves on: the first uart_tx pad in the header table, which is the chip's
+    console UART on every catalog board (Uno D1/TX, ESP32-C3 GPIO21 U0TXD, ESP32 GPIO1 U0TXD). A board whose header
+    carries no uart_tx pad gets none, and this path then makes no board-to-board claim for it. */
+export function consoleTxPad(def: BoardDefinition): PinDef | undefined {
+  return Array.isArray(def?.pins) ? def.pins.find((p) => p.type === 'uart_tx') : undefined;
+}
+
+/** The pad a board's console UART receives on (Uno D0/RX, ESP32-C3 GPIO20 U0RXD). Only the AVR path uses it: a runner
+    with no pin-level RX hook can be written at its console UART, and only when the wire reaches this pad. */
+export function consoleRxPad(def: BoardDefinition): PinDef | undefined {
+  return Array.isArray(def?.pins) ? def.pins.find((p) => p.type === 'uart_rx') : undefined;
 }
 
 /** Supply floor at which a UART part is treated as powered: the same 1.7 V floor the I2C layer uses for a module's VDD.

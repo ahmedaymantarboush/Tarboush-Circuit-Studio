@@ -14,7 +14,7 @@ import { createBoardRunner, type BoardRunner } from './mcuEmulators';
 import { StoppedBoardRunner } from './esp32sim/engineSelect';
 import type { PeripheralBusCallbacks, I2cPadEdgeBatch } from './cPythonRuntime';
 import { I2cBusFactory, I2cOutputs, buildNets, type I2cDeviceCache } from './devices/factory';
-import { type UartPadSource, UartPadRouter, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets, uartPartBauds } from './esp32sim/uartRoute';
+import { type UartPadSource, UartPadRouter, DEFAULT_CONSOLE_BAUD, consoleRxPad, consoleTxPad, drainBoardPad, uartPartPowered, routeUartTxRecords, partUartTxTargets, uartPartBauds } from './esp32sim/uartRoute';
 import { uartPartFactory } from './esp32sim/uartPartRegistry';
 import { PwmPadTap, servoAngleFromPulse } from './esp32sim/pwmMeasure';
 import { dhtReading } from './sensorNoise';
@@ -901,32 +901,59 @@ export class SimulationEngine {
     return { ...ib, bytes: this.uartRouter.take(compId), overflow };
   }
 
+  /** Console bytes leaving one board's console TX pad onto a wire that reaches another board's UART RX pad.
+      Delivery is the engine's own: the bytes go onto the receiving chip's wired GPIO (pushUartRx), where that chip's
+      pin-to-UART mapping decides which UART reads them, and the line is written from the push result, never before it.
+      A receiver with no pin-level RX hook (the AVR path) takes the bytes at its console UART, and only when the wire
+      reaches that pad; its line says the queue was written, not that the pin delivered. */
   private forwardUartCrossTalk(sourceBoardId: string, text: string): void {
-    // Check if sourceBoard's TX pin shares a wire to another board's RX pin
-    for (const w of this.project.wires) {
-      let targetBoardId: string | null = null;
-      if (w.from.nodeId === sourceBoardId && w.to.nodeId !== sourceBoardId) {
-        if (w.from.pinId.includes('TX') || w.from.pinId === 'D1' || w.from.pinId === 'GP0') {
-          targetBoardId = w.to.nodeId;
+    const bytes = Array.from(new TextEncoder().encode(text));
+    if (!bytes.length) return;
+    const source = this.project.boards.find((b) => b.id === sourceBoardId);
+    if (!source) return;
+    const txPad = consoleTxPad(getBoardDefinition(source.boardKind, this.customBoards, source.revision));
+    if (!txPad) return;
+    const net = buildNets(this.project);
+    const txNet = net(sourceBoardId, txPad.id);
+    const baud = Number(source.serialBaudRate) > 0 ? Number(source.serialBaudRate) : DEFAULT_CONSOLE_BAUD;
+    const n = `${bytes.length} byte${bytes.length === 1 ? '' : 's'}`;
+    for (const target of this.project.boards) {
+      if (target.id === sourceBoardId) continue;
+      const def = getBoardDefinition(target.boardKind, this.customBoards, target.revision);
+      for (const pad of def.pins) {
+        if (pad.type !== 'uart_rx' || typeof pad.gpioNumber !== 'number') continue;
+        if (net(target.id, pad.id) !== txNet) continue;
+        const key = `${sourceBoardId}:${target.id}:${pad.id}`;
+        const undelivered = (why: string) => this.uartNote(target.id, `${key}:none`, `${sourceBoardId} -> ${target.id} ${pad.id} not delivered`, `${n} printed on ${sourceBoardId} reach ${target.id}:${pad.id} on the wire, but ${why}: nothing was delivered.`, bytes.length);
+        const runner = this.runners.get(target.id);
+        if (!runner) { undelivered(`${target.id} is not running`); continue; }
+        if (runner.pushUartRx) {
+          let handed = false;
+          try {
+            handed = runner.pushUartRx(pad.gpioNumber, baud, bytes, (accepted) => {
+              if (accepted === 'unconfirmed') return this.uartNote(target.id, `${key}:unconf`, `${sourceBoardId} -> ${target.id} ${pad.id} not confirmed`, `${n} at ${baud} baud were pushed onto GPIO${pad.gpioNumber}, but the engine has not answered: they may or may not have arrived. A late answer is still logged.`, bytes.length);
+              if (accepted === null) return this.uartNote(target.id, `${key}:nohook`, `${sourceBoardId} -> ${target.id} ${pad.id} not delivered`, `${n} at ${baud} baud were pushed onto GPIO${pad.gpioNumber}, but the engine accepted none of them: nothing was delivered.`, bytes.length);
+              if (accepted >= bytes.length) return this.uartNote(target.id, key, `${sourceBoardId} -> ${target.id} GPIO${pad.gpioNumber} RX`, `Delivered: the engine accepted ${accepted} of ${bytes.length} bytes at ${baud} baud onto GPIO${pad.gpioNumber} (${pad.id}); which UART reads them is the chip's own pin mapping.`, bytes.length);
+              this.uartNote(target.id, `${key}:short`, `${sourceBoardId} -> ${target.id} GPIO${pad.gpioNumber} RX short`, `The engine accepted ${accepted} of ${bytes.length} bytes at ${baud} baud onto GPIO${pad.gpioNumber}: ${bytes.length - accepted} lost (RX queue full).`, bytes.length - accepted);
+            });
+          } catch { handed = false; }
+          if (!handed) undelivered('the engine refused the push');
+          continue;
         }
-      } else if (w.to.nodeId === sourceBoardId && w.from.nodeId !== sourceBoardId) {
-        if (w.to.pinId.includes('TX') || w.to.pinId === 'D1' || w.to.pinId === 'GP0') {
-          targetBoardId = w.from.nodeId;
+        const ports = runner.uartRxPortsFor?.(pad.gpioNumber) ?? [];
+        if (runner.sendUartRx && ports.length) {
+          for (const port of ports) runner.sendUartRx(port, text);
+          const names = ports.map((p) => (p === 0 ? 'UART0 (console)' : `UART${p}`)).join(' and ');
+          this.uartNote(target.id, key, `${sourceBoardId} -> ${target.id} ${names} RX`, `Written into ${target.id}'s ${names} receive queue on GPIO${pad.gpioNumber}: ${n} at ${baud} baud. This runtime carries UART as text, so the bytes are queued as characters and the line timing is not modelled.`, bytes.length);
+          continue;
         }
-      }
-      if (targetBoardId && this.runners.has(targetBoardId)) {
-        this.runners.get(targetBoardId)?.sendSerialRx?.(text);
-        const rxBoard = this.project.boards.find((b) => b.id === targetBoardId);
-        if (rxBoard) {
-          this.protocolEvents.unshift({
-            id: `${Date.now()}-uart`,
-            timeMs: Math.round(this.simTimeMs),
-            bus: 'UART',
-            boardId: targetBoardId,
-            summary: `${sourceBoardId} -> ${targetBoardId} UART RX`,
-            detail: text.trim().slice(0, 60),
-          });
+        const rxPad = consoleRxPad(def);
+        if (runner.sendSerialRx && rxPad && rxPad.id === pad.id) {
+          runner.sendSerialRx(text);
+          this.uartNote(target.id, key, `${sourceBoardId} -> ${target.id} ${pad.id} RX queue`, `Written into ${target.id}'s console UART receive queue: ${n} at ${baud} baud, unconfirmed (this board's engine has no pin-level RX hook, so the queue is written, not the pin).`, bytes.length);
+          continue;
         }
+        undelivered(`this board's engine has no RX path to that pin`);
       }
     }
   }

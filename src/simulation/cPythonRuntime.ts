@@ -4564,6 +4564,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   private rngState: number | null = null;
   private serialRx: number[][] = [[], [], []];
   private uartTx: string[] = ['', '', ''];
+  /** UART port -> the GPIO its RX was pinned to by begin(baud, cfg, rx, tx). The runtime carries no chip pin table:
+      a port has a pin only because the firmware named one. */
+  private serialRxPins: Record<number, number> = {};
   private touchValues = new Map<number, number>();
   private tempC = 25;
   private unsupportedSeen = new Set<string>();
@@ -4988,6 +4991,28 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   }
 
   /** Bytes the user typed into the serial monitor; Serial.available/read see them. */
+  /** Arduino SerialN.begin(baud[, config[, rxPin, txPin]]): the pins are the only place a UART port learns which GPIO it
+      listens on in this runtime. Called with no pins, the port stays unpinned and no wire reaches it. */
+  private noteSerialPins(port: number, args: unknown[]): void {
+    const rx = Number(args[2]);
+    if (Number.isInteger(rx) && rx >= 0) this.serialRxPins[port] = rx;
+  }
+
+  /** The GPIO a UART port receives on: the pin the firmware named, or for the console UART the board's console RX pad. */
+  public uartRxPin(port: number): number | undefined {
+    if (this.serialRxPins[port] !== undefined) return this.serialRxPins[port];
+    if (port !== 0) return undefined;
+    return this.boardDef?.pins?.find((p) => p.type === 'uart_rx')?.gpioNumber;
+  }
+
+  /** Every UART port whose receive pin is this GPIO. A GPIO can feed more than one peripheral input, so this is a list;
+      empty means no UART in this runtime listens on that pin and nothing can be delivered to it. */
+  public uartRxPortsFor(gpio: number): number[] {
+    const ports: number[] = [];
+    for (const port of [0, 1, 2]) if (this.uartRxPin(port) === gpio) ports.push(port);
+    return ports;
+  }
+
   public sendSerialRx(text: string): void {
     this.sendUartRx(0, text);
   }
@@ -11331,6 +11356,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         else this.uartTx[port] = (this.uartTx[port] + text).slice(-SERIAL_BUF);
       };
       const ch = (c: number) => String.fromCharCode(c);
+      if (method === 'begin') { this.noteSerialPins(port, args); return 0; }
       if (method === 'print') out(serialFormat(args[0], args[1]));
       else if (method === 'println') out(serialFormat(args[0], args[1]) + '\r\n');
       else if (method === 'printf') out(formatPrintf(String(args[0] ?? ''), args.slice(1)));

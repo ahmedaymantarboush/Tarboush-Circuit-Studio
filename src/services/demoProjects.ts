@@ -796,12 +796,12 @@ while True:
   },
   {
     id: 'multiboard-uart',
-    title: 'Multi-Board: Arduino Uno <-> ESP32-C3 UART Bridge',
+    title: 'Multi-Board: Arduino Uno -> ESP32-C3 UART Link',
     badge: 'MULTI-MCU',
     category: 'Multi-Board',
     difficulty: 'Pro',
     boardFamily: 'AVR + ESP32-C3',
-    description: 'Heterogeneous dual-board simulation with cross-UART serial communication between AVR and ESP32-C3 RISC-V.',
+    description: 'Heterogeneous dual-board simulation: the Uno prints on D1, the wire carries it to the ESP32-C3 GPIO20, and the C3 program reads it off Serial1 (UART1, pinned to 20/21) and prints it on its own console. One direction: the C3 does not transmit back.',
     project: {
       format: 'tarboush-project',
       version: 1,
@@ -824,7 +824,7 @@ while True:
           x: 410,
           y: 80,
           activeFileGroupId: 'group-c3',
-          languageMode: 'espidf',
+          languageMode: 'arduino',
           serialBaudRate: 115200,
           libraries: [],
         },
@@ -849,22 +849,23 @@ void loop() {
         ],
         'group-c3': [
           {
-            name: 'main.c',
-            content: `#include <stdio.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "driver/gpio.h"
-#include "esp_log.h"
-
-void app_main(void) {
-  gpio_set_direction(GPIO_NUM_8, GPIO_MODE_OUTPUT);
-  while (1) {
-    gpio_set_level(GPIO_NUM_8, 1);
-    ESP_LOGI("C3_BRIDGE", "ESP32-C3 RISC-V Active");
-    vTaskDelay(pdMS_TO_TICKS(600));
-    gpio_set_level(GPIO_NUM_8, 0);
-    vTaskDelay(pdMS_TO_TICKS(600));
+            name: 'main.ino',
+            content: `// Receives the Uno's line on UART1 (Serial1) pinned to GPIO20 RX / GPIO21 TX, and prints it on the C3 console.
+void setup() {
+  Serial.begin(115200);
+  Serial1.begin(115200, SERIAL_8N1, 20, 21);
+  pinMode(8, OUTPUT);
+}
+void loop() {
+  digitalWrite(8, HIGH);
+  while (Serial1.available() > 0) {
+    int c = Serial1.read();
+    if (c == '\\r') continue;
+    if (c == '\\n') { Serial.println(); continue; }
+    Serial.write((char)c);
   }
+  digitalWrite(8, LOW);
+  delay(50);
 }
 `,
           },
