@@ -11,21 +11,54 @@ export const MAX_WORKERS = 4;
 
 export class WorkerSlots {
   private readonly held = new Map<string, symbol>();
-  constructor(private readonly max: number = MAX_WORKERS) {
-    if (!Number.isInteger(max) || max < 1) throw new Error('worker slot limit must be a positive integer');
+  constructor(private readonly maxSlots: number = MAX_WORKERS) {
+    if (!Number.isInteger(maxSlots) || maxSlots < 1) throw new Error('worker slot limit must be a positive integer');
   }
   live(): number { return this.held.size; }
+  /** The cap, so a refusal can say whether it was the board's own slot or the whole pool. */
+  get max(): number { return this.maxSlots; }
   /** Returns a release function, or null when the board already holds a worker or the total is full. */
   acquire(boardId: string): (() => void) | null {
-    if (this.held.has(boardId) || this.held.size >= this.max) return null;
+    if (this.held.has(boardId) || this.held.size >= this.maxSlots) return null;
     const token = Symbol(boardId);
     this.held.set(boardId, token);
     return () => { if (this.held.get(boardId) === token) this.held.delete(boardId); };
   }
 }
 
+/**
+ * Why a board got no worker. The pool knows at every return site, and the caller used to throw one sentence naming three
+ * possibilities ("engine bytes, worker cap or worker creation"), which is what a board that simply still holds its own
+ * slot from the previous run got - it cost an hour of chasing the wrong cause on 2026-12-12. Each reason has its own words.
+ */
+export type WorkerRefusal = 'no-row' | 'app-size' | 'psram-size' | 'wasm-missing' | 'rom-missing' | 'slot-held' | 'slot-cap' | 'port-failed';
+
+/** The sentence a refusal gets, naming the board and the one cause. `live` and `max` are the slot counts at the refusal. */
+export function describeWorkerRefusal(boardId: string, why: WorkerRefusal, live: number, max: number): string {
+  switch (why) {
+    case 'slot-held':
+      return `board ${boardId} still holds the worker from its previous run: the engine that owned it was not disposed before this run asked for a new one (${live} of ${max} workers in use)`;
+    case 'slot-cap':
+      return `the app already holds ${live} of its ${max} esp32sim workers, so board ${boardId} could not get one`;
+    case 'wasm-missing':
+      return `the esp32sim engine bytes are missing, so no worker can start for board ${boardId}`;
+    case 'rom-missing':
+      return `the pinned chip ROM for board ${boardId} is missing, so it gets no worker`;
+    case 'psram-size':
+      return `board ${boardId} asks for a PSRAM size its chip does not offer, so it gets no worker`;
+    case 'app-size':
+      return `board ${boardId} has an empty image or one larger than its flash, so it gets no worker`;
+    case 'no-row':
+      return `board ${boardId} is not a kind the esp32sim engine has a row for, so it gets no worker`;
+    case 'port-failed':
+      return `the browser refused to create a worker for board ${boardId}`;
+  }
+}
+
 export interface WorkerRunnerDeps {
   slots: WorkerSlots;
+  /** Called once at each refusal with the one reason, before the factory returns null. */
+  onRefuse?: (why: WorkerRefusal) => void;
   /** The verified esp32sim.wasm bytes, or null when the engine is not available. */
   getWasm: () => Uint8Array | null;
   createPort: () => WorkerPort;
@@ -38,7 +71,8 @@ export interface WorkerRunnerDeps {
 export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard, def: BoardDefinition, app: Uint8Array, onSerialOut?: (text: string) => void) => AsyncEsp32Runner | null {
   return (board, def, app, onSerialOut) => {
     const row = tupleFor(def.kind);
-    if (!row || app.length === 0 || app.length > appBytesFor(row)) return null; // a kind with no tuple row is never an esp32sim board
+    if (!row) { d.onRefuse?.('no-row'); return null; }
+    if (app.length === 0 || app.length > appBytesFor(row)) { d.onRefuse?.('app-size'); return null; } // a kind with no tuple row is never an esp32sim board
     let wasm: Uint8Array | null; let pins: { outputPins: number[]; inputPins: number[] };
     let cpuMhz: number | undefined; let psramMb: number | undefined; let psramMode: 1 | 2 | undefined;
     let uart: { uartTxPin: number; uartBaud: number } | Record<string, never> = {};
@@ -61,25 +95,25 @@ export function createWorkerRunnerFactory(d: WorkerRunnerDeps): (board: TcsBoard
       // gets no worker at all: a size the engine would refuse is worse than a board that says it cannot run.
       if (row.psramMb > 0) {
         const want = board.sdkConfig?.psramEnabled === false ? 0 : def.psramKb !== undefined ? def.psramKb / 1024 : row.psramMb;
-        if (!row.psramMbChoices.includes(want)) return null;
+        if (!row.psramMbChoices.includes(want)) { d.onRefuse?.('psram-size'); return null; }
         if (want !== row.psramMb) psramMb = want;
         // The chip type, only when the card states it and a PSRAM is there at all (docs/notes/s3-psram-abi-slice-plan.md, slice 1).
         if (want > 0 && def.psramMode === 'octal') psramMode = 2;
         else if (want > 0 && def.psramMode === 'quad') psramMode = 1;
       }
     } catch { return null; } // before any slot or worker exists
-    if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) return null;
+    if (!wasm || wasm.length === 0 || wasm.length > LIMITS.wasmBytes) { d.onRefuse?.('wasm-missing'); return null; }
     let rom: Uint8Array | undefined;
     if (row.image === 'merged') {
       let r: Uint8Array | null = null;
       try { r = d.romFor?.(def.kind) ?? null; } catch { return null; }
-      if (!r) return null; // before any slot or worker exists
+      if (!r) { d.onRefuse?.('rom-missing'); return null; } // before any slot or worker exists
       rom = r;
     }
     const release = d.slots.acquire(board.id);
-    if (!release) return null;
+    if (!release) { d.onRefuse?.(d.slots.live() >= d.slots.max ? 'slot-cap' : 'slot-held'); return null; }
     let port: WorkerPort;
-    try { port = d.createPort(); } catch { release(); return null; }
+    try { port = d.createPort(); } catch { release(); d.onRefuse?.('port-failed'); return null; }
     const wrapped: WorkerPort = {
       postMessage: (m) => port.postMessage(m),
       get onmessage() { return port.onmessage; }, set onmessage(f) { port.onmessage = f; },

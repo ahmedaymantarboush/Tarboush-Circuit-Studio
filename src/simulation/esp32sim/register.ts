@@ -6,7 +6,7 @@ import type { BoardRunner } from '../mcuEmulators';
 import type { PeripheralBusCallbacks } from '../cPythonRuntime';
 import { LIMITS } from './workerEntry';
 import { inspectEngineBytes } from './moduleAbi';
-import { createWorkerRunnerFactory, type WorkerSlots } from './workerPool';
+import { createWorkerRunnerFactory, describeWorkerRefusal, type WorkerRefusal, type WorkerSlots } from './workerPool';
 import type { WorkerPort } from './asyncRunner';
 import { getEsp32simFactory, getEsp32simRom, makeEsp32simFactory, registerEsp32simFactory, romChipFor, setEsp32simRom, setEsp32simRomIssue, setEsp32simStatus, type PrimaryRunner } from './engineSelect';
 import { tupleFor } from './engineKinds';
@@ -60,7 +60,10 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
     } catch { setEsp32simRom(chip, null); }
   }
   setEsp32simStatus({ installed: true, commit: String(st.commit ?? ''), license: String(st.license ?? ''), accuracyLabel: typeof st.accuracyLabel === 'string' ? st.accuracyLabel : undefined });
+  // The pool reports the one reason it refused; the throw below says that reason and the board, not three guesses.
+  let lastRefusal: WorkerRefusal | null = null;
   const pool = createWorkerRunnerFactory({
+    onRefuse: (why) => { lastRefusal = why; },
     slots: d.slots, getWasm: () => wasmBytes, createPort: d.createPort,
     romFor: (kind) => { const chip = romChipFor(kind); return chip ? getEsp32simRom(chip) : null; },
     // Pins come from the kind's row: what firmware may drive, and what it may only observe (input-only pins).
@@ -68,8 +71,11 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
   });
   registerEsp32simFactory(makeEsp32simFactory({
     createPrimary: (board, def, app, callbacks) => {
+      lastRefusal = null;
       const r = pool(board, def, app, callbacks.onSerialOut);
-      if (!r) throw new Error('no esp32sim worker is available (engine bytes, worker cap or worker creation)');
+      if (!r) throw new Error(lastRefusal
+        ? describeWorkerRefusal(board.id, lastRefusal, d.slots.live(), d.slots.max)
+        : `board ${board.id} got no esp32sim worker, and the pool gave no reason (this is a bug in the pool)`);
       return r as unknown as PrimaryRunner;
     },
     createFallback: d.createFallback,
