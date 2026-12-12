@@ -157,7 +157,7 @@ describe('Xtensa pins plumbing and ROM-aware selection', () => {
     held.pinsFor = undefined; held.romFor = undefined;
     const okR = (data: unknown) => ({ ok: true, data });
     const deps = {
-      api: { status: async () => okR({ installed: true, commit: 'abc', license: 'MIT', accuracyLabel: 'generic-model' }), engine: async () => okR({ wasm: goodWasm() }), romS3: async () => okR({ rom: ROM_BYTES }), romClassic: async () => okR({ rom: CLASSIC_ROM }) },
+      apis: [{ status: async () => okR({ installed: true, commit: 'abc', license: 'MIT', accuracyLabel: 'generic-model' }), engine: async () => okR({ wasm: goodWasm() }), romS3: async () => okR({ rom: ROM_BYTES }), romClassic: async () => okR({ rom: CLASSIC_ROM }) }],
       slots: new WorkerSlots(4), createPort: () => ({ postMessage() {}, onmessage: null, onerror: null }),
       createFallback: () => { throw new Error('unused'); },
     } as never;

@@ -29,7 +29,7 @@ const board = (kind: string, bytes: Uint8Array, id = 'b1') => ({ id, boardKind: 
 const cb = (events: any[] = []): any => ({ onRadioEvent() {}, onSerialOut() {}, onProtocolEvent: (e: any) => events.push(e) });
 const fakeFb = () => ({ engineName: 'x', engineKind: 'generic-hex', step() {}, getPinDrives: () => ({}), getDebugSnapshot: () => ({}), dispose() {} }) as any;
 const deps = (sent: any[], api: Record<string, unknown> = {}) => ({
-  api: { status: async () => ok({ installed: true, commit: 'abc', license: 'MIT', accuracyLabel: 'generic-model' }), engine: async () => ok({ wasm: goodWasm() }), romS3: async () => ok({ rom: ROM }), ...api },
+  apis: [{ status: async () => ok({ installed: true, commit: 'abc', license: 'MIT', accuracyLabel: 'generic-model' }), engine: async () => ok({ wasm: goodWasm() }), romS3: async () => ok({ rom: ROM }), ...api }],
   slots: new WorkerSlots(4), createPort: () => ({ postMessage: (m: any) => sent.push(m), onmessage: null, onerror: null, terminate() {} }) as never,
   createFallback: () => fakeFb(),
 }) as never;
