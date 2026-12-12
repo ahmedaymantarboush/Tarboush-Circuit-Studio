@@ -6273,6 +6273,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       if (kw.firstbit !== undefined && Number(kw.firstbit) !== 1) unmodelled('firstbit', 'firstbit=machine.SPI.LSB is not modelled: bytes are clocked MSB-first, so an LSB-first transfer would read back in the wrong bit order');
       if (kw.bits !== undefined && Number(kw.bits) !== 8) unmodelled('bits', `bits=${Number(kw.bits)} is not modelled: a transfer is one byte here, so a word of ${Number(kw.bits)} bits would be cut`);
       if ((kw.polarity !== undefined && Number(kw.polarity) !== 0) || (kw.phase !== undefined && Number(kw.phase) !== 0)) unmodelled('polarity/phase', 'clock polarity and phase are not modelled: a transfer is atomic here, so the byte on the wire is the same for every mode');
+      // baudrate is accepted, because nearly every MicroPython example sets it, and it is SAID OUT LOUD that it does nothing:
+      // a transfer is atomic here, so there is no clock and no rate to run at, and a program that believed it was at 1 MHz
+      // would be believing a number this model never produced.
+      if (kw.baudrate !== undefined) this.libcFail(`${ctor}() baudrate`, `the baudrate (${Number(kw.baudrate)}) is not modelled: a transfer is atomic here, so there is no SPI clock and the bus runs at no particular speed`, 0);
       const spi: any = { __mpySpi: 1, __spiKind: ctor, __spiBus: typeof pos[0] === 'number' ? pos[0] : undefined,
         __spiSck: gpioOf(kw.sck ?? pos[1]), __spiMosi: gpioOf(kw.mosi ?? pos[2]), __spiMiso: gpioOf(kw.miso ?? pos[3]) };
       if (spi.__spiMosi === undefined || spi.__spiSck === undefined) {
