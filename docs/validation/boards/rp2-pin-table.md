@@ -47,7 +47,8 @@ All read from `micropython/micropython` master on 2026-12-11:
   Pico are both `Pin(GPIO25, mode=IN)`; `D0` and `A0` on the XIAO are both `Pin(GPIO26, mode=IN)`; the Feather's `LED`
   and `Pin(13)` are both `Pin(GPIO13, mode=IN)`); `Pin(30)` and `Pin(99)` are invalid pin; `Pin('GP25')` on a Pico W is
   unknown named pin; `Pin(25)` on a Pico W is the zeroed entry with our notice; the Pico W's `LED` and `WL_GPIO0` both
-  print `Pin(EXT_GPIO0, ...)`.
+  print `Pin(EXT_GPIO0, ...)`; and the RP2350 range is pinned from both sides on the Pico 2, where `Pin(29)` is the zeroed
+  entry (RPI_PICO2's csv has no GPIO29 row) and `Pin(30)` is invalid pin.
 - Mutants, measured: dropping the chip range check reddens the range case only; printing the typed alias instead of the
   cpu name reddens the three cpu-name cases; refusing the zeroed entry reddens the zeroed case only.
 
@@ -55,10 +56,17 @@ All read from `micropython/micropython` master on 2026-12-11:
 
 - `badger-2350` has no table: MicroPython ships no Pimoroni Badger 2350 board, so there is no pins.csv to read. It stays
   unmodelled and the ledger says so.
-- The chip range is the port's `NUM_BANK0_GPIOS`, taken as 30 from make-pins.py's comment for both RP2040 and RP2350;
-  the RP2350's own SDK value was not read.
+- The chip range is the port's `NUM_BANK0_GPIOS`, read 2026-12-12 from the headers the port compiles against rather than
+  from make-pins.py's shared comment (that comment is the RP2040 sentence, and the port's `cpu_table_size()` hands the
+  array bound to pico-sdk). RP2040: `src/rp2040/hardware_regs/include/hardware/platform_defs.h` defines it as 30. RP2350:
+  `src/rp2350/hardware_regs/include/hardware/platform_defs.h` sets 30 under `PICO_RP2350A` and 48 otherwise, which
+  `src/rp2_common/hardware_gpio/include/hardware/gpio.h`'s doc block explains as 30 user GPIOs in bank 0 on the QFN-60
+  package (RP2350A) and 48 on the QFN-80 (RP2350B). The Pico 2 is on the 30 side twice over: pico-sdk's
+  `src/boards/include/boards/pico2.h` sets `PICO_RP2350A 1`, and MicroPython's RPI_PICO2 board leaves `PICO_NUM_GPIOS` at
+  its 30 default ("To change the gpio count for QFN-80: set(PICO_NUM_GPIOS 48)"). A QFN-80 board would be 48 and has no
+  table here: ledger row `rp2350b-qfn80-range-not-modelled`.
 - esp32 boards keep their previous behaviour: their port refuses differently and their pin tables were not read.
 
 ## Status
 
-draft, reviewer: pending, date: 2026-12-11
+draft, reviewer: pending, date: 2026-12-12

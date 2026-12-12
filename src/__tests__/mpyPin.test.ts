@@ -196,11 +196,23 @@ describe('print(pin) is the pad, end to end', () => {
     expect(reprs('feather-rp2040', 'print(Pin(13))')).toBe('Pin(GPIO13, mode=IN)');
   });
   it('a number outside the chip range is invalid pin, and a name the board lacks is unknown named pin', () => {
-    // NUM_BANK0_GPIOS is 30, so 0 to 29 is the range and 30 is out of it (ports/rp2/machine_pin.c, machine_pin_find).
+    // NUM_BANK0_GPIOS is 30 on RP2040 (pico-sdk src/rp2040/hardware_regs/include/hardware/platform_defs.h), so 0 to
+    // 29 is the range and 30 is out of it (ports/rp2/machine_pin.c, machine_pin_find).
     expect(run('rp2040-pico', 'print(Pin(30))').notices.join('|')).toMatch(/invalid pin/);
     expect(run('rp2040-pico-w', 'print(Pin(99))').notices.join('|')).toMatch(/invalid pin/);
     // RPI_PICO_W's pins.csv has no GP25 row, so the name is unknown there while it is a real name on a plain Pico.
     expect(run('rp2040-pico-w', "print(Pin('GP25'))").notices.join('|')).toMatch(/unknown named pin "GP25"/);
+  });
+  // The RP2350 range, read 2026-12-12 rather than inherited from make-pins.py's shared comment: pico-sdk's pico2.h sets
+  // PICO_RP2350A 1, rp2350's platform_defs.h makes NUM_BANK0_GPIOS 30 under that define (48 on a QFN-80 RP2350B), and
+  // MicroPython's RPI_PICO2 build leaves PICO_NUM_GPIOS at its 30 default. RPI_PICO2's pins.csv has no GPIO29 row, so 29
+  // is inside the range and comes back as the zeroed entry while 30 is outside it and refused. Both sides are asserted:
+  // a count of 48 would let Pin(30) through, and a count of 29 would refuse Pin(29).
+  it('the RP2350 chip range is 30 on the Pico 2: 29 is inside and zeroed, 30 is out', () => {
+    const inside = run('rp2350-pico2', 'print(Pin(29))');
+    expect(inside.out).toEqual(['Pin(, mode=IN)']);
+    expect(inside.notices.join('|')).toMatch(/has no row in this board's pin table/);
+    expect(run('rp2350-pico2', 'print(Pin(30))').notices.join('|')).toMatch(/invalid pin/);
   });
   it('a pin the port table does not have is refused with the port sentence', () => {
     expect(run('rp2040-pico', "print(Pin('abc'))").notices.join('|')).toMatch(/unknown named pin "abc"/);

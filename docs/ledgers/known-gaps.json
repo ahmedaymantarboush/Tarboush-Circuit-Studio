@@ -3127,6 +3127,17 @@
       "evidence": "src/simulation/cPythonRuntime.ts",
       "nextStep": "Read ports/esp32/machine_pin.c's table generation and each esp32 board's pins.csv, then add the same per-board tables and a card for them. Its own slice.",
       "added": "2026-12-11"
+    },
+    {
+      "id": "rp2350b-qfn80-range-not-modelled",
+      "area": "mcu-emulation",
+      "summary": "Every rp2 pin table here is a QFN-60 part, so its chip range is NUM_BANK0_GPIOS 30. An RP2350B (QFN-80) board is 48: pico-sdk's rp2350 platform_defs.h sets 30 under PICO_RP2350A and 48 otherwise, and MicroPython's port builds a 48-entry table for such a board (PICO_NUM_GPIOS 48, rp2350b_af.csv). No QFN-80 board is modelled and no case covers that branch.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/catalog/cpuPinSets.ts",
+      "nextStep": "When an RP2350B board is added, take its count from its own board header's PICO_RP2350A and give it a case that Pin(47) is inside the range while Pin(48) is invalid pin. Sources read 2026-12-12: pico-sdk src/rp2350/hardware_regs/include/hardware/platform_defs.h and src/rp2_common/hardware_gpio/include/hardware/gpio.h; micropython ports/rp2/CMakeLists.txt.",
+      "added": "2026-12-12"
     }
   ]
 }

@@ -34,12 +34,24 @@ export interface CpuPinSet {
   pins: CpuPinDef[];
 }
 
-/** NUM_BANK0_GPIOS: ports/rp2/boards/make-pins.py, "This is NUM_BANK0_GPIOS. Pin indices are 0 to 29 (inclusive)". */
-const RP2_BANK0_GPIOS = 30;
+// NUM_BANK0_GPIOS, read 2026-12-12 from the headers the port compiles against instead of inherited from make-pins.py's
+// shared comment (that comment is the RP2040 sentence, and the file is built for both platforms). The port's generator
+// does not decide the length: ports/rp2/boards/make-pins.py `cpu_table_size()` returns the string "NUM_BANK0_GPIOS", so
+// the bound the compiler sees is pico-sdk's macro, and pico-sdk splits it by package.
+//   src/rp2040/hardware_regs/include/hardware/platform_defs.h: `#define NUM_BANK0_GPIOS _u(30)`
+//   src/rp2350/hardware_regs/include/hardware/platform_defs.h: `#if PICO_RP2350A` -> 30, `#else` -> 48
+//   src/rp2_common/hardware_gpio/include/hardware/gpio.h, doc block: "30 user GPIOs in bank 0 in the QFN-60 package
+//   (RP2350A), or 48 user GPIOs in the QFN-80 package (RP2350B)".
+// MicroPython keeps its own knob in step with the same split: ports/rp2/CMakeLists.txt defaults PICO_NUM_GPIOS to 30 and
+// passes it to make-pins.py as --num-gpios, and RPI_PICO2/mpconfigboard.cmake says "To change the gpio count for QFN-80
+// # set(PICO_NUM_GPIOS 48)". The Pico 2 is on the 30 side twice over: pico-sdk's own src/boards/include/boards/pico2.h
+// sets `PICO_RP2350A 1`, and the MicroPython board leaves PICO_NUM_GPIOS at its default.
+const RP2040_BANK0_GPIOS = 30;
+const RP2350A_BANK0_GPIOS = 30;
 
 export const CPU_PIN_SETS: Record<string, CpuPinSet> = {
   'rp2040-pico': {
-    chipGpioCount: RP2_BANK0_GPIOS,
+    chipGpioCount: RP2040_BANK0_GPIOS,
     pins: [
       { gpio: 0, cpuName: 'GPIO0', names: ['GP0'], ext: false },
       { gpio: 1, cpuName: 'GPIO1', names: ['GP1'], ext: false },
@@ -71,7 +83,7 @@ export const CPU_PIN_SETS: Record<string, CpuPinSet> = {
     ],
   },
   'rp2040-pico-w': {
-    chipGpioCount: RP2_BANK0_GPIOS,
+    chipGpioCount: RP2040_BANK0_GPIOS,
     pins: [
       { gpio: 0, cpuName: 'GPIO0', names: ['GP0'], ext: false },
       { gpio: 1, cpuName: 'GPIO1', names: ['GP1'], ext: false },
@@ -105,7 +117,10 @@ export const CPU_PIN_SETS: Record<string, CpuPinSet> = {
     ],
   },
   'rp2350-pico2': {
-    chipGpioCount: RP2_BANK0_GPIOS,
+    // The only RP2350 board here, and a QFN-60 part: PICO_RP2350A 1 in pico-sdk's pico2.h, so the SDK's
+    // NUM_BANK0_GPIOS is 30 and the port's table is 30 long. A QFN-80 (RP2350B) board would be 48 and must not
+    // inherit this number; none is modelled (ledger rp2350b-qfn80-range-not-modelled).
+    chipGpioCount: RP2350A_BANK0_GPIOS,
     pins: [
       { gpio: 0, cpuName: 'GPIO0', names: ['GP0'], ext: false },
       { gpio: 1, cpuName: 'GPIO1', names: ['GP1'], ext: false },
@@ -137,19 +152,19 @@ export const CPU_PIN_SETS: Record<string, CpuPinSet> = {
     ],
   },
   'feather-rp2040': {
-    chipGpioCount: RP2_BANK0_GPIOS,
+    chipGpioCount: RP2040_BANK0_GPIOS,
     pins: [
       { gpio: 13, cpuName: 'GPIO13', names: ['LED'], ext: false },
     ],
   },
   'thing-plus-rp2040': {
-    chipGpioCount: RP2_BANK0_GPIOS,
+    chipGpioCount: RP2040_BANK0_GPIOS,
     pins: [
       { gpio: 25, cpuName: 'GPIO25', names: ['LED'], ext: false },
     ],
   },
   'xiao-rp2040': {
-    chipGpioCount: RP2_BANK0_GPIOS,
+    chipGpioCount: RP2040_BANK0_GPIOS,
     pins: [
       { gpio: 26, cpuName: 'GPIO26', names: ['D0', 'A0'], ext: false },
       { gpio: 27, cpuName: 'GPIO27', names: ['D1', 'A1'], ext: false },
