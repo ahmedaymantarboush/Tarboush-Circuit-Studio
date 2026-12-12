@@ -3139,6 +3139,17 @@
       "evidence": "src/catalog/cpuPinSets.ts",
       "nextStep": "When an RP2350B board is added, take its count from its own board header's PICO_RP2350A and give it a case that Pin(47) is inside the range while Pin(48) is invalid pin. Sources read 2026-12-12: pico-sdk src/rp2350/hardware_regs/include/hardware/platform_defs.h and src/rp2_common/hardware_gpio/include/hardware/gpio.h; micropython ports/rp2/CMakeLists.txt.",
       "added": "2026-12-12"
+    },
+    {
+      "id": "bridge-harness-client-reset-swallowed",
+      "area": "gate",
+      "summary": "The bridge-hardening harness swallows the client-side reset the bridge can provoke. The header-trickle case (QA1 r3) writes into a socket the bridge has already destroyed, so the client can see ECONNRESET or EPIPE; the case attaches no 'error' listener, and an unhandled 'error' event would kill the run instead of reporting the timeout the case is about. Measured on 2026-12-12 in this tree: with the listener and without it the file passes 25 of 25, so the reset does not fire on this Linux Node build today and the listener is insurance rather than a fix for an observed failure. What it costs is that the case cannot tell a clean FIN from a reset either way - both leave s.destroyed true, which is all it asserts.",
+      "severity": "low",
+      "status": "open",
+      "owner": "gate",
+      "evidence": "src/__tests__/bridgeHardening.test.ts",
+      "nextStep": "Record which end the socket saw - a 'close' with hadError, or the code the error listener receives - and assert it, so the case says the bridge reset the socket rather than only that it ended. Until then the listener stays and this row is the record that the harness cannot tell the difference.",
+      "added": "2026-12-12"
     }
   ]
 }
