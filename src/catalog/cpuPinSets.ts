@@ -15,7 +15,8 @@
 //   feather-rp2040: ports/rp2/boards/ADAFRUIT_FEATHER_RP2040/pins.csv (1 row)
 //   thing-plus-rp2040: ports/rp2/boards/SPARKFUN_THINGPLUS/pins.csv (1 row)
 //   xiao-rp2040: ports/rp2/boards/SEEED_XIAO_RP2040/pins.csv (43 rows plus one comment line)
-//   badger-2350: no MicroPython board directory exists, so it has no table here and the runtime treats it as unmodelled.
+//   badger-2350: pimoroni/badger2350 board/pins.csv (26 rows), the board definition Pimoroni ships in the product repo.
+//     micropython/micropython has no directory for it, which is what an earlier version of this comment said outright.
 
 export interface CpuPinDef {
   /** The number machine_pin_obj_table is indexed by. External pins are not in that table and are only reachable by name. */
@@ -196,6 +197,40 @@ export const CPU_PIN_SETS: Record<string, CpuPinSet> = {
       { gpio: 9, cpuName: 'GPIO9', names: ['D26'], ext: false },
       { gpio: 8, cpuName: 'GPIO8', names: ['D27'], ext: false },
       { gpio: 24, cpuName: 'GPIO24', names: ['BAT_EN'], ext: false },
+    ],
+  },
+  'badger-2350': {
+    // Pimoroni's own board definition, pimoroni/badger2350 board/pins.csv, read 2026-12-12: 26 rows, 25 on bank0 and one
+    // external pin. GPIO8, GPIO23, GPIO24, GPIO25 and GPIO29 have no row and are the port's zeroed entries. The board is a
+    // QFN-60 RP2350A (board/pimoroni_badger2350.h sets PICO_RP2350A 1), so the table is 30 long like the Pico 2's.
+    chipGpioCount: RP2350A_BANK0_GPIOS,
+    pins: [
+      { gpio: 0, cpuName: 'GPIO0', names: ['CL0'], ext: false },
+      { gpio: 1, cpuName: 'GPIO1', names: ['CL1'], ext: false },
+      { gpio: 2, cpuName: 'GPIO2', names: ['CL2'], ext: false },
+      { gpio: 3, cpuName: 'GPIO3', names: ['CL3'], ext: false },
+      { gpio: 4, cpuName: 'GPIO4', names: ['I2C_SDA'], ext: false },
+      { gpio: 5, cpuName: 'GPIO5', names: ['I2C_SCL'], ext: false },
+      { gpio: 6, cpuName: 'GPIO6', names: ['BUTTON_DOWN'], ext: false },
+      { gpio: 7, cpuName: 'GPIO7', names: ['BUTTON_A'], ext: false },
+      { gpio: 9, cpuName: 'GPIO9', names: ['BUTTON_B'], ext: false },
+      { gpio: 10, cpuName: 'GPIO10', names: ['BUTTON_C'], ext: false },
+      { gpio: 11, cpuName: 'GPIO11', names: ['BUTTON_UP'], ext: false },
+      { gpio: 12, cpuName: 'GPIO12', names: ['VBUS_DETECT'], ext: false },
+      { gpio: 13, cpuName: 'GPIO13', names: ['RTC_ALARM'], ext: false },
+      { gpio: 14, cpuName: 'GPIO14', names: ['BUTTON_RESET'], ext: false },
+      { gpio: 15, cpuName: 'GPIO15', names: ['BUTTON_INT'], ext: false },
+      { gpio: 16, cpuName: 'GPIO16', names: ['INKY_BUSY'], ext: false },
+      { gpio: 17, cpuName: 'GPIO17', names: ['INKY_CS'], ext: false },
+      { gpio: 18, cpuName: 'GPIO18', names: ['INKY_SCLK'], ext: false },
+      { gpio: 19, cpuName: 'GPIO19', names: ['INKY_MOSI'], ext: false },
+      { gpio: 20, cpuName: 'GPIO20', names: ['INKY_DC'], ext: false },
+      { gpio: 21, cpuName: 'GPIO21', names: ['INKY_RES'], ext: false },
+      { gpio: 22, cpuName: 'GPIO22', names: ['BUTTON_HOME'], ext: false },
+      { gpio: 26, cpuName: 'GPIO26', names: ['VBAT_SENSE'], ext: false },
+      { gpio: 27, cpuName: 'GPIO27', names: ['POWER_EN'], ext: false },
+      { gpio: 28, cpuName: 'GPIO28', names: ['SENSE_1V1'], ext: false },
+      { gpio: 2, cpuName: 'EXT_GPIO2', names: ['CHARGE_STAT'], ext: true },
     ],
   },
 };

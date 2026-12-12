@@ -303,3 +303,38 @@ describe('value() reaches the pad on an open-drain pin', () => {
     expect(out).toEqual(['Pin(GPIO15, mode=OPEN_DRAIN, pull=PULL_UP)']);
   });
 });
+
+describe('badger-2350, whose board definition lives in the product repo', () => {
+  // Pimoroni ships this board's MicroPython definition in pimoroni/badger2350/board (pins.csv, mpconfigboard.cmake, the
+  // board header), so the board has the port's chip pin table like any rp2 board and prints what the port prints. Before
+  // this commit its kind matched neither /pico|rp2040/ nor /^esp32/, so it had no pad port and every print was
+  // [object Object]: a JavaScript artifact where a board should print a pin.
+  it('a name resolves to the cpu pin, and the print is the cpu name', () => {
+    expect(run('badger-2350', "print(Pin('CL0'))").out).toEqual(['Pin(GPIO0, mode=IN)']);
+    expect(run('badger-2350', "print(Pin('BUTTON_A'))").out).toEqual(['Pin(GPIO7, mode=IN)']);
+  });
+  it('a write reaches the pad, so the print follows the direction and value() reads it back', () => {
+    const r = run('badger-2350', "p = Pin('BUTTON_A', Pin.OUT)\np.value(1)\nprint(p)\nprint(p.value())");
+    expect(r.out).toEqual(['Pin(GPIO7, mode=OUT)', '1']);
+  });
+  it('a number with no row is the zeroed entry, and the range is the RP2350A 30', () => {
+    const r = run('badger-2350', 'print(Pin(25))');
+    expect(r.out).toEqual(['Pin(, mode=IN)']);
+    expect(r.notices.join('|')).toMatch(/has no row in this board's pin table/);
+    expect(run('badger-2350', 'print(Pin(30))').notices.join('|')).toMatch(/invalid pin/);
+  });
+  it('the external pin prints its own name and a mode word, nothing else', () => {
+    expect(run('badger-2350', "print(Pin('CHARGE_STAT'))").out).toEqual(['Pin(EXT_GPIO2, mode=IN)']);
+    expect(run('badger-2350', "print(Pin('CHARGE_STAT', Pin.OUT))").out).toEqual(['Pin(EXT_GPIO2, mode=OUT)']);
+  });
+  it('the external pin does not drive a bank0 pad: GPIO1 stays an input when CHARGE_STAT is an output', () => {
+    // The string case above cannot see this. A mutant that mapped the external pin onto NO_LED (-1, so EXT_GPIO2 landed on
+    // pad 1) kept every suite green: the print was identical and the wrong pad was the one being driven. This is the half
+    // that case could not see.
+    const r = run('badger-2350', "p = Pin('CHARGE_STAT', Pin.OUT)\np.value(1)\nprint(Pin('CL1'))");
+    expect(r.out).toEqual(['Pin(GPIO1, mode=IN)']);
+  });
+  it("the board has no LED row, so Pin('LED') is the port's unknown named pin", () => {
+    expect(run('badger-2350', "print(Pin('LED'))").notices.join('|')).toMatch(/unknown named pin "LED"/);
+  });
+});

@@ -112,6 +112,8 @@ function hasSecondI2cController(boardDef: BoardDefinition): boolean {
 
 /** The pin number of an on-board LED the board does not have: driving it is a notice, never another pin. */
 const NO_LED = -1;
+/** Where a board's external pins live in the pad store: above bank0, clear of every gpio a chip has. */
+const EXT_PIN_BASE = 100;
 const INVALID_PIN = -2; // a pin-shaped name the board lacks (PK19): drives and reads nothing, and is not the no-LED case
 
 /** Value kind of a declared scalar: 'c' char, 'i' integer, 'f' floating point. */
@@ -5979,6 +5981,9 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     if (this.languageMode !== 'micropython') return null;
     const kind = this.boardDef.kind;
     if (/pico|rp2040/.test(kind)) return 'rp2';
+    // The pad model is the chip's, not the board's: an RP2040 or RP2350 part has the same pads whatever the board is
+    // called, and badger-2350 (a QFN-60 RP2350A) sat outside this model only because its kind matches neither pattern.
+    if (/^RP(2040|2350)/.test(this.boardDef.cpu ?? '')) return 'rp2';
     if (/^esp32/.test(kind)) return 'esp32';
     return null;
   }
@@ -6074,11 +6079,10 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   /**
    * The print for a board outside the chip pin table: the esp32 family, where the port prints the bare gpio number.
    *
-   * It does NOT serve badger-2350, which has no table. mpyPadPort matches only /pico|rp2040/ and /^esp32/ against the
-   * board kind, and 'badger-2350' matches neither, so that board has no pad port, no live repr is installed, and
-   * `print(Pin(25))` and `print(Pin('LED'))` both print `[object Object]` (measured 2026-12-11). That is the gap the
-   * ledger row rp2-pin-set-badger-2350-missing records; giving it a repr is its own case and its own row, not a
-   * sentence softened here.
+   * badger-2350 used to reach it: mpyPadPort matched only /pico|rp2040/ and /^esp32/ against the board kind, and
+   * 'badger-2350' matched neither, so `print(Pin(25))` and `print(Pin('LED'))` both printed `[object Object]` (measured
+   * 2026-12-11). It no longer does: that board has its own chip pin table and is inside the pad model by its chip, so its
+   * prints are the port's, and this path serves only a board with no chip pin table at all.
    */
   private mpyPinPrint(gpio: number): string {
     const pad = this.mpyPad(gpio);
@@ -6153,7 +6157,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           // An external pin is a pin on another chip: the Pico W's EXT_GPIO0 is the board's own LED, which this simulator
           // numbers above the bank0 range (boardDef.internalLed.gpio). EXT_GPIOn maps to that number plus its index, so
           // the LED still lights and the header pins are untouched.
-          const hwGpio = r.pin.ext ? (this.boardDef.internalLed ? this.boardDef.internalLed.gpio + r.pin.gpio : NO_LED) : r.pin.gpio;
+          // An external pin is a pin on another chip and gets its own pad space above bank0, whether or not this board's
+          // external pin happens to be its LED: on the Pico W EXT_GPIO0 is the LED (internalLed.gpio, 100), on the Badger
+          // 2350 EXT_GPIO2 is the charger status and the board has no internalLed, so the base is the same 100.
+          const extBase = this.boardDef.internalLed ? this.boardDef.internalLed.gpio : EXT_PIN_BASE;
+          const hwGpio = r.pin.ext ? extBase + r.pin.gpio : r.pin.gpio;
           this.mpyPinConfig(hwGpio, pos.slice(1), kw, 'Pin()');
           const pinObj: any = { __pyPin: hwGpio, __pyCpuName: r.pin.cpuName, __pyExt: r.pin.ext };
           // Two Pin objects on one gpio share a pad, so the print has to be read when it is printed, not now.
