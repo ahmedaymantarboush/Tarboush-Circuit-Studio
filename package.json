@@ -46,7 +46,10 @@
     "desktop:smoke": "node scripts/desktop-smoke.mjs",
     "e2e": "node e2e/audit.mjs && node e2e/touch.mjs",
     "mac:setup": "bash scripts/mac-setup.sh",
-    "package:mac": "node scripts/package-mac.mjs"
+    "package:mac": "node scripts/package-mac.mjs",
+    "gate:all": "node scripts/gate-all.mjs",
+    "gate:log": "node scripts/check-gate-log.mjs",
+    "mutate": "node scripts/mutate.mjs"
   },
   "dependencies": {
     "avr8js": "^0.21.1",
