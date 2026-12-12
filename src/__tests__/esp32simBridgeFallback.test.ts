@@ -6,12 +6,12 @@
 // limited executor with an empty serial monitor.
 import { afterEach, describe, expect, it } from 'vitest';
 import { activateEsp32sim } from '../simulation/esp32sim/register';
-import { getEsp32simFactory, registerEsp32simFactory, setEsp32simStatus } from '../simulation/esp32sim/engineSelect';
+import { getEsp32simFactory, getEsp32simRom, registerEsp32simFactory, setEsp32simRom, setEsp32simStatus } from '../simulation/esp32sim/engineSelect';
 import { WorkerSlots } from '../simulation/esp32sim/workerPool';
 import { REQUIRED_EXPORTS } from '../simulation/esp32sim/moduleAbi';
 import { pickBridges } from '../simulation/esp32sim/webBridge';
 
-afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); });
+afterEach(() => { registerEsp32simFactory(null); setEsp32simStatus({ installed: false }); setEsp32simRom('esp32s3', null); setEsp32simRom('esp32', null); });
 
 const u = (n: number): number[] => { const o: number[] = []; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b); } while (n); return o; };
 const sec = (id: number, body: number[]) => [id, ...u(body.length), ...body];
@@ -40,6 +40,11 @@ describe('a loopback dev bridge that answers not-ok does not shadow the publishe
   it('activation takes the next candidate and the engine comes up on the served assets', async () => {
     expect(await activateEsp32sim(deps([devBridge(), servedBridge()]))).toBe('active');
     expect(getEsp32simFactory()).not.toBeNull();
+    // The ROMs must come from the bridge that was CHOSEN, not from the first candidate. Reading them from apis[0] leaves every
+    // other case in this file green and puts both Xtensa chips on the limited executor with an empty monitor on a loopback
+    // static host, so the bytes are asserted here: B measured that mutation on 2026-12-12 and it is what this case pins.
+    expect(Array.from(getEsp32simRom('esp32s3') ?? [])).toEqual([1, 2, 3, 4]);
+    expect(Array.from(getEsp32simRom('esp32') ?? [])).toEqual([5, 6, 7, 8]);
   });
   it('a candidate whose status call throws is skipped the same way', async () => {
     const throwing = { status: async () => { throw new Error('ipc'); }, engine: async () => { throw new Error('not asked'); } };
