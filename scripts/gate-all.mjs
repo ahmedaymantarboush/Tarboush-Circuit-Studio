@@ -90,43 +90,64 @@ console.log(`gate-all: preflight: node, npm, git and cargo all resolve; cargo ${
 
 const summary = { sha: head, branch, driver_sha256: driverSha, started_at: new Date().toISOString(), parts: [], touched };
 let failedPart = null;
-// One log per part per run, never one per part per sha. A red run followed by a green one on the same sha is the case item 2
-// exists for, and the first version of this driver made it unrepresentable: it wrote <part>.log every time, so the green
-// re-run overwrote the red one and the red evidence was gone. A run that finds <part>.log taken writes <part>.run2.log, then
-// <part>.run3.log, and the stamp names the file it refers to.
-const nextLogPath = (part) => {
-  const first = join(outDir, `${part}.log`);
-  if (!existsSync(first)) return first;
-  for (let n = 2; n < 100; n++) {
-    const next = join(outDir, `${part}.run${n}.log`);
-    if (!existsSync(next)) return next;
+// One log AND one stamp per part per run. A stamp per part per sha was not enough: after a red run and a green re-run the red
+// log survived with nothing naming it, and the stamp and summary.json described only the green one, so the earlier run left no
+// record that it had happened. Run 1 writes <part>.log and <part>.stamp.json; run N writes <part>.runN.log and
+// <part>.stamp.runN.json. summary.json keeps every run of this invocation in `runs`, and the latest run per part in `parts`.
+const nextRun = (part) => {
+  for (let n = 1; n < 100; n++) {
+    const logName = n === 1 ? `${part}.log` : `${part}.run${n}.log`;
+    const stampName = n === 1 ? `${part}.stamp.json` : `${part}.stamp.run${n}.json`;
+    if (!existsSync(join(outDir, logName)) && !existsSync(join(outDir, stampName))) return { run: n, logName, stampName };
   }
-  throw new Error(`gate-all: ${part} already has 99 logs under ${outDir}; refusing to overwrite any of them`);
+  return null;
+};
+const latestStamp = (part) => {
+  for (let n = 99; n >= 1; n--) {
+    const path = join(outDir, n === 1 ? `${part}.stamp.json` : `${part}.stamp.run${n}.json`);
+    if (existsSync(path)) return { run: n, path, stamp: JSON.parse(readFileSync(path, 'utf8')) };
+  }
+  return null;
 };
 
+const runs = [];
 for (const part of PARTS) {
-  const stampPath = join(outDir, `${part}.stamp.json`);
-  if (resume && existsSync(stampPath)) {
-    const stamp = JSON.parse(readFileSync(stampPath, 'utf8'));
-    const stampedLog = join(outDir, stamp.log ?? `${part}.log`);
-    if (!existsSync(stampedLog)) {
-      console.log(`gate-all: ${part} has a stamp but its log ${stamp.log} is gone, rerunning it`);
-    } else if (stamp.sha === head && sha256(readFileSync(stampedLog)) === stamp.log_raw_sha256 && stamp.rc === 0) {
-      console.log(`gate-all: ${part} reused, stamped rc=0 on this sha (${stamp.secs}s, log ${stamp.log})`);
-      summary.parts.push(stamp);
-      continue;
-    } else {
-      console.log(`gate-all: ${part} stamp is not a green run on this sha with an unchanged log (rc=${stamp.rc}), rerunning it`);
+  let reused = null;
+  if (resume) {
+    const latest = latestStamp(part);
+    if (latest) {
+      const { stamp } = latest;
+      const named = stamp.log ?? null;
+      const stampedLog = named ? join(outDir, named) : null;
+      // Name the condition that failed, one by one: the first version printed "(rc=0)" whether the reason was a changed hash, a
+      // missing log or a different sha, which sends a reader looking in the wrong place.
+      const why = [];
+      if (stamp.sha !== head) why.push(`it ran on ${stamp.sha}`);
+      if (stamp.rc !== 0) why.push(`its rc was ${stamp.rc}`);
+      if (!stampedLog) why.push('it names no log');
+      else if (!existsSync(stampedLog)) why.push(`its log ${named} is gone`);
+      else if (sha256(readFileSync(stampedLog)) !== stamp.log_raw_sha256) why.push(`its log ${named} no longer hashes to the stamp`);
+      if (why.length === 0) reused = latest;
+      else console.log(`gate-all: ${part} rerunning, because ${why.join('; ')}`);
     }
   }
-  if (failedPart) {
-    summary.parts.push({ part, rc: 'skipped', secs: null, log: null, counts: null, log_raw_sha256: null, log_gz_sha256: null, skipped_because: failedPart });
+  if (reused) {
+    console.log(`gate-all: ${part} reused, run ${reused.run} stamped rc=0 on this sha (${reused.stamp.secs}s, log ${reused.stamp.log})`);
+    runs.push(reused.stamp);
     continue;
   }
-  const logPath = nextLogPath(part);
-  const logName = logPath.slice(outDir.length + 1);
+  if (failedPart) {
+    runs.push({ part, run: null, sha: head, branch, rc: 'skipped', secs: null, log: null, counts: null, log_raw_sha256: null, log_gz_sha256: null, skipped_because: failedPart });
+    continue;
+  }
+  const slot = nextRun(part);
+  if (!slot) {
+    console.error(`gate-all: REFUSING to run ${part}: ${outDir} already holds 99 runs of it and this driver never overwrites a log. Move the directory aside first.`);
+    process.exit(2);
+  }
+  const logPath = join(outDir, slot.logName);
   // The head line goes into the log BEFORE the part runs, so a part killed mid-run still leaves a log that names its sha.
-  const header = `part=${part} sha=${head} branch=${branch} driver_sha256=${driverSha} start=${new Date().toISOString()}\n`;
+  const header = `part=${part} run=${slot.run} sha=${head} branch=${branch} driver_sha256=${driverSha} start=${new Date().toISOString()}\n`;
   writeFileSync(logPath, header);
   const t0 = Date.now();
   const run = spawnSync('npm', ['run', '--silent', `gate:${part}`], {
@@ -140,21 +161,27 @@ for (const part of PARTS) {
   const counts = (strip(log).match(/^\s*Tests\s+(.+)$/m) ?? [, '(no Tests line)'])[1].trim();
   const gz = spawnSync('gzip', ['-9', '-c', logPath], { maxBuffer: 256 * 1024 * 1024 });
   const stamp = {
-    part, sha: head, branch, driver_sha256: driverSha, rc: run.status, secs, counts, log: logName,
+    part, run: slot.run, sha: head, branch, driver_sha256: driverSha, rc: run.status, secs, counts, log: slot.logName,
     files: perFile(log), touched_files: Object.fromEntries(Object.entries(perFile(log)).filter(([f]) => touched.includes(f))),
     first_failure: run.status === 0 ? null : firstFailure(log),
     log_raw_sha256: sha256(raw),
     log_gz_sha256: gz.status === 0 ? sha256(gz.stdout) : null,
   };
-  writeFileSync(stampPath, `${JSON.stringify(stamp, null, 2)}\n`);
-  if (gz.status === 0) writeFileSync(join(outDir, `${logName}.gz`), gz.stdout);
-  summary.parts.push(stamp);
-  console.log(`gate-all: ${part} rc=${run.status} ${secs}s ${counts} log=${logName} log_raw_sha256 ${stamp.log_raw_sha256} log_gz_sha256 ${stamp.log_gz_sha256}`);
+  writeFileSync(join(outDir, slot.stampName), `${JSON.stringify(stamp, null, 2)}\n`);
+  if (gz.status === 0) writeFileSync(join(outDir, `${slot.logName}.gz`), gz.stdout);
+  runs.push(stamp);
+  console.log(`gate-all: ${part} rc=${run.status} ${secs}s ${counts} log=${slot.logName} run=${slot.run} log_raw_sha256 ${stamp.log_raw_sha256} log_gz_sha256 ${stamp.log_gz_sha256}`);
   if (run.status !== 0) {
     failedPart = part;
     console.log(`gate-all: ${part} FAILED, first failure line: ${stamp.first_failure ?? '(none matched; read the log)'}`);
   }
 }
+
+// The latest run of each part decides the gate; every run stays in `runs`, so a red-then-green pair is visible in the summary
+// and not only in the directory listing.
+const latestPerPart = PARTS.map((p) => runs.filter((r) => r.part === p).pop()).filter(Boolean);
+summary.runs = runs;
+summary.parts = latestPerPart;
 
 const after = status();
 summary.tree_before = 'clean';
