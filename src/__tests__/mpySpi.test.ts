@@ -90,6 +90,18 @@ spi.write(b"\\x01")`));
     expect(r.sim.join('|')).toMatch(/was created without both sck and mosi, so there is no pad to clock a bit onto and nothing was sent/);
   });
 
+  it('a baudrate is accepted and the bus says plainly that it has no clock', () => {
+    // Almost every MicroPython SPI example sets baudrate, so refusing it would break the common case for a reason the user
+    // cannot act on. Accepting it in silence would be worse: the program would believe it runs at that rate.
+    const r = run(rig(`import machine
+spi = machine.SPI(0, sck=machine.Pin(2), mosi=machine.Pin(3), miso=machine.Pin(4), baudrate=1000000)
+latch = machine.Pin(5, machine.Pin.OUT)
+spi.write(b"\xa5")
+latch.value(1)`));
+    expect(r.bits.sr).toBe(0xa5);
+    expect(r.sim.join('|')).toMatch(/the baudrate \(1000000\) is not modelled: a transfer is atomic here, so there is no SPI clock and the bus runs at no particular speed/);
+  });
+
   it('LSB-first is refused by name rather than clocking the byte in the wrong bit order', () => {
     const r = run(rig(`import machine
 spi = machine.SPI(0, sck=machine.Pin(2), mosi=machine.Pin(3), miso=machine.Pin(4), firstbit=machine.SPI.LSB)
