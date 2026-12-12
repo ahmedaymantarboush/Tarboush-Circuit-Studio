@@ -3158,10 +3158,10 @@
       "severity": "medium",
       "status": "closed",
       "owner": "firmware",
-      "evidence": "src/__tests__/mpySpi.test.ts (5 cases, including the byte reaching a 74HC595 through the pads the program named and read(1) returning the part's own register); src/__tests__/mpyMachineModule.test.ts no longer lists SPI/SoftSPI as unmodelled.",
+      "evidence": "src/__tests__/mpySpi.test.ts",
       "nextStep": "None for the bus. Two limits are named in the code and refused rather than accepted: firstbit=machine.SPI.LSB and bits other than 8 are refused by name, and a non-zero polarity or phase is refused because a transfer is atomic here. If a project needs LSB-first or CPOL/CPHA, that is a new slice with its own case, not a change to this one.",
       "added": "2026-12-12",
-      "closedReason": "Modelled in 72de3dedf: machine.SPI and machine.SoftSPI create a bus whose pins come from the constructor (by keyword or position, through the same mpyArgs path machine.Pin uses), and every byte goes through the existing onSpiByte -> spiTransferByte path, with the engine taking the pads from the caller instead of always using the board's spi_sck/spi_mosi/spi_miso. write, read, readinto, write_readinto, init and deinit are modelled; a bus created without both sck and mosi says so on every transfer."
+      "closedReason": "Modelled in 72de3dedf: machine.SPI and machine.SoftSPI create a bus whose pins come from the constructor (by keyword or position, through the same mpyArgs path machine.Pin uses), and every byte goes through the existing onSpiByte -> spiTransferByte path, with the engine taking the pads from the caller instead of always using the board's spi_sck/spi_mosi/spi_miso. write, read, readinto, write_readinto, init and deinit are modelled; a bus created without both sck and mosi says so on every transfer. The case that proves the wire is the one where read(1) returns the part's own register (60, i.e. 0x3C) rather than 0x00; mpyMachineModule.test.ts no longer lists SPI/SoftSPI as unmodelled classes."
     }
   ]
 }
