@@ -33,14 +33,14 @@ let bad = 0;
 for (const part of PARTS) {
   const stamp = (summary.parts ?? []).find((p) => p.part === part);
   if (!stamp) { console.error(`check-gate-log: ${part} has no stamp in ${summaryPath}`); bad++; continue; }
-  const logPath = join(dir, `${part}.log`);
-  const gzPath = join(dir, `${part}.log.gz`);
-  if (!existsSync(logPath)) { console.error(`check-gate-log: ${part} has a stamp but no log`); bad++; continue; }
+  const logPath = join(dir, stamp.log ?? `${part}.log`);
+  const gzPath = `${logPath}.gz`;
+  if (!existsSync(logPath)) { console.error(`check-gate-log: ${part} has a stamp naming ${stamp.log ?? `${part}.log`}, which is not there`); bad++; continue; }
   const rawOk = sha256(readFileSync(logPath)) === stamp.log_raw_sha256;
   const gzOk = !stamp.log_gz_sha256 || (existsSync(gzPath) && sha256(readFileSync(gzPath)) === stamp.log_gz_sha256);
   const headOk = (readFileSync(logPath, 'utf8').split('\n')[0] ?? '').includes(`sha=${summary.sha}`);
   if (!rawOk || !gzOk || !headOk) { console.error(`check-gate-log: ${part} log does not match its stamp (raw ${rawOk ? 'ok' : 'CHANGED'}, gz ${gzOk ? 'ok' : 'CHANGED'}, head names the sha: ${headOk ? 'yes' : 'NO'})`); bad++; continue; }
-  console.log(`check-gate-log: ${part} rc=${stamp.rc} ${stamp.secs}s ${stamp.counts ?? ''} raw ${stamp.log_raw_sha256.slice(0, 12)} gz ${(stamp.log_gz_sha256 ?? '').slice(0, 12)}`);
+  console.log(`check-gate-log: ${part} rc=${stamp.rc} ${stamp.secs}s ${stamp.counts ?? ''} ${stamp.log ?? ''} raw ${stamp.log_raw_sha256.slice(0, 12)} gz ${(stamp.log_gz_sha256 ?? '').slice(0, 12)}`);
   if (stamp.rc !== 0) bad++;
 }
 if (bad) { console.error(`check-gate-log: ${want} is NOT a clean gate: ${bad} problem(s) above`); process.exit(1); }

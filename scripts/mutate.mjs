@@ -85,7 +85,9 @@ const out = `${run.stdout ?? ''}\n${run.stderr ?? ''}`;
 // log a human reads is the one this prints.
 const failed = [...out.matchAll(/^\s*×\s+(.+?)\s+\d+ms\s*$/gm)].map((m) => m[1].trim());
 const summary = (out.match(/^\s*Tests\s+(.+)$/m) ?? [, '(no Tests line in the output)'])[1].trim();
-const ranAny = /^\s*Tests\s+/m.test(out);
+// Vitest prints "Tests  no tests" when a file cannot even load, so a mutation that breaks the build would otherwise read as a
+// survivor with no case seeing it. Only a run that reported a number counts as a run.
+const ranAny = /^\s*Tests\s+\d/m.test(out);
 
 console.log(`mutate: ${label ?? patch}`);
 console.log(`mutate: touched ${touched.join(', ') || '(none reported)'}`);
@@ -93,7 +95,7 @@ console.log(`mutate: vitest rc=${run.status} ${summary}`);
 if (failed.length) for (const f of failed) console.log(`mutate: FAILED ${f}`);
 
 if (!ranAny) {
-  console.error('mutate: the run produced no test counts at all, so "no test failed" would be a guess about a run that did not happen');
+  console.error('mutate: the run produced no test counts at all (vitest prints "Tests  no tests" when a file cannot load), so "no test failed" would be a guess about a run that did not happen: this is exit 2, not a survivor');
   process.exit(2);
 }
 if (failed.length === 0) {

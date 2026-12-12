@@ -90,23 +90,41 @@ console.log(`gate-all: preflight: node, npm, git and cargo all resolve; cargo ${
 
 const summary = { sha: head, branch, driver_sha256: driverSha, started_at: new Date().toISOString(), parts: [], touched };
 let failedPart = null;
+// One log per part per run, never one per part per sha. A red run followed by a green one on the same sha is the case item 2
+// exists for, and the first version of this driver made it unrepresentable: it wrote <part>.log every time, so the green
+// re-run overwrote the red one and the red evidence was gone. A run that finds <part>.log taken writes <part>.run2.log, then
+// <part>.run3.log, and the stamp names the file it refers to.
+const nextLogPath = (part) => {
+  const first = join(outDir, `${part}.log`);
+  if (!existsSync(first)) return first;
+  for (let n = 2; n < 100; n++) {
+    const next = join(outDir, `${part}.run${n}.log`);
+    if (!existsSync(next)) return next;
+  }
+  throw new Error(`gate-all: ${part} already has 99 logs under ${outDir}; refusing to overwrite any of them`);
+};
+
 for (const part of PARTS) {
-  const logPath = join(outDir, `${part}.log`);
   const stampPath = join(outDir, `${part}.stamp.json`);
-  if (resume && existsSync(stampPath) && existsSync(logPath)) {
+  if (resume && existsSync(stampPath)) {
     const stamp = JSON.parse(readFileSync(stampPath, 'utf8'));
-    const sameLog = sha256(readFileSync(logPath)) === stamp.log_raw_sha256;
-    if (stamp.sha === head && sameLog && stamp.rc === 0) {
-      console.log(`gate-all: ${part} reused, stamped rc=0 on this sha (${stamp.secs}s)`);
+    const stampedLog = join(outDir, stamp.log ?? `${part}.log`);
+    if (!existsSync(stampedLog)) {
+      console.log(`gate-all: ${part} has a stamp but its log ${stamp.log} is gone, rerunning it`);
+    } else if (stamp.sha === head && sha256(readFileSync(stampedLog)) === stamp.log_raw_sha256 && stamp.rc === 0) {
+      console.log(`gate-all: ${part} reused, stamped rc=0 on this sha (${stamp.secs}s, log ${stamp.log})`);
       summary.parts.push(stamp);
       continue;
+    } else {
+      console.log(`gate-all: ${part} stamp is not a green run on this sha with an unchanged log (rc=${stamp.rc}), rerunning it`);
     }
-    console.log(`gate-all: ${part} stamp does not match this sha or its log changed, rerunning it`);
   }
   if (failedPart) {
-    summary.parts.push({ part, rc: 'skipped', skipped_because: failedPart });
+    summary.parts.push({ part, rc: 'skipped', secs: null, log: null, counts: null, log_raw_sha256: null, log_gz_sha256: null, skipped_because: failedPart });
     continue;
   }
+  const logPath = nextLogPath(part);
+  const logName = logPath.slice(outDir.length + 1);
   // The head line goes into the log BEFORE the part runs, so a part killed mid-run still leaves a log that names its sha.
   const header = `part=${part} sha=${head} branch=${branch} driver_sha256=${driverSha} start=${new Date().toISOString()}\n`;
   writeFileSync(logPath, header);
@@ -122,16 +140,16 @@ for (const part of PARTS) {
   const counts = (strip(log).match(/^\s*Tests\s+(.+)$/m) ?? [, '(no Tests line)'])[1].trim();
   const gz = spawnSync('gzip', ['-9', '-c', logPath], { maxBuffer: 256 * 1024 * 1024 });
   const stamp = {
-    part, sha: head, branch, driver_sha256: driverSha, rc: run.status, secs, counts,
+    part, sha: head, branch, driver_sha256: driverSha, rc: run.status, secs, counts, log: logName,
     files: perFile(log), touched_files: Object.fromEntries(Object.entries(perFile(log)).filter(([f]) => touched.includes(f))),
     first_failure: run.status === 0 ? null : firstFailure(log),
     log_raw_sha256: sha256(raw),
     log_gz_sha256: gz.status === 0 ? sha256(gz.stdout) : null,
   };
   writeFileSync(stampPath, `${JSON.stringify(stamp, null, 2)}\n`);
-  if (gz.status === 0) writeFileSync(join(outDir, `${part}.log.gz`), gz.stdout);
+  if (gz.status === 0) writeFileSync(join(outDir, `${logName}.gz`), gz.stdout);
   summary.parts.push(stamp);
-  console.log(`gate-all: ${part} rc=${run.status} ${secs}s ${counts} log_raw_sha256 ${stamp.log_raw_sha256} log_gz_sha256 ${stamp.log_gz_sha256}`);
+  console.log(`gate-all: ${part} rc=${run.status} ${secs}s ${counts} log=${logName} log_raw_sha256 ${stamp.log_raw_sha256} log_gz_sha256 ${stamp.log_gz_sha256}`);
   if (run.status !== 0) {
     failedPart = part;
     console.log(`gate-all: ${part} FAILED, first failure line: ${stamp.first_failure ?? '(none matched; read the log)'}`);
