@@ -3150,6 +3150,18 @@
       "evidence": "src/__tests__/bridgeHardening.test.ts",
       "nextStep": "Record which end the socket saw - a 'close' with hadError, or the code the error listener receives - and assert it, so the case says the bridge reset the socket rather than only that it ended, and so the listener cannot hide a change in how the bridge ends the connection.",
       "added": "2026-12-12"
+    },
+    {
+      "id": "fw-mpy-machine-spi-not-modelled",
+      "area": "firmware",
+      "summary": "In the MicroPython simulation machine.SPI and machine.SoftSPI were classes the simulator did not model, so no MicroPython project could drive an SPI part at all. Measured on rp2040-pico-w on 2026-12-12 at develop 4bde4ec46, one run per form: machine.SPI(1, sck=Pin(2), mosi=Pin(3), miso=Pin(4)), machine.SPI(1, Pin(2), Pin(3), Pin(4)) and machine.SoftSPI(sck=Pin(2), mosi=Pin(3), miso=Pin(4)) each returned 0 with the Sim notice \"machine.SPI: not modelled, nothing was created\", and spi.write(b\"\\x01\") on that 0 added \"spi.write() is not implemented\". Loud, not silent, but it meant the whole bus was missing.",
+      "severity": "medium",
+      "status": "closed",
+      "owner": "firmware",
+      "evidence": "src/__tests__/mpySpi.test.ts (5 cases, including the byte reaching a 74HC595 through the pads the program named and read(1) returning the part's own register); src/__tests__/mpyMachineModule.test.ts no longer lists SPI/SoftSPI as unmodelled.",
+      "nextStep": "None for the bus. Two limits are named in the code and refused rather than accepted: firstbit=machine.SPI.LSB and bits other than 8 are refused by name, and a non-zero polarity or phase is refused because a transfer is atomic here. If a project needs LSB-first or CPOL/CPHA, that is a new slice with its own case, not a change to this one.",
+      "added": "2026-12-12",
+      "closedReason": "Modelled in 72de3dedf: machine.SPI and machine.SoftSPI create a bus whose pins come from the constructor (by keyword or position, through the same mpyArgs path machine.Pin uses), and every byte goes through the existing onSpiByte -> spiTransferByte path, with the engine taking the pads from the caller instead of always using the board's spi_sck/spi_mosi/spi_miso. write, read, readinto, write_readinto, init and deinit are modelled; a bus created without both sck and mosi says so on every transfer."
     }
   ]
 }
