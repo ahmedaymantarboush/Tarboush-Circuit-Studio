@@ -187,7 +187,9 @@ describe('the command', () => {
     const early = board.sshCommand('pi');
     expect(early.state).toBe('refused');
     if (early.state !== 'refused') throw new Error('expected a refusal');
-    expect(early.why).toContain('has not reached a login prompt');
+    // The state is checked before anything else, so the sentence names the state it saw.
+    expect(early.why).toContain('not at a login prompt');
+    expect(early.why).toContain('idle');
 
     await board.start();
     await waitFor(() => board.state().state === 'login-prompt');
@@ -219,6 +221,73 @@ describe('the command', () => {
     await board.waitUntilSsh();
     const result = board.sshCommand('');
     expect(result.state).toBe('refused');
+  });
+});
+
+describe('the command after the board is gone', () => {
+  it('a stopped board no longer offers the command', async () => {
+    const record = join(tmpDir(), 'args9.txt');
+    const board = makeBoard(record, async () => ({ state: 'ready', banner: 'SSH-2.0-OpenSSH_9.2' }));
+    await board.start();
+    await waitFor(() => board.state().state === 'login-prompt');
+    await board.waitUntilSsh();
+    expect(board.sshCommand('pi').state).toBe('ok');
+    await board.stop();
+    const after = board.sshCommand('pi');
+    expect(after.state).toBe('refused');
+    if (after.state !== 'refused') throw new Error('expected a refusal');
+    expect(after.why).toContain('exited');
+  });
+
+  it('an early wait does not survive the board reaching a prompt', async () => {
+    const record = join(tmpDir(), 'args10.txt');
+    let asked = 0;
+    const board = makeBoard(record, async () => { asked += 1; return { state: 'ready', banner: 'SSH-2.0-OpenSSH_9.2' }; });
+    // The early wait refuses because the board is idle; that refusal must not be the board's last word.
+    const early = await board.waitUntilSsh();
+    expect(early.state).toBe('refused');
+    await board.start();
+    await waitFor(() => board.state().state === 'login-prompt');
+    const later = await board.waitUntilSsh();
+    expect(later.state).toBe('ready');
+    expect(asked).toBe(1);
+    expect(board.sshCommand('pi')).toEqual({ state: 'ok', command: 'ssh -p 61000 pi@127.0.0.1' });
+  });
+
+  it('says the board is powering off while it is', async () => {
+    const record = join(tmpDir(), 'args11.txt');
+    // A guest that takes its time over the power down, so the state is observable while it happens.
+    const slow = join(tmpDir(), 'qemu-system-aarch64');
+    writeFileSync(
+      slow,
+      '#!/bin/sh\n' +
+        `printf "%s\\n" "$@" > ${record}\n` +
+        'printf "raspberrypi login: "\nread user\nprintf "Password: "\nread pass\nprintf "pi@raspberrypi:~$ "\nread cmd\nsleep 2\nprintf "Power down\\n"\nexit 0\n',
+    );
+    chmodSync(slow, 0o755);
+    const board = createBoardSsh({
+      board: {
+        boardId: 'pi-3',
+        imagePath: makeImage(),
+        credentials: { user: 'pi', password: 'raspberry' },
+        finder: () => ready(slow),
+        powerOffTimeoutMs: 4000,
+        stopTimeoutMs: 300,
+      },
+      forward: FORWARD,
+      waitForSsh: async () => ({ state: 'ready', banner: 'SSH-2.0-OpenSSH_9.2' }),
+    });
+    live.push(board);
+    await board.start();
+    await waitFor(() => board.state().state === 'login-prompt');
+    await board.waitUntilSsh();
+    const stopping = board.stop();
+    await waitFor(() => board.state().state === 'powering-off');
+    const during = board.sshCommand('pi');
+    expect(during.state).toBe('refused');
+    if (during.state !== 'refused') throw new Error('expected a refusal');
+    expect(during.why).toContain('powering off');
+    await stopping;
   });
 });
 

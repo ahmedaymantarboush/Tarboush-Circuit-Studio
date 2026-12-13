@@ -8,6 +8,9 @@
 // Two rules, both about not lying to the caller:
 //   - a port counts as free only when a loopback listener can be bound to it and released again. A probe that cannot tell is not a
 //     pass: an error other than "address in use" comes back as a refusal with the reason, not as a free port.
+//   - a candidate that is not a port at all is refused before anything is bound. `listen({port: 0})` asks the operating system for
+//     any free port, so a probe of 0 would answer about a port it picked rather than about 0, and a negative or oversized number throws
+//     out of `listen` instead of coming back as an answer.
 //   - the search is bounded. A full range is a sentence naming how many ports were tried, never a silent wait or a port that was
 //     never checked.
 //
@@ -27,7 +30,15 @@ export type PickResult =
  * Bind loopback on a port and release it at once. A port already in use comes back `free: false` with the reason; any other error
  * comes back as a refusal too, because "we could not tell" must never be read as "it is free".
  */
+/** A port this file will bind: a whole number in 1-65535. */
+function isPort(port: number): boolean {
+  return Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
 export function loopbackIsFree(port: number): Promise<{ free: true } | { free: false; why: string }> {
+  if (!isPort(port)) {
+    return Promise.resolve({ free: false, why: `Port ${port} is not a port (a port is a whole number from 1 to 65535).` });
+  }
   return new Promise((resolve) => {
     const server = createServer();
     server.once('error', (error: NodeJS.ErrnoException) => {
@@ -54,6 +65,8 @@ export async function pickBindablePort(candidates: number[], probe: PortProbe = 
   for (const port of candidates) {
     if (tried.length >= maxAttempts) break;
     tried.push(port);
+    // Refused here as well as in the probe, so an injected probe cannot turn a number that is not a port into a lease.
+    if (!isPort(port)) continue;
     const result = await probe(port);
     if (result.free) return { ok: true, port, tried };
   }

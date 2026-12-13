@@ -5,7 +5,8 @@
 //   - the forward's arguments are added to the boot command line, not to a running one;
 //   - the ssh command is only offered once the board is at a login prompt and the guest's sshd has answered, because a command that
 //     fails with "connection refused" while the app says the board is running is the failure this exists to prevent;
-//   - asking for the ssh command before that is a refusal with a sentence, not a command that might work.
+//   - asking for the ssh command before that is a refusal with a sentence, not a command that might work, and the state is checked on
+//     every call so a command is never offered for a board that has since stopped.
 //
 // The forward's arguments and the readiness probe arrive as inputs. That is on purpose: ssh.ts and sshReady.ts are in review, and this
 // file must not depend on unreviewed code to be reviewable itself. When they land, the caller passes `sshForward(...)` and
@@ -63,29 +64,43 @@ export function createBoardSsh(options: BoardSshOptions): BoardSsh {
   let readiness: SshReadiness | undefined;
   let waiting: Promise<SshReadiness> | undefined;
 
+  /** Forget what the probe said. Called whenever the board moves to a state where that answer no longer describes it. */
+  const forgetReadiness = () => {
+    readiness = undefined;
+    waiting = undefined;
+  };
+
   const sshCommand = (user: string): SshCommandResult => {
     if (!user) return { state: 'refused', why: 'The command needs the user to log in as.' };
-    if (session.state().state !== 'login-prompt' && session.state().state !== 'powering-off' && !readiness) {
+    // The state comes first, on every call, because a readiness answer describes the board only while it is still at a prompt: after
+    // the board has stopped, that same answer would hand out a command for a port nothing is listening on.
+    const current = session.state();
+    if (current.state === 'powering-off') {
+      return { state: 'refused', why: 'The board is powering off, so it will not answer. Start it again to get a command.' };
+    }
+    if (current.state !== 'login-prompt') {
+      forgetReadiness();
       return {
         state: 'refused',
-        why: 'The board has not reached a login prompt yet, so there is nothing to log in to.',
+        why: `The board is not at a login prompt (it is ${current.state}), so there is nothing to log in to.`,
       };
     }
-    if (!readiness) return { state: 'refused', why: 'The board is up, but its SSH server has not answered yet.' };
+    if (!readiness) return { state: 'refused', why: 'The board is at a login prompt, but its SSH server has not answered yet.' };
     if (readiness.state !== 'ready') return { state: 'refused', why: readiness.why };
     return { state: 'ok', command: `ssh -p ${options.forward.hostPort} ${user}@${options.forward.hostAddress}` };
   };
 
   const waitUntilSsh = (): Promise<SshReadiness> => {
+    const state = session.state();
+    if (state.state !== 'login-prompt') {
+      // Not remembered: the board may still reach a prompt, so an early wait is an answer about now, not the board's last word.
+      forgetReadiness();
+      return Promise.resolve({
+        state: 'refused',
+        why: `The board is not at a login prompt (it is ${state.state}), so waiting for SSH would wait for something that cannot answer.`,
+      });
+    }
     waiting ??= (async () => {
-      const state = session.state();
-      if (state.state !== 'login-prompt') {
-        readiness = {
-          state: 'refused',
-          why: `The board is not at a login prompt (it is ${state.state}), so waiting for SSH would wait for something that cannot answer.`,
-        };
-        return readiness;
-      }
       readiness = await options.waitForSsh(options.forward.hostPort);
       return readiness;
     })();
@@ -93,13 +108,21 @@ export function createBoardSsh(options: BoardSshOptions): BoardSsh {
   };
 
   return {
-    start: () => session.start(),
+    start: async () => {
+      // A new run invalidates any answer measured against the previous one.
+      forgetReadiness();
+      return session.start();
+    },
     state: () => session.state(),
     lines: () => session.lines(),
     write: (line) => session.write(line),
     waitUntilSsh,
     sshCommand,
-    stop: () => session.stop(),
+    stop: async () => {
+      const stopped = await session.stop();
+      forgetReadiness();
+      return stopped;
+    },
     pid: () => session.pid(),
   };
 }

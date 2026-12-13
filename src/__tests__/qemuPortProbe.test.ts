@@ -43,6 +43,29 @@ describe('checking one port', () => {
   });
 });
 
+describe('candidates that are not ports', () => {
+  it('refuses 0 instead of binding an ephemeral port', async () => {
+    // loopbackIsFree(0) binds a port the operating system chooses, so "port 0 is free" is not a fact about port 0.
+    const result = await loopbackIsFree(0);
+    expect(result.free).toBe(false);
+    if (!result.free) expect(result.why).toContain('not a port');
+  });
+
+  it('refuses a candidate outside 1-65535 without throwing', async () => {
+    for (const port of [-1, 65536, 70000, 22.5]) {
+      const result = await loopbackIsFree(port);
+      expect(result.free).toBe(false);
+      if (!result.free) expect(result.why).toContain('not a port');
+    }
+    // And through the picker: a bad candidate is skipped and the good one is taken, never an exception.
+    const picked = await pickBindablePort([0, 70000, 61000], async (port): Promise<{ free: true } | { free: false; why: string }> =>
+      port === 61000 ? { free: true } : { free: false, why: `Port ${port} is in use.` },
+    );
+    expect(picked.ok).toBe(true);
+    if (picked.ok) expect(picked.port).toBe(61000);
+  });
+});
+
 describe('picking the first port that can really be bound', () => {
   it('skips a port another program holds and takes the next one', async () => {
     const taken = await occupy();
