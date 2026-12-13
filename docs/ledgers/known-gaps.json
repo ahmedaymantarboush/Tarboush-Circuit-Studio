@@ -3173,6 +3173,17 @@
       "evidence": "src/simulation/esp32sim/asyncRunner.ts",
       "nextStep": "give the pending-push map a deadline and emit the unconfirmed note when it passes, with a case that stops a fake runner answering",
       "added": "2026-12-13"
+    },
+    {
+      "id": "esp32c3-engine-refuses-drom-images",
+      "area": "mcu",
+      "summary": "Every real ESP-IDF ESP32-C3 app image carries a data (DROM) segment for its string literals, and the esp32sim engine refuses any image with one, because in its model the C3's data and instruction buses share one MMU table. So the C3 path only ever boots images built without DROM: the C3 boards in the shipped examples are not running stock ESP-IDF images, and an example cannot be copied as a template for a real build. Measured on 13 Dec with the engine's own public c3-hello_world.bin (chip id 5, 6 segments, 137104 bytes), which is refused at segment 0x3c010020.",
+      "severity": "high",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/simulation/esp32sim/mergedImage.ts",
+      "nextStep": "give the engine separate MMU tables for the data and instruction buses (an engine patch series, not a slice), then boot the shipped c3-hello_world.bin as the case that proves it; until then the refusal sentence says what the limit means and what would run",
+      "added": "2026-12-13"
     }
   ]
 }
