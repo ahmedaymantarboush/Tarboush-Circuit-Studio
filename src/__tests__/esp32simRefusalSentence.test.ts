@@ -77,7 +77,7 @@ describe('the refusal reason survives to the sentence a person reads', () => {
     const callbacks: any = { onRadioEvent: () => undefined, onSerialOut: () => undefined, onProtocolEvent: (e: any) => events.push(e) };
     const factory = makeEsp32simFactory({ createPrimary: () => { throw new Error('the pool must not be reached'); }, createFallback: () => ({ engineName: 'built-in', step() {}, getPinDrives: () => ({}), getDebugSnapshot: () => ({}), dispose() {} }) as any });
     const runner = factory(board(REAL), getBoardDefinition('esp32-c3'), callbacks);
-    expect(String(runner.engineName)).toContain('built-in'); // C3 falls back and says so; a ROM kind would stop instead
+    expect(String(runner?.engineName ?? '')).toContain('built-in'); // C3 falls back and says so; a ROM kind would stop instead
     const n = events.find((e) => e.bus === 'Sim') ?? {};
     expect(String(n.summary)).toContain('the firmware image was refused');
     expect(String(n.detail)).toContain('data (DROM) segment');
