@@ -30,6 +30,26 @@ function run(kind: string, body: string) {
 }
 const byKind = (k: string) => MCU_CATALOG.find((b) => b.kind === k)!;
 
+// B on eff8b50d3: the read path and the object-print path only asserted the prefix before the sentence, so the clause
+// that says what does drive the radio could be reverted in both and every case stayed green. This loops the three homes
+// of the notice - a call, a read and printing the object - and holds each one to the same pair.
+describe('every home of the Wi-Fi notice carries the clause, not just the call', () => {
+  const PROGRAMS: Array<[string, string, RegExp]> = [
+    ['call', 'w.isconnected()', /network\.WLAN\.isconnected\(\): Wi-Fi in MicroPython is not wired/],
+    ['read', 'w.status', /network\.WLAN\(STA_IF\)\.status: reading it returned 0/],
+    ['show', 'w', /printing the WLAN object shows <WLAN object>/],
+  ];
+  it('the Pico W notice says what does drive the radio, in all three homes, and never that Wi-Fi is unmodelled', () => {
+    for (const [how, body, prefix] of PROGRAMS) {
+      const r = run(PICO_W, `import network\nw = network.WLAN(network.STA_IF)\nprint(${body})`);
+      const joined = r.notices.map((n) => `${n.summary} ${n.detail}`).join(' | ');
+      expect(joined, `${how}: the notice is there`).toMatch(prefix);
+      expect(joined, `${how}: the clause says what does drive it`).toMatch(/Arduino sketches drive it against simulated access points/);
+      expect(joined, `${how}: never that Wi-Fi is unmodelled`).not.toMatch(/does not model Wi-Fi/);
+    }
+  });
+});
+
 describe('the Wi-Fi notice names the radio', () => {
   it('Pico W: isconnected() says Wi-Fi and names the CYW43439, not "did nothing"', () => {
     const r = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint(w.isconnected())');
