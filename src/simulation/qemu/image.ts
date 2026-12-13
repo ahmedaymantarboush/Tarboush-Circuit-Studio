@@ -134,14 +134,29 @@ export function parseFatBootSector(sector: Buffer): FatBootSector | { why: strin
 }
 
 /**
- * The names in one directory block, in order. Skips deleted entries, the long-file-name entries that precede a name (attribute
- * 0x0F), volume labels (0x08) and the two dot entries. Stops at the entry that marks the end of the directory.
+ * The names in one directory block, and whether the block held the end-of-directory marker.
+ *
+ * The marker (a first byte of 0x00) ends the whole directory, not the block, and FAT allows it to appear part way through a cluster
+ * after entries have been deleted. A reader that only checks the first entry of each cluster keeps walking into clusters that are no
+ * longer part of the directory, and reports stale names as if they were there.
  */
-export function parseDirectoryEntries(buffer: Buffer): string[] {
+export interface DirectoryBlock {
+  names: string[];
+  /** True when a 0x00 entry ended the directory inside this block. */
+  ended: boolean;
+}
+
+/** The names in one directory block, in order. Skips deleted entries, the long-file-name entries that precede a name (attribute
+ * 0x0F), volume labels (0x08) and the two dot entries. Stops at the entry that marks the end of the directory. */
+export function parseDirectoryBlock(buffer: Buffer): DirectoryBlock {
   const names: string[] = [];
+  let ended = false;
   for (let at = 0; at + 32 <= buffer.length; at += 32) {
     const first = buffer[at];
-    if (first === 0x00) break;
+    if (first === 0x00) {
+      ended = true;
+      break;
+    }
     if (first === 0xe5) continue;
     const attributes = buffer[at + 11];
     if (attributes === 0x0f) continue;
@@ -151,7 +166,12 @@ export function parseDirectoryEntries(buffer: Buffer): string[] {
     if (base === '.' || base === '..') continue;
     names.push((ext ? `${base}.${ext}` : base).toLowerCase());
   }
-  return names;
+  return { names, ended };
+}
+
+/** The names in one directory block. A thin wrapper over `parseDirectoryBlock` for callers that do not need the marker. */
+export function parseDirectoryEntries(buffer: Buffer): string[] {
+  return parseDirectoryBlock(buffer).names;
 }
 
 /** Read `length` bytes at `offset`, or fewer when the file ends first. */
@@ -193,9 +213,10 @@ export function readRootDirectory(fd: number, partitionOffset: number, partition
     if (offset + clusterBytes > partitionOffset + partitionSize) break;
     const block = readAt(fd, offset, clusterBytes);
     if (block.length < 32) break;
-    names.push(...parseDirectoryEntries(block));
-    // The end-of-directory marker is the first zero byte of the first entry; a full cluster means the chain continues.
-    if (block.length < clusterBytes || block[0] === 0x00) break;
+    const parsed = parseDirectoryBlock(block);
+    names.push(...parsed.names);
+    // The marker ends the directory wherever it falls in the cluster; a full cluster without one means the chain continues.
+    if (parsed.ended || block.length < clusterBytes) break;
     const at = cluster * 4;
     if (at + 4 > fat.length) break;
     const next = fat.readUInt32LE(at) & 0x0fffffff;
