@@ -54,7 +54,7 @@ export interface BoardRunner extends Partial<Monitorable> {
   step(dtMs: number): void;
   getPinDrives(): Record<string, McuPinDriveState>;
   getDebugSnapshot(): CpuDebugSnapshot;
-  sendSerialRx?(text: string): void;
+  sendSerialRx?(text: string): number | undefined;
   /** Text into one UART port's RX queue (0 = console), returning how many characters were queued: the queue is bounded
       and the rest are lost, so a caller reports the count it got back, never the count it offered. */
   sendUartRx?(port: number, text: string): number;
@@ -341,10 +341,15 @@ export class Avr8HexRunner implements BoardRunner {
     }
   }
 
-  public sendSerialRx(text: string): void {
+  /** Characters into the AVR's USART receiver, returning how many it kept. avr8js answers per byte - false when the
+      receiver is busy or disabled, undefined when it takes the byte - and the old version threw that answer away, so the
+      count a line could report was unknown when it was only unread. */
+  public sendSerialRx(text: string): number {
+    let kept = 0;
     for (let i = 0; i < text.length; i++) {
-      this.usart.writeByte(text.charCodeAt(i), true);
+      if (this.usart.writeByte(text.charCodeAt(i), true) !== false) kept++;
     }
+    return kept;
   }
 
   public getPinDrives(): Record<string, McuPinDriveState> {

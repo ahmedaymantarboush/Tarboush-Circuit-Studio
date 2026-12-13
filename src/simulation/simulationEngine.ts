@@ -957,10 +957,11 @@ export class SimulationEngine {
         }
         const rxPad = consoleRxPad(def);
         if (runner.sendSerialRx && rxPad && rxPad.id === pad.id) {
-          runner.sendSerialRx(text);
-          // The AVR path hands characters to the emulator's USART receiver, which reports nothing back: the line says how
-          // many were handed over and says the count it kept is unknown, rather than calling that number a delivery.
-          this.uartNote(target.id, key, `${sourceBoardId} -> ${target.id} ${pad.id} RX queue`, `Handed ${text.length} characters to ${target.id}'s console UART receiver at ${baud} baud, unconfirmed: this board's engine has no pin-level RX hook and its USART receiver reports how many it kept, so that count is unknown.`, text.length);
+          // The AVR path hands characters to the emulator's USART receiver, which answers per character: the line reads
+          // that answer and reports what the receiver kept, the same shape as the pin-level push one path over.
+          const kept = runner.sendSerialRx(text) ?? text.length;
+          if (kept >= text.length) this.uartNote(target.id, key, `${sourceBoardId} -> ${target.id} ${pad.id} RX queue`, `Queued ${kept} of ${text.length} characters into ${target.id}'s console UART receiver at ${baud} baud (this board's engine has no pin-level RX hook, so the receiver's own answer is the count).`, text.length);
+          else this.uartNote(target.id, `${key}:short`, `${sourceBoardId} -> ${target.id} ${pad.id} RX queue short`, `Queued ${kept} of ${text.length} characters into ${target.id}'s console UART receiver at ${baud} baud: ${text.length - kept} lost (receiver busy or disabled).`, text.length - kept);
           continue;
         }
         undelivered(`this board's engine has no RX path to that pin`);

@@ -5013,8 +5013,8 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     return ports;
   }
 
-  public sendSerialRx(text: string): void {
-    this.sendUartRx(0, text);
+  public sendSerialRx(text: string): number {
+    return this.sendUartRx(0, text);
   }
   /** Bytes into one UART's RX queue (0 monitor, 1 Serial1, 2 Serial2). Bounded: bytes past SERIAL_BUF are dropped like a
       full FIFO, and the count returned is what was queued, so a caller can say how many were lost instead of asserting
@@ -9929,11 +9929,16 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
       case 'HAL_UART_Transmit': {
         const text = String(args[1] ?? '');
         this.callbacks.onSerialOut(text);
+        // The line counts in the unit the wire carries. text.length is characters, and calling that "bytes" is wrong by
+        // the UTF-8 ratio the moment the program prints Arabic or an accent (reviewer B, 13 Dec). The byte count is the
+        // UTF-8 encoding of what was handed to the console, and the character count is kept beside it so a reader can see
+        // both numbers rather than one mislabelled one.
+        const bytes = new TextEncoder().encode(text).length;
         this.callbacks.onProtocolEvent({
           bus: 'UART',
           boardId: this.board.id,
           summary: `HAL_UART_Transmit (${text.trim()})`,
-          detail: `${text.length} bytes`,
+          detail: `${bytes} bytes (${text.length} character${text.length === 1 ? '' : 's'}) handed to the console UART`,
         });
         return 0;
       }
