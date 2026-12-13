@@ -3240,6 +3240,39 @@
       "evidence": "docs/notes/sdkconfig-panel-reads.md",
       "nextStep": "If the product gains an ESP-IDF compile path, revisit: Wi-Fi and BLE could refuse esp_wifi_init when the project has them off, and the log level could filter ESP_LOG output. Until then the honest line is the fix, not an invented effect.",
       "added": "2026-12-14"
+    },
+    {
+      "id": "tooling-gate-log-citation",
+      "area": "tooling",
+      "summary": "The two gate scripts and the checker are cited three different ways and only one citation per script is right. `npm run gate` prints the plan and a verdict and writes no log files at all, so a green line quoted from it cannot be re-read later; `npm run gate:all -- --sha <sha>` is the one that writes the per-part logs, their stamps and summary.json under .cache/gate/<sha>/; and `node scripts/check-gate-log.mjs <sha>` takes the sha as a positional argument, so passing --sha makes it report that the sha is not a commit in this tree.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "tooling",
+      "evidence": "package.json",
+      "nextStep": "Two red gates today came from this: a pack cited a gate as having run when only the printing script had been invoked, and a checker run was reported as a failure of the sha when the flag form was wrong. Until the scripts are renamed or one of them is made to accept both forms, quote the invocation with its arguments: `npm run gate:all -- --sha <sha>` for the logs, `node scripts/check-gate-log.mjs <sha>` for the check.",
+      "added": "2026-12-13"
+    },
+    {
+      "id": "ui-chip-description-english",
+      "area": "ui",
+      "summary": "The custom chip builder writes a saved chip's description in English regardless of the app's language: it is the part's stored data, editable afterwards in the component editor, so translating it at save time would bake the saver's language into the part. The cost is that an Arabic user sees an English sentence about their own chip in the picker until they edit it, and an Arabic search over the catalog will not match it.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/components/CustomChipModal.tsx",
+      "nextStep": "Decide when catalog search grows an Arabic index: either translate the description at edit time only, so a person's own words stay theirs, or keep descriptions as written and give the search a translated synonym layer instead of touching stored data.",
+      "added": "2026-12-13"
+    },
+    {
+      "id": "ui-placeholder-alignment-render-evidence",
+      "area": "ui",
+      "summary": "The rule that aligns an Arabic placeholder inside a .mono field (.mono.ph-ar::placeholder in src/index.css) has no case behind it: jsdom has no placeholder geometry, so deleting the whole rule leaves every case green. The evidence that it works is a pair of headless renders, with the rule and without it, which live with the reviewer's verdict on 7518216e2 rather than in this tree.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/index.css",
+      "nextStep": "Treat the pair of renders as the standing evidence and keep it filed with the verdict on 7518216e2. If either the IoT gateway or the custom chip dialog is ever re-shot, that shot replaces the pair and this row is dropped rather than left pointing at an old record.",
+      "added": "2026-12-13"
     }
   ]
 }
