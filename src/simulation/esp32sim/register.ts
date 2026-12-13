@@ -15,6 +15,15 @@ import { tupleFor } from './engineKinds';
 /** Fallback pin list for a kind with no row: the C3 list without GPIO12 to GPIO17 (SPI flash lines, ESP32-C3 datasheet pin table). */
 export const C3_PINS: number[] = [...Array.from({ length: 12 }, (_, i) => i), 18, 19, 20, 21];
 
+/** The sentence a board gets when the pool handed it no worker: the one cause the pool reported, or the sentence that says
+    the pool reported none at all (which is a pool bug, not a board fault). Exported because the seam between a refusal and the
+    words a person reads is exactly where a reason goes missing, and it gets its own case. */
+export function noWorkerSentence(boardId: string, refusal: WorkerRefusal | null, live: number, max: number): string {
+  return refusal
+    ? describeWorkerRefusal(boardId, refusal, live, max)
+    : `board ${boardId} got no esp32sim worker, and the pool gave no reason (this is a bug in the pool)`;
+}
+
 /** The ROM calls are optional: an older desktop has none, and a binary-mode board of that chip is then STOPPED (design section 4), never the built-in executor. */
 export interface Esp32simBridge { status(): Promise<unknown>; engine(): Promise<unknown>; romS3?(): Promise<unknown>; romClassic?(): Promise<unknown> }
 export interface ActivateDeps {
@@ -80,9 +89,7 @@ export async function activateEsp32sim(d: ActivateDeps): Promise<Activation> {
     createPrimary: (board, def, app, callbacks) => {
       lastRefusal = null;
       const r = pool(board, def, app, callbacks.onSerialOut);
-      if (!r) throw new Error(lastRefusal
-        ? describeWorkerRefusal(board.id, lastRefusal, d.slots.live(), d.slots.max)
-        : `board ${board.id} got no esp32sim worker, and the pool gave no reason (this is a bug in the pool)`);
+      if (!r) throw new Error(noWorkerSentence(board.id, lastRefusal, d.slots.live(), d.slots.max));
       return r as unknown as PrimaryRunner;
     },
     createFallback: d.createFallback,
