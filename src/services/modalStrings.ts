@@ -110,6 +110,12 @@ export const PKEN = {
   bkNotAvailable: 'The local studio backend is not available in this build (start the app with `npm start` or the desktop app).',
   bkNotReachable: 'The local studio backend is not reachable.',
   bkError: 'Backend error {0}',
+  prpLabel: 'Label',
+  prpRotation: 'Rotation',
+  prpRotate90: 'Rotate 90°',
+  prpNoProps: 'This part has no adjustable simulation properties.',
+  prpLiveSim: 'Live simulation',
+  prpEditDefinition: 'Edit definition',
 };
 
 export type PKKey = keyof typeof PKEN;
@@ -213,6 +219,12 @@ export const PKAR: Record<PKKey, string> = {
   bkNotAvailable: `الخدمة المحلية للاستوديو مش موجودة في النسخة دي (شغّل البرنامج بـ ${L('npm start')} أو تطبيق الديسكتوب).`,
   bkNotReachable: 'الخدمة المحلية للاستوديو مش متاحة دلوقتي.',
   bkError: 'خطأ من الخدمة {0}',
+  prpLabel: 'الاسم',
+  prpRotation: 'الدوران',
+  prpRotate90: 'لُف 90°',
+  prpNoProps: 'القطعة دي ملهاش خصائص محاكاة تتظبط.',
+  prpLiveSim: 'محاكاة حيّة',
+  prpEditDefinition: 'عدّل التعريف',
 };
 
 export const PKMSA: Record<PKKey, string> = {
@@ -314,6 +326,12 @@ export const PKMSA: Record<PKKey, string> = {
   bkNotAvailable: `الخدمة المحلية للاستوديو غير متاحة في هذه النسخة (شغّل البرنامج بـ ${L('npm start')} أو تطبيق سطح المكتب).`,
   bkNotReachable: 'الخدمة المحلية للاستوديو غير قابلة للوصول.',
   bkError: 'خطأ من الخدمة {0}',
+  prpLabel: 'الاسم',
+  prpRotation: 'الدوران',
+  prpRotate90: 'أدر 90°',
+  prpNoProps: 'هذا المكوّن ليس له خصائص محاكاة قابلة للضبط.',
+  prpLiveSim: 'محاكاة حيّة',
+  prpEditDefinition: 'تعديل التعريف',
 };
 
 // The catalog's category values are the keys the app stores; the label is what a person reads.
