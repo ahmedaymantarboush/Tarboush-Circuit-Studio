@@ -10135,7 +10135,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     // the old "network.WLAN(STA_IF)(): ... so it returned 0" named a call the program never made and a value it never got
     // (reviewer B, block 2 on 3cf0cd75b). A read says it was a read, and keeps the 0 that it really returned.
     if (kind === 'show') {
-      const summary = `${name}: ${how} shows <WLAN object>; Wi-Fi is not modelled on this board`;
+      const summary = `${name}: ${how} shows <WLAN object>; Wi-Fi in MicroPython is not wired to the simulated radio`
       const key = `wifi-show:${summary}`;
       if (!this.unsupportedSeen.has(key)) {
         this.unsupportedSeen.add(key);
@@ -10144,7 +10144,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
           boardId: this.board.id,
           summary,
           detail: this.boardDef.hasWifi
-            ? `${name} needs ${radio}, and this simulator does not model Wi-Fi for MicroPython yet, so the object is shown as <WLAN object> rather than as a JavaScript object.`
+            ? `${name} needs ${radio}. The simulator does have a radio model - Arduino sketches drive it against simulated access points - but the MicroPython network module does not reach it yet, so the object is shown as <WLAN object> rather than as a JavaScript object.`
             : `${name} needs a Wi-Fi radio and ${board} has none (on real hardware import network fails with ImportError on this board), so the object is shown as <WLAN object> rather than as a JavaScript object.`,
         });
       }
@@ -10152,11 +10152,11 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
     }
     if (this.boardDef.hasWifi) {
       if (kind === 'read') return this.libcFail(name,
-        `${name} needs ${radio}, and this simulator does not model Wi-Fi for MicroPython yet, so reading it returned 0 where the board reports the Wi-Fi state`,
-        0, `${name}: reading it returned 0; Wi-Fi is not modelled on this board`);
+        `${name} needs ${radio}. The simulator does have a radio model - Arduino sketches drive it against simulated access points - but the MicroPython network module does not reach it yet, so reading it returned 0 where the board reports the Wi-Fi state`,
+        0, `${name}: reading it returned 0; Wi-Fi in MicroPython is not wired to the simulated radio on this build`);
       return this.libcFail(name,
-        `${name}() needs ${radio}, and this simulator does not model Wi-Fi for MicroPython yet, so it returned 0 where the board reports the Wi-Fi state`,
-        0, `${name}(): Wi-Fi is not modelled on this board, so it returned 0`);
+        `${name}() needs ${radio}. The simulator does have a radio model - Arduino sketches drive it against simulated access points - but the MicroPython network module does not reach it yet, so it returned 0 where the board reports the Wi-Fi state`,
+        0, `${name}(): Wi-Fi in MicroPython is not wired to the simulated radio on this build, so it returned 0`);
     }
     if (kind === 'read') return this.libcFail(name,
       `${name} needs a Wi-Fi radio and ${board} has none: on real hardware import network fails with ImportError on this board, so reading it returned 0 here`,

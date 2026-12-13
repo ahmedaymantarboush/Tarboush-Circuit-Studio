@@ -35,9 +35,13 @@ describe('the Wi-Fi notice names the radio', () => {
     const r = run(PICO_W, 'import network\nw = network.WLAN(network.STA_IF)\nprint(w.isconnected())');
     expect(r.out).toEqual(['0']);
     const joined = r.notices.map((n) => `${n.summary} ${n.detail}`).join(' | ');
-    expect(joined).toMatch(/network\.WLAN\.isconnected\(\): Wi-Fi is not modelled on this board, so it returned 0/);
+    expect(joined).toMatch(/network\.WLAN\.isconnected\(\): Wi-Fi in MicroPython is not wired to the simulated radio on this build, so it returned 0/);
     expect(joined).toMatch(/CYW43439/);
     expect(joined).toMatch(/a real Pico W reports|the board reports the Wi-Fi state/);
+    // The notice must not say the simulator has no radio: it has one, and Arduino sketches drive it. What is missing is
+    // the MicroPython module's path to it, and the notice says that instead (main, 13 Dec: the wording overclaimed).
+    expect(joined).toMatch(/Arduino sketches drive it against simulated access points/);
+    expect(joined).not.toMatch(/does not model Wi-Fi/);
   });
 
   it('Pico (no W): the same program says the board has no radio, and what real hardware does', () => {
@@ -64,7 +68,7 @@ describe('the Wi-Fi notice names the radio', () => {
   it('a module function outside WLAN is loud too, and names Wi-Fi', () => {
     const r = run(PICO_W, 'import network\nnetwork.hostname("pico")\nprint("after")');
     expect(r.out).toEqual(['after']);
-    expect(r.notices.map((n) => n.summary).join('|')).toMatch(/network\.hostname\(\): Wi-Fi is not modelled/);
+    expect(r.notices.map((n) => n.summary).join('|')).toMatch(/network\.hostname\(\): Wi-Fi in MicroPython is not wired/);
   });
 
   // Reviewer B, block 1: reading an attribute of the WLAN object printed 0 with nothing on the Sim bus, where the base tree at
@@ -147,7 +151,7 @@ describe('the Wi-Fi notice names the radio', () => {
     expect(out).toEqual([]); // "connected" is never printed: isconnected() is 0 forever
     const notices = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'Sim').map((x) => String(x.summary));
     expect(notices.filter((n) => /isconnected/.test(n))).toHaveLength(1); // said once, not once per turn
-    expect(notices.join('|')).toMatch(/Wi-Fi is not modelled/); // and the one notice names Wi-Fi
+    expect(notices.join('|')).toMatch(/Wi-Fi in MicroPython is not wired/); // and the one notice names Wi-Fi
   });
 
   it('network.STA_IF and AP_IF are the interface numbers MicroPython uses (0 and 1)', () => {
@@ -160,7 +164,7 @@ describe('the Wi-Fi notice names the radio', () => {
     const r = run('esp32-s3', 'import network\nw = network.WLAN(network.STA_IF)\nprint(w.isconnected())');
     expect(r.out).toEqual(['0']);
     const joined = r.notices.map((n) => `${n.summary} ${n.detail}`).join(' | ');
-    expect(joined).toMatch(/Wi-Fi is not modelled on this board/);
+    expect(joined).toMatch(/Wi-Fi in MicroPython is not wired to the simulated radio/);
     expect(joined).toMatch(/Wi-Fi radio/);
     expect(joined).not.toMatch(/has no Wi-Fi radio/);
   });
