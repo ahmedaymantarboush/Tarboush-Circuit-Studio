@@ -77,6 +77,10 @@ export const esp32simWorkerBuild = {
 
 export default defineConfig({
   base: './',
+  // The dev server watches the project, and .cache holds build output that is not source: the Rust target directory for the
+  // engine alone is thousands of files, and watching it exhausts the OS file-watcher limit and kills `npm start` with ENOSPC
+  // before the app is reachable. Nothing under .cache is imported by the app.
+  server: { watch: { ignored: ['**/.cache/**'] } },
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC') },
   worker: esp32simWorkerBuild,
   plugins: [react(), workspaceProjectsPlugin(), studioBackendPlugin(), esp32simWebPlugin()],
