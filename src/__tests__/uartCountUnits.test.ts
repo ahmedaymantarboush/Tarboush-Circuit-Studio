@@ -8,8 +8,9 @@
 //    count was unknown when it was merely unread.
 import { describe, expect, it } from 'vitest';
 import { SimulationEngine } from '../simulation/simulationEngine';
-import { createBoardRunner } from '../simulation/mcuEmulators';
+import { Avr8HexRunner, createBoardRunner } from '../simulation/mcuEmulators';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
+import type { FirmwareBinaryInfo } from '../types/circuit';
 
 const wire = (id: string, a: [string, string], b: [string, string]) => ({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: b[0], pinId: b[1] } });
 
@@ -58,12 +59,21 @@ describe('HAL_UART_Transmit counts in bytes, and says so', () => {
 });
 
 describe('the console receive count is the receiver\'s answer on both runtimes', () => {
-  it('the AVR runner reports what the USART receiver kept, per character', () => {
-    // The AVR machine runner is the hex/binary path; the Arduino-mode boards run the interpreter, which has its own port
-    // queue (the case below). Here the receiver's own answer is what the engine now reads.
-    const board: any = { id: 'avr1', boardKind: 'arduino-uno', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 115200, libraries: [] };
-    const runner: any = createBoardRunner(board, getBoardDefinition('arduino-uno'), '', { onRadioEvent: () => undefined, onSerialOut: () => undefined, onProtocolEvent: () => undefined } as any);
-    expect(typeof runner.sendSerialRx).toBe('function');
+  it('the AVR hex runner reports what the USART receiver kept, per character', () => {
+    // The runner has to BE the AVR machine runner: createBoardRunner only returns Avr8HexRunner when the board carries a
+    // firmware image with bytes, and a board without one falls through to the interpreter - which is the site that was
+    // already covered, under a title that claimed this one (reviewer B, 13 Dec).
+    // ldi r16, 0x10 (RXEN0) ; sts 0xC1 (UCSR0B), r16 ; rjmp .-2 - a receiver that is enabled and then spins.
+    const bytes = [0x00, 0xe1, 0x00, 0x93, 0xc1, 0x00, 0xff, 0xcf];
+    const fw: FirmwareBinaryInfo = { format: 'ihex', fileName: 'spin.hex', bytes, baseAddress: 0, entryPoint: 0, totalBytes: bytes.length, blocks: [{ address: 0, data: bytes }] as FirmwareBinaryInfo['blocks'], checksumValid: true };
+    const board: any = { id: 'avr1', boardKind: 'arduino-uno', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'hex', serialBaudRate: 115200, libraries: [], firmwareBinary: fw };
+    const runner: any = createBoardRunner(board, getBoardDefinition('arduino-uno'), '', { onRadioEvent: () => undefined, onSerialOut: () => undefined, onProtocolEvent: () => undefined, readPinVoltage: () => 0 } as any);
+    expect(runner).toBeInstanceOf(Avr8HexRunner);
+    // Before the program runs, RXEN0 is clear and the receiver refuses every character: the answer is 0, not the 4 that
+    // were offered. This is the half that a count taken from the offer cannot produce.
+    expect(runner.sendSerialRx('café')).toBe(0);
+    // Then the program enables the receiver and the same call is kept in full.
+    for (let i = 0; i < 6; i++) runner.step(16);
     // One count per character: 'café' is 4 characters and 5 UTF-8 bytes, and the receiver answers per character.
     expect(runner.sendSerialRx('café')).toBe(4);
     expect(runner.sendSerialRx('')).toBe(0);
@@ -73,5 +83,24 @@ describe('the console receive count is the receiver\'s answer on both runtimes',
     const lines = unoRun({ kind: 'esp32-c3', pin: 'GPIO20' });
     const line = lines.find((l) => l.includes('UART0')) ?? '';
     expect(line).toContain('Queued 6 of 6 characters');
+  });
+
+  it('the engine\'s console line for an AVR receiver reads the receiver\'s answer', () => {
+    // A real hex board as the receiver, so the engine takes the AVR branch and not the interpreter's port queue.
+    const bytes = [0x00, 0xe1, 0x00, 0x93, 0xc1, 0x00, 0xff, 0xcf]; // ldi r16,0x10 ; sts 0xC1,r16 ; rjmp .-2
+    const fw: FirmwareBinaryInfo = { format: 'ihex', fileName: 'spin.hex', bytes, baseAddress: 0, entryPoint: 0, totalBytes: bytes.length, blocks: [{ address: 0, data: bytes }] as FirmwareBinaryInfo['blocks'], checksumValid: true };
+    const boards = [
+      { id: 'uno', boardKind: 'arduino-uno', x: 0, y: 0, activeFileGroupId: 'g1', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] },
+      { id: 'mega', boardKind: 'arduino-mega', x: 400, y: 0, activeFileGroupId: 'g2', languageMode: 'hex', serialBaudRate: 115200, libraries: [], firmwareBinary: fw },
+    ];
+    const files = { g1: [{ name: 'main.ino', content: 'void setup(){ Serial.begin(115200); }\nvoid loop(){ Serial.print("café"); delay(400); }' }], g2: [{ name: 'main.ino', content: '' }] };
+    const wires = [wire('w1', ['uno', 'D1'], ['mega', 'D0']), wire('w2', ['uno', 'GND'], ['mega', 'GND'])];
+    const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'avr-console', activeBoardId: 'uno',
+      boards, fileGroups: files, components: [], wires } as any);
+    for (let i = 0; i < 30; i++) e.step(20);
+    const lines = (e.getProtocolEvents() as any[]).filter((x) => x.bus === 'UART').map((x) => `${x.summary} | ${x.detail}`);
+    const line = lines.find((l) => l.includes('console UART receiver')) ?? '';
+    expect(line, lines.join(' || ')).toContain('Queued 4 of 4 characters');
+    expect(line).toContain("the receiver's own answer is the count");
   });
 });
