@@ -3,6 +3,7 @@ import { BookOpen, Cpu, Edit3, Plus, Search, X } from 'lucide-react';
 import type { BoardDefinition, ComponentDefinition } from '../types/circuit';
 import { COMPONENT_CATEGORIES } from '../catalog/componentCatalog';
 import { AccuracyBadge } from './AccuracyBadge';
+import { makePK } from '../services/modalStrings';
 import { MCU_CATALOG, isEspBoard } from '../catalog/mcuCatalog';
 
 interface Props {
@@ -71,6 +72,7 @@ export const ComponentPickerModal: React.FC<Props> = ({
     [query]
   );
 
+  const pk = makePK(lang);
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" style={{ maxWidth: 980 }} onClick={(e) => e.stopPropagation()}>
@@ -78,15 +80,15 @@ export const ComponentPickerModal: React.FC<Props> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Cpu size={17} color="#FF9852" />
             <span style={{ fontWeight: 700, fontSize: 14 }}>
-              Component & MCU Picker ({components.length} Parts · {MCU_CATALOG.length} Boards)
+              {pk('pkTitle', components.length, MCU_CATALOG.length)}
             </span>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             <button className="btn btn-sm btn-primary" onClick={() => { onClose(); onCreateNewComponent(); }}>
-              <Plus size={12} /> Create Custom Part
+              <Plus size={12} /> {pk('pkCreateCustom')}
             </button>
             <button className="btn btn-sm" onClick={onClose}>
-              <X size={14} /> Close
+              <X size={14} /> {pk('pkClose')}
             </button>
           </div>
         </div>
@@ -94,10 +96,10 @@ export const ComponentPickerModal: React.FC<Props> = ({
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button className={`btn ${tab === 'parts' ? 'btn-primary' : ''}`} onClick={() => setTab('parts')}>
-              Electronic Parts ({filteredParts.length})
+              {pk('pkTabParts', filteredParts.length)}
             </button>
             <button className={`btn ${tab === 'boards' ? 'btn-primary' : ''}`} onClick={() => setTab('boards')}>
-              MCUs & Dev Kits ({filteredBoards.length})
+              {pk('pkTabBoards', filteredBoards.length)}
             </button>
             <div style={{ position: 'relative', flex: 1, minWidth: 'min(200px, 100%)' }}>
               <Search size={13} style={{ position: 'absolute', left: 9, top: 8, color: 'var(--text-muted)' }} />
@@ -106,15 +108,15 @@ export const ComponentPickerModal: React.FC<Props> = ({
                 style={{ paddingLeft: 28 }}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder='Search components, pins, or synonyms ("oled", "nfc", "distance", "esp32")...'
+                placeholder={pk('pkSearch')}
                 autoFocus
               />
             </div>
             {tab === 'parts' && (
               <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>
-                <option value="ALL">All Categories</option>
+                <option value="ALL">{pk('pkAllCategories')}</option>
                 {COMPONENT_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                  <option key={c} value={c}>{pk.category(c)}</option>
                 ))}
               </select>
             )}
@@ -151,7 +153,7 @@ export const ComponentPickerModal: React.FC<Props> = ({
                         <span style={{ fontWeight: 700, fontSize: 12.2, flex: 1 }}>{comp.name}</span>
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
-                        {comp.partNumber} · {comp.pins.length} pins
+                        {pk('pkPartLine', comp.partNumber, comp.pins.length)}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--syn-text)', marginTop: 4, lineHeight: 1.35 }}>
                         {comp.description.slice(0, 88)}
@@ -167,15 +169,15 @@ export const ComponentPickerModal: React.FC<Props> = ({
                           onClose();
                         }}
                       >
-                        <Plus size={12} /> Add
+                        <Plus size={12} /> {pk('pkAdd')}
                       </button>
-                      <button className="btn btn-sm" onClick={() => { onClose(); onEditComponent(comp); }} title="Edit Part">
+                      <button className="btn btn-sm" onClick={() => { onClose(); onEditComponent(comp); }} title={pk('pkEditPart')}>
                         <Edit3 size={11} />
                       </button>
                       <button
                         className="btn btn-sm"
                         onClick={() => onOpenDatasheet(comp.partNumber || comp.name, comp.datasheetUrl)}
-                        title="Datasheet"
+                        title={pk('pkDatasheet')}
                       >
                         <BookOpen size={11} />
                       </button>
@@ -221,12 +223,12 @@ export const ComponentPickerModal: React.FC<Props> = ({
                           onClose();
                         }}
                       >
-                        <Plus size={12} /> Add Board
+                        <Plus size={12} /> {pk('pkAddBoard')}
                       </button>
                       <button
                         className="btn btn-sm"
                         onClick={() => onOpenDatasheet(b.name, b.datasheetUrl)}
-                        title="Datasheet"
+                        title={pk('pkDatasheet')}
                       >
                         <BookOpen size={11} />
                       </button>

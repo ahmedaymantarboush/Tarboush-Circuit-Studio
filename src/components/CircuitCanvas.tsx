@@ -621,6 +621,9 @@ export const CircuitCanvas: React.FC<Props> = ({
   return (
     <div
       ref={containerRef}
+      // Wiring coordinates are physical: the document is RTL in Arabic, the canvas is not. Without this the floating bar,
+      // the rulers and any scroll origin follow the document and the schematic sits on the wrong side of the pane.
+      dir="ltr"
       style={{
         flex: 1,
         position: 'relative',

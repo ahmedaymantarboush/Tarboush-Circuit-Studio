@@ -471,7 +471,12 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (typeof document !== 'undefined') document.documentElement.lang = htmlLangOf(uiLang);
+    if (typeof document === 'undefined') return;
+    // The direction belongs to the document, not to each panel: the canvas and the editor stay LTR (their own containers
+    // set it), while everything rendered outside those containers - modals, popovers, toasts - inherits the document's
+    // direction. Setting it per modal left every modal that nobody remembered to patch in LTR inside an Arabic UI.
+    document.documentElement.lang = htmlLangOf(uiLang);
+    document.documentElement.dir = /^ar/i.test(htmlLangOf(uiLang)) ? 'rtl' : 'ltr';
   }, [uiLang]);
 
   useEffect(() => {
@@ -2443,6 +2448,7 @@ export function App() {
       {showLibraryModal && activeBoard && (
         <LibraryManagerModal
           board={activeBoard}
+          lang={uiLang}
           onToggleLibrary={(bId, libName) => {
             setProject((p) => ({
               ...p,
