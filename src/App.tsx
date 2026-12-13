@@ -2502,7 +2502,7 @@ export function App() {
         />
       )}
 
-      {showToolchain && <ToolchainModal onClose={() => setShowToolchain(false)} />}
+      {showToolchain && <ToolchainModal lang={uiLang} onClose={() => setShowToolchain(false)} />}
 
       {openProjectTab && (
         <OpenProjectModal
