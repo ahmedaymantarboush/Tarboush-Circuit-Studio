@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { IdfBuildModal } from '../components/IdfBuildModal';
 import { ArduinoBuildModal } from '../components/ArduinoBuildModal';
 import { consentLines } from '../services/idfClient';
+import { makePK } from '../services/modalStrings';
 import { runningLine, stateLine } from '../services/idfStream';
 import type { BoardDefinition } from '../types/circuit';
 
@@ -91,5 +92,31 @@ describe('the Arduino build dialog speaks the chosen language', () => {
     const h = arduino('MSA');
     expect(h.textContent).toContain('ابنِ سكيتشاً من أجل');
     expect(h.textContent).toContain('اللوحة');
+  });
+});
+
+describe('the shapes the dialog used to carry survive localisation', () => {
+  it('the folder stays in monospace in both languages', () => {
+    for (const lang of [undefined, 'AR', 'MSA']) {
+      const host = mount(lang);
+      const mono = [...host.querySelectorAll('b.mono')].map((b) => b.textContent);
+      expect(mono, `lang=${lang}`).toContain('my-blinky');
+    }
+  });
+  it('the Egyptian trust warning isolates CMake and sandbox, as the MSA table translates sandbox', () => {
+    const ar = makePK('AR')('bldTrust');
+    expect(ar).toContain('\u2066CMake\u2069');
+    expect(ar).toContain('\u2066sandbox\u2069');
+    const msa = makePK('MSA')('bldTrust');
+    expect(msa).toContain('بيئة معزولة');
+  });
+  it('Toolchain is the same word in the label and the intro: left in Latin on purpose, because it is what people search for', () => {
+    // the label lives in the Arduino dialog, the intro in the ESP-IDF one, so both are checked where they render
+    expect(makePK('AR')('ardToolchainLabel')).toBe('Toolchain:');
+    expect(makePK('MSA')('ardToolchainLabel')).toBe('Toolchain:');
+    const ar = mount('AR');
+    expect(ar.textContent).toContain('إعدادات الـ');
+    // and the Arabic word for it does not appear, so nobody reads two names three lines apart
+    expect(ar.textContent).not.toContain('سلسلة الأدوات');
   });
 });
