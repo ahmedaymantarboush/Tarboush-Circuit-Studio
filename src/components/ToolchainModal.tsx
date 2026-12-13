@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Wrench, X, RefreshCw } from 'lucide-react';
 import { backendAvailable, studioCall } from '../services/studioBackend';
 import { idf, type IdfInfo } from '../services/idfClient';
+import { ErrorLine } from './ErrorLine';
 
 interface ToolInfo {
   id: string;
@@ -51,7 +52,7 @@ export const IdfPathSection: React.FC = () => {
         <button className="btn btn-sm" disabled={busy} onClick={() => void run(null)}>Clear</button>
       </div>
       {info && <div className="mono" style={{ fontSize: 11, color: 'var(--syn-ok)', wordBreak: 'break-all' }}>✔ {info.idfPath} ({info.version})</div>}
-      {error && <div style={{ color: 'var(--syn-err)', fontSize: 12 }}>{error}</div>}
+      {error && <ErrorLine style={{ fontSize: 12 }}>{error}</ErrorLine>}
     </div>
   );
 };
@@ -110,7 +111,7 @@ export const ToolchainModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
               Tool discovery runs in the local backend, which this build doesn't have. Use <span className="mono">npm start</span>, <span className="mono">npm run serve</span> or the desktop app.
             </div>
           )}
-          {error && <div style={{ color: 'var(--syn-err)', fontSize: 12 }}>{error}</div>}
+          {error && <ErrorLine style={{ fontSize: 12 }}>{error}</ErrorLine>}
           {tools && (
             <>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>

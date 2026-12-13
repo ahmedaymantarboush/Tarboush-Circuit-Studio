@@ -15,6 +15,7 @@ import { webSession } from '../services/ai/webSession';
 import { localizeLine } from '../services/ai/localize';
 import { makeAiT, type AiT, type AiStrKey } from '../services/aiStrings';
 import { isAr } from '../services/uiLang';
+import { ErrorLine } from './ErrorLine';
 
 interface Props {
   project: TcsProject;
@@ -83,7 +84,7 @@ const WebFallback: React.FC<{ status: WebStatus; onChange: (s: WebStatus) => voi
             <button className="btn btn-sm btn-primary" disabled={!capture.trim()} onClick={() => void apply(capture.trim())}>{t('saveWeb')}</button>
             {status.configured && <button className="btn btn-sm" onClick={() => void apply(null)}>{t('remove')}</button>}
           </div>
-          {msg && <div style={{ fontSize: 11.5, color: msg === t('webSaved') || msg === t('webRemoved') ? 'var(--syn-ok)' : 'var(--syn-err)' }}>{msg}</div>}
+          {msg && (msg === t('webSaved') || msg === t('webRemoved') ? <div style={{ fontSize: 11.5, color: 'var(--syn-ok)' }}>{msg}</div> : <ErrorLine style={{ fontSize: 11.5 }}>{msg}</ErrorLine>)}
         </>
       )}
     </div>

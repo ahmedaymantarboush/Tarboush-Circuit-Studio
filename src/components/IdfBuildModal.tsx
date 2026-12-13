@@ -5,6 +5,7 @@ import { buildToFirmware, consentLines, idf, type IdfInfo, type IdfTarget } from
 import { POLL_MS, applyProgress, initialStream, isTerminal, runningLine, stateLine, withFullLog, type StreamState } from '../services/idfStream';
 import { rememberPath, rememberSession, rememberedPath, rememberedSession, targetKey } from '../services/idfSessions';
 import { makePK } from '../services/modalStrings';
+import { ErrorLine } from './ErrorLine';
 
 interface Props {
   folder: string;
@@ -178,7 +179,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad,
                 <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>{pk('bldPathHelp')}</div>
               </div>
               <div style={{ color: 'var(--text-muted)' }}>{pk('bldNext')}</div>
-              {error && <div dir="auto" style={{ color: 'var(--syn-err)', whiteSpace: 'pre-wrap' }}>{error}</div>}
+              {error && <ErrorLine>{error}</ErrorLine>}
               <div><button className="btn btn-sm btn-primary" onClick={() => void check()}>{pk('bldCheck')}</button></div>
             </>
           )}
@@ -199,7 +200,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad,
           {step === 'run' && (
             <>
               {error ? (
-                <div dir="auto" style={{ color: 'var(--syn-err)', whiteSpace: 'pre-wrap' }}>{error}</div>
+                <ErrorLine>{error}</ErrorLine>
               ) : (
                 <>
                   <div data-testid="idf-build-state" style={{ fontWeight: 700, color: running ? 'var(--text)' : stream.state === 'ok' ? 'var(--syn-ok)' : 'var(--syn-err)' }}>
@@ -215,7 +216,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad,
                     {stream.text || pk('bldWaiting')}
                   </pre>
                   {stream.truncated && <div style={{ color: 'var(--warning-fg, var(--text-muted))' }}>{pk('bldTruncated')}</div>}
-                  {loadError && <div dir="auto" style={{ color: 'var(--syn-err)' }}>{loadError}</div>}
+                  {loadError && <ErrorLine>{loadError}</ErrorLine>}
                 </>
               )}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
