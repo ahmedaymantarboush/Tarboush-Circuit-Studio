@@ -27,11 +27,15 @@ describe('turning a leased port into arguments', () => {
     }
   });
 
-  it('accepts localhost as loopback and normalises it', () => {
-    const forward = sshForward({ hostPort: 61000, hostAddress: 'localhost' });
-    if (forward.state !== 'ok') throw new Error('expected a forward');
-    expect(forward.hostAddress).toBe('127.0.0.1');
-    expect(forward.argv[1]).toContain('tcp:127.0.0.1:61000-:22');
+  it('accepts localhost as loopback and normalises it, including case and surrounding space', () => {
+    // The tolerance is tested rather than assumed: an untested normalisation is a line written from intent.
+    for (const hostAddress of ['localhost', 'LOCALHOST', '  localhost  ', 'LocalHost', ' 127.0.0.1 ']) {
+      const forward = sshForward({ hostPort: 61000, hostAddress });
+      expect(forward.state).toBe('ok');
+      if (forward.state !== 'ok') throw new Error('expected a forward');
+      expect(forward.hostAddress).toBe('127.0.0.1');
+      expect(forward.argv[1]).toContain('tcp:127.0.0.1:61000-:22');
+    }
   });
 
   it('takes a different guest port and netdev id', () => {
@@ -101,7 +105,7 @@ describe('using it', () => {
 
   it('says what was forwarded, or why it was not', () => {
     const ok = sshForward({ hostPort: 61007 });
-    expect(describeSshForward(ok)).toBe('The board\'s port 22 is reachable on this computer at 127.0.0.1:61007.');
+    expect(describeSshForward(ok)).toBe('The board\'s port 22 is forwarded to this computer at 127.0.0.1:61007.');
     const refused = sshForward({ hostPort: 61000, hostAddress: '0.0.0.0' });
     expect(describeSshForward(refused)).toContain('only ever on loopback');
   });

@@ -96,8 +96,9 @@ export function sshCommand(forward: Extract<SshForward, { state: 'ok' }>, user: 
   return `ssh -p ${forward.hostPort} ${user}@${forward.hostAddress}`;
 }
 
-/** One sentence for the user: what was forwarded, or why it was not. */
+/** One sentence for the user: what was forwarded, or why it was not. It says "forwarded", not "reachable": nothing in this file
+ * binds, listens or connects, so reachability is the readiness wait's fact to state, not this one's. */
 export function describeSshForward(forward: SshForward): string {
   if (forward.state === 'refused') return forward.why;
-  return `The board's port ${forward.guestPort} is reachable on this computer at ${forward.hostAddress}:${forward.hostPort}.`;
+  return `The board's port ${forward.guestPort} is forwarded to this computer at ${forward.hostAddress}:${forward.hostPort}.`;
 }
