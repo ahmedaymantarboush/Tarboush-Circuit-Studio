@@ -61,9 +61,17 @@ describe('the picker speaks the chosen language and keeps the part names', () =>
     expect(h.textContent).toContain('اختيار المكوّنات واللوحات');
     expect(h.textContent).toContain('أضف');
   });
-  it('the Arabic search box says it matches the English name or the pin number', () => {
+  it('the MSA search box names the part number too, and neither table invites a pin number', () => {
+    const msa = picker('MSA').querySelector('input')!.getAttribute('placeholder')!;
+    expect(msa).toContain('رقم المكوّن');
+    // the index has no pin number in it: name, part number, description and kind only
+    const ar = picker('AR').querySelector('input')!.getAttribute('placeholder')!;
+    expect(ar).not.toContain('رقم الرجل');
+    expect(msa).not.toContain('رقم الطرف');
+  });
+  it('the Arabic search box says it matches the English name or the part number', () => {
     const ph = picker('AR').querySelector('input')!.getAttribute('placeholder')!;
-    expect(ph).toContain('ابحث بالاسم الإنجليزي أو رقم الرجل');
+    expect(ph).toContain('ابحث بالاسم الإنجليزي أو رقم القطعة');
     expect(ph).not.toContain('Search components');
   });
   it('counts are isolated inside the Arabic title so they read in the Arabic order', () => {
