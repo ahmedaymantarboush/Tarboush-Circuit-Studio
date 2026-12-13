@@ -3207,6 +3207,17 @@
       "evidence": "src/simulation/qemu/image.ts",
       "nextStep": "Decide the shape once the session's callers are settled: either a third verdict state ('no boot files') or a required `bootable` boolean on the ok verdict, so a caller cannot reach a boot without reading it. Whichever is chosen, a test that removes the warning and branches on state alone must fail.",
       "added": "2026-12-13"
+    },
+    {
+      "id": "ui-ai-chat-bubble-no-direction",
+      "area": "ui",
+      "summary": "The AI chat bubble renders a message in a plain div with no dir, so a server json.error that arrives through the web-session provider and is returned unchanged by friendlyAiError lands in an RTL panel with the paragraph direction of its container and its punctuation on the wrong side.",
+      "severity": "low",
+      "status": "open",
+      "owner": "ui",
+      "evidence": "src/components/AiAgentPanel.tsx:449",
+      "nextStep": "Route the bubble body through the shared ErrorLine (src/components/ErrorLine.tsx) when the message is an error, or give the bubble dir=\"auto\"; the same attribute the build dialogs now use. Two layers have to fail before a person sees it (the provider must return an unmapped error and the panel must render it as a bubble), which is why it did not hold the branch that introduced ErrorLine.",
+      "added": "2026-12-13"
     }
   ]
 }
