@@ -942,21 +942,25 @@ export class SimulationEngine {
         }
         const ports = runner.uartRxPortsFor?.(pad.gpioNumber) ?? [];
         if (runner.sendUartRx && ports.length) {
-          // The count in the line is the queue's answer, per port, never the number offered: the queue is bounded and
-          // drops the rest, so a full queue must read as a short delivery.
+          // The count in the line is the queue's answer, per port, never the number offered, and the unit is the one the
+          // queue holds: characters. A byte count here would invent loss for every non-ASCII character the firmware
+          // prints, because one character is several bytes on the wire and one slot in this queue.
+          const offered = text.length;
           for (const port of ports) {
             const name = port === 0 ? 'UART0 (console)' : `UART${port}`;
             const queued = runner.sendUartRx(port, text);
             const k = `${key}:p${port}`;
-            if (queued >= bytes.length) this.uartNote(target.id, k, `${sourceBoardId} -> ${target.id} ${name} RX`, `Queued ${queued} of ${bytes.length} bytes into ${target.id}'s ${name} receive queue on GPIO${pad.gpioNumber} at ${baud} baud. This runtime carries UART as text, so the bytes are queued as characters and the line timing is not modelled.`, bytes.length);
-            else this.uartNote(target.id, `${k}:short`, `${sourceBoardId} -> ${target.id} ${name} RX short`, `Queued ${queued} of ${bytes.length} bytes into ${target.id}'s ${name} receive queue on GPIO${pad.gpioNumber} at ${baud} baud: ${bytes.length - queued} lost (RX queue full).`, bytes.length - queued);
+            if (queued >= offered) this.uartNote(target.id, k, `${sourceBoardId} -> ${target.id} ${name} RX`, `Queued ${queued} of ${offered} characters into ${target.id}'s ${name} receive queue on GPIO${pad.gpioNumber} at ${baud} baud. This runtime carries UART as text, so the bytes are queued as characters and the line timing is not modelled.`, offered);
+            else this.uartNote(target.id, `${k}:short`, `${sourceBoardId} -> ${target.id} ${name} RX short`, `Queued ${queued} of ${offered} characters into ${target.id}'s ${name} receive queue on GPIO${pad.gpioNumber} at ${baud} baud: ${offered - queued} lost (RX queue full).`, offered - queued);
           }
           continue;
         }
         const rxPad = consoleRxPad(def);
         if (runner.sendSerialRx && rxPad && rxPad.id === pad.id) {
           runner.sendSerialRx(text);
-          this.uartNote(target.id, key, `${sourceBoardId} -> ${target.id} ${pad.id} RX queue`, `Written into ${target.id}'s console UART receive queue: ${n} at ${baud} baud, unconfirmed (this board's engine has no pin-level RX hook, so the queue is written, not the pin).`, bytes.length);
+          // The AVR path hands characters to the emulator's USART receiver, which reports nothing back: the line says how
+          // many were handed over and says the count it kept is unknown, rather than calling that number a delivery.
+          this.uartNote(target.id, key, `${sourceBoardId} -> ${target.id} ${pad.id} RX queue`, `Handed ${text.length} characters to ${target.id}'s console UART receiver at ${baud} baud, unconfirmed: this board's engine has no pin-level RX hook and its USART receiver reports how many it kept, so that count is unknown.`, text.length);
           continue;
         }
         undelivered(`this board's engine has no RX path to that pin`);

@@ -3162,6 +3162,17 @@
       "nextStep": "None for the bus. Two limits are named in the code and refused rather than accepted: firstbit=machine.SPI.LSB and bits other than 8 are refused by name, and a non-zero polarity or phase is refused because a transfer is atomic here. If a project needs LSB-first or CPOL/CPHA, that is a new slice with its own case, not a change to this one.",
       "added": "2026-12-12",
       "closedReason": "Modelled in 72de3dedf: machine.SPI and machine.SoftSPI create a bus whose pins come from the constructor (by keyword or position, through the same mpyArgs path machine.Pin uses), and every byte goes through the existing onSpiByte -> spiTransferByte path, with the engine taking the pads from the caller instead of always using the board's spi_sck/spi_mosi/spi_miso. write, read, readinto, write_readinto, init and deinit are modelled; a bus created without both sck and mosi says so on every transfer. The case that proves the wire is the one where read(1) returns the part's own register (60, i.e. 0x3C) rather than 0x00; mpyMachineModule.test.ts no longer lists SPI/SoftSPI as unmodelled classes."
+    },
+    {
+      "id": "uart-push-unconfirmed-needs-eviction",
+      "area": "mcu",
+      "summary": "A UART RX push that the engine never answers produces no line at all: the 'not confirmed' note is only reachable when 256 pushes are outstanding and the oldest is evicted, so a worker that stops answering is silent rather than reported. Every outcome has its own line except this one, and this is that limit.",
+      "severity": "low",
+      "status": "open",
+      "owner": "mcu-emulation",
+      "evidence": "src/simulation/esp32sim/asyncRunner.ts",
+      "nextStep": "give the pending-push map a deadline and emit the unconfirmed note when it passes, with a case that stops a fake runner answering",
+      "added": "2026-12-13"
     }
   ]
 }

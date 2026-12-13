@@ -10,13 +10,13 @@ import { DEMO_PROJECTS } from '../services/demoProjects';
 
 const wire = (id: string, a: [string, string], b: [string, string]) => ({ id, from: { nodeId: a[0], pinId: a[1] }, to: { nodeId: b[0], pinId: b[1] } });
 
-function build(c3Firmware: string, c3Pin: string, target: { id: string; kind: string; pin: string } = { id: 'c3', kind: 'esp32-c3', pin: 'GPIO20' }) {
+function build(c3Firmware: string, c3Pin: string, target: { id: string; kind: string; pin: string } = { id: 'c3', kind: 'esp32-c3', pin: 'GPIO20' }, unoLine = 'PING') {
   const boards = [
     { id: 'uno', boardKind: 'arduino-uno', x: 0, y: 0, activeFileGroupId: 'g1', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] },
     { id: target.id, boardKind: target.kind, x: 400, y: 0, activeFileGroupId: 'g2', languageMode: 'arduino', serialBaudRate: 115200, libraries: [] },
   ];
   const files = {
-    g1: [{ name: 'main.ino', content: 'void setup(){ Serial.begin(115200); }\nvoid loop(){ Serial.println("PING"); delay(200); }' }],
+    g1: [{ name: 'main.ino', content: `void setup(){ Serial.begin(115200); }\nvoid loop(){ Serial.println("${unoLine}"); delay(200); }` }],
     g2: [{ name: 'main.ino', content: c3Firmware }],
   };
   const wires = [wire('w1', ['uno', 'D1'], [target.id, c3Pin]), wire('w2', ['uno', 'GND'], [target.id, 'GND'])];
@@ -47,7 +47,7 @@ describe('board-to-board UART: one board\'s TX pad onto the other board\'s RX pi
     const line = r.uartLines.find((l) => l.includes('UART1')) ?? '';
     expect(line).toContain('uno -> c3');
     expect(line).toContain('GPIO20');
-    expect(line).toContain('6 bytes');
+    expect(line).toContain('6 characters');
   });
 
   it('a UART pinned to another pin does not take the bytes, and no line claims it did', () => {
@@ -78,7 +78,43 @@ describe('what the line may claim: the count the queue returned, and the paths t
     const lines = uartLines(e);
     // The line reads that answer: a short queue must read as a short delivery, and never as the number offered.
     expect(lines.some((l) => l.includes('UART1 RX short') && l.includes('lost (RX queue full)'))).toBe(true);
-    for (const l of lines) expect(l).not.toContain("Queued 6 of 6 bytes into c3's UART1");
+    for (const l of lines) expect(l).not.toContain("Queued 6 of 6 characters into c3's UART1");
+  });
+
+  it('a non-ASCII line is counted in the unit the queue holds: no loss is invented while there is room', () => {
+    const line = 'café سلام';
+    const bytes = Buffer.byteLength(line, 'utf8');
+    const chars = line.length;
+    // The premise: this line is more bytes than characters, which is exactly what a byte count in the line would misread.
+    expect(bytes).toBeGreaterThan(chars);
+
+    const empty = build(neverDrains, 'GPIO20', undefined, line);
+    for (let i = 0; i < 40; i++) empty.step(20);
+    const roomy = uartLines(empty);
+    expect(roomy.some((l) => l.includes('UART1 RX'))).toBe(true);
+    for (const l of roomy) expect(l).not.toContain('lost');
+    // Every full-form line reads the same number twice, in characters.
+    for (const l of roomy.filter((x) => /Queued \d+ of \d+ characters/.test(x))) {
+      const m = /Queued (\d+) of (\d+) characters/.exec(l)!;
+      expect(m[1]).toBe(m[2]);
+    }
+
+    const half = build(neverDrains, 'GPIO20', undefined, line);
+    const runner: any = (half as any).runners.get('c3');
+    runner.sendUartRx(1, 'x'.repeat(4096 - 5)); // five free slots, the line needs more than that
+    for (let i = 0; i < 40; i++) half.step(20);
+    const shortLine = uartLines(half).find((l) => l.includes('UART1 RX short')) ?? '';
+    expect(shortLine).toContain('characters');
+    expect(shortLine).toContain('lost (RX queue full)');
+    const m = /Queued (\d+) of (\d+) characters/.exec(shortLine);
+    expect(m).toBeTruthy();
+    expect(Number(m![1])).toBeLessThanOrEqual(5);
+
+    const full = build(neverDrains, 'GPIO20', undefined, line);
+    const fullRunner: any = (full as any).runners.get('c3');
+    fullRunner.sendUartRx(1, 'x'.repeat(4096));
+    for (let i = 0; i < 40; i++) full.step(20);
+    expect(uartLines(full).some((l) => l.includes('UART1 RX short') && l.includes('lost (RX queue full)'))).toBe(true);
   });
 
   it('the pin-level push path: refused, unaccepted, unconfirmed, and never answered', () => {
