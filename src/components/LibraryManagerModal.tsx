@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Package, Plus, Search, Upload, X } from 'lucide-react';
 import type { TcsBoard } from '../types/circuit';
+import { makePK } from '../services/modalStrings';
 
 interface Props {
   board: TcsBoard;
+  lang?: string;
   onToggleLibrary: (boardId: string, libName: string) => void;
   onUploadCustomLibrary: (boardId: string, libName: string, headerContent: string) => void;
   onClose: () => void;
@@ -46,10 +48,12 @@ const CATALOG_LIBRARIES = [
 
 export const LibraryManagerModal: React.FC<Props> = ({
   board,
+  lang,
   onToggleLibrary,
   onUploadCustomLibrary,
   onClose,
 }) => {
+  const pk = makePK(lang);
   const [search, setSearch] = useState('');
   const [uploadStatus, setUploadStatus] = useState('');
 
@@ -74,12 +78,12 @@ export const LibraryManagerModal: React.FC<Props> = ({
         cleanName,
         `// Imported Custom Library Package: ${file.name}\n#pragma once\n#define ${cleanName.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_LOADED 1\n`
       );
-      setUploadStatus(`Installed custom .ZIP library "${cleanName}" (${Math.round(file.size / 1024)} KB) into ${board.id}.`);
+      setUploadStatus(pk('libUploadedZip', cleanName, Math.round(file.size / 1024), board.id));
     } else {
       const reader = new FileReader();
       reader.onload = () => {
         onUploadCustomLibrary(board.id, file.name, String(reader.result));
-        setUploadStatus(`Added header "${file.name}" into ${board.id} project files.`);
+        setUploadStatus(pk('libAddedHeader', file.name, board.id));
       };
       reader.readAsText(file);
     }
@@ -91,10 +95,10 @@ export const LibraryManagerModal: React.FC<Props> = ({
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
             <Package size={17} color="#FF9852" />
-            Library Manager + Custom .ZIP Upload — {board.id}
+            {pk('libTitle', board.id)}
           </div>
           <button className="btn btn-sm" onClick={onClose}>
-            <X size={14} /> Close
+            <X size={14} /> {pk('pkClose')}
           </button>
         </div>
 
@@ -107,11 +111,11 @@ export const LibraryManagerModal: React.FC<Props> = ({
                 style={{ paddingLeft: 28 }}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search Arduino, ESP-IDF, Adafruit, STM32 libraries..."
+                placeholder={pk('libSearch')}
               />
             </div>
             <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
-              <Upload size={13} /> Upload .ZIP / .H Library
+              <Upload size={13} /> {pk('libUpload')}
               <input type="file" accept=".zip,.h,.hpp,.c,.cpp" hidden onChange={handleZipOrHeaderUpload} />
             </label>
           </div>
@@ -123,7 +127,7 @@ export const LibraryManagerModal: React.FC<Props> = ({
           )}
 
           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-            Installed on <b>{board.id}</b>: {board.libraries.length === 0 ? 'None' : board.libraries.join(', ')}
+            {pk('libInstalledOn', board.id)} {board.libraries.length === 0 ? pk('libNone') : board.libraries.join(', ')}
           </div>
 
           <div className="resp-grid-2" style={{ gap: 8, maxHeight: 380, overflowY: 'auto' }}>
@@ -160,7 +164,7 @@ export const LibraryManagerModal: React.FC<Props> = ({
                       className={`btn btn-sm ${installed ? 'btn-success' : 'btn-primary'}`}
                       onClick={() => onToggleLibrary(board.id, lib.name)}
                     >
-                      {installed ? <><Check size={12} /> Installed</> : <><Plus size={12} /> Install</>}
+                      {installed ? <><Check size={12} /> {pk('libInstalled')}</> : <><Plus size={12} /> {pk('libInstall')}</>}
                     </button>
                   </div>
                 </div>

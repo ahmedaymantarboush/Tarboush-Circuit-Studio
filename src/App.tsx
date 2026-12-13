@@ -2448,6 +2448,7 @@ export function App() {
       {showLibraryModal && activeBoard && (
         <LibraryManagerModal
           board={activeBoard}
+          lang={uiLang}
           onToggleLibrary={(bId, libName) => {
             setProject((p) => ({
               ...p,
