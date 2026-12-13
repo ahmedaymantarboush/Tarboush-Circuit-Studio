@@ -2534,6 +2534,7 @@ export function App() {
         <IotGatewayModal
           boards={project.boards.filter((b) => !getBoardDefinition(b.boardKind, customBoards, b.revision).unresolved)}
           protocolEvents={protocolEvents}
+          lang={uiLang}
           onClose={() => setShowIotModal(false)}
         />
       )}

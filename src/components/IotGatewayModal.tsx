@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import { Radio, Send, Wifi, X } from 'lucide-react';
 import type { ProtocolEvent, TcsBoard } from '../types/circuit';
+import { makePK } from '../services/modalStrings';
 
 interface Props {
   boards: TcsBoard[];
   protocolEvents: ProtocolEvent[];
+  lang?: string;
   onClose: () => void;
 }
 
-export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClose }) => {
+export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, lang, onClose }) => {
+  const pk = makePK(lang);
   const [ssid, setSsid] = useState('Tarboush-IoT-Lab');
   const [broker, setBroker] = useState('mqtt://broker.tarboush-sim.local:1883');
   const [topic, setTopic] = useState('tarboush/esp32/cmd');
@@ -25,28 +28,28 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
             <Wifi size={17} color="#FF9852" />
-            Pro Wi-Fi Access Points & Private MQTT IoT Gateway
+            {pk('iotTitle')}
           </div>
           <button className="btn btn-sm" onClick={onClose}>
-            <X size={14} /> Close
+            <X size={14} /> {pk('pkClose')}
           </button>
         </div>
 
         <div className="modal-body resp-modal-split">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
-              <div style={{ fontWeight: 700, marginBottom: 8 }}>Virtual Wi-Fi Access Point</div>
-              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Custom SSID</label>
+              <div style={{ fontWeight: 700, marginBottom: 8 }}>{pk('iotAp')}</div>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{pk('iotSsid')}</label>
               <input className="input" value={ssid} onChange={(e) => setSsid(e.target.value)} />
-              <label style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8, display: 'block' }}>MQTT Gateway Endpoint</label>
+              <label style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8, display: 'block' }}>{pk('iotEndpoint')}</label>
               <input className="input mono" value={broker} onChange={(e) => setBroker(e.target.value)} />
             </div>
 
             <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
-              <div style={{ fontWeight: 700, marginBottom: 6 }}>Connected Boards ({boards.length})</div>
+              <div style={{ fontWeight: 700, marginBottom: 6 }}>{pk('iotBoards', boards.length)}</div>
               {boards.length === 0 && (
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  No board that exists is on this network. A board whose kind nothing defines has no address.
+                  {pk('iotNoBoards')}
                 </div>
               )}
               {boards.map((b, idx) => (
@@ -57,7 +60,7 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
               ))}
               {wifiEvents.length > 0 && (
                 <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-muted)' }}>
-                  Latest Radio Event: <b>{wifiEvents[0].summary}</b>
+                  {pk('iotLatestEvent')}<b>{wifiEvents[0].summary}</b>
                 </div>
               )}
             </div>
@@ -65,10 +68,10 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Radio size={15} color="#4ade80" /> MQTT Broker Console
+              <Radio size={15} color="#4ade80" /> {pk('iotBroker')}
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
-              <input className="input mono" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Topic" />
+              <input className="input mono" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={pk('iotTopic')} />
               <button
                 className="btn btn-primary"
                 onClick={() =>
@@ -78,10 +81,10 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, onClo
                   ])
                 }
               >
-                <Send size={13} /> Publish
+                <Send size={13} /> {pk('iotPublish')}
               </button>
             </div>
-            <input className="input mono" value={payload} onChange={(e) => setPayload(e.target.value)} placeholder="JSON Payload" />
+            <input className="input mono" value={payload} onChange={(e) => setPayload(e.target.value)} placeholder={pk('iotPayload')} />
             <div
               className="mono"
               style={{

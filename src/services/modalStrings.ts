@@ -116,6 +116,17 @@ export const PKEN = {
   prpNoProps: 'This part has no adjustable simulation properties.',
   prpLiveSim: 'Live simulation',
   prpEditDefinition: 'Edit definition',
+  iotTitle: 'Pro Wi-Fi Access Points & Private MQTT IoT Gateway',
+  iotAp: 'Virtual Wi-Fi Access Point',
+  iotSsid: 'Custom SSID',
+  iotEndpoint: 'MQTT Gateway Endpoint',
+  iotBoards: 'Connected Boards ({0})',
+  iotNoBoards: 'No board that exists is on this network. A board whose kind nothing defines has no address.',
+  iotLatestEvent: 'Latest Radio Event: ',
+  iotBroker: 'MQTT Broker Console',
+  iotTopic: 'Topic',
+  iotPayload: 'JSON Payload',
+  iotPublish: 'Publish',
 };
 
 export type PKKey = keyof typeof PKEN;
@@ -225,6 +236,17 @@ export const PKAR: Record<PKKey, string> = {
   prpNoProps: 'القطعة دي ملهاش خصائص محاكاة تتظبط.',
   prpLiveSim: 'محاكاة حيّة',
   prpEditDefinition: 'عدّل التعريف',
+  iotTitle: 'نقط وصول Wi-Fi احترافية وبوابة MQTT خاصة للـ IoT',
+  iotAp: 'نقطة وصول Wi-Fi افتراضية',
+  iotSsid: 'اسم الشبكة (SSID)',
+  iotEndpoint: 'عنوان بوابة MQTT',
+  iotBoards: 'البوردات المتوصلة ({0})',
+  iotNoBoards: 'مفيش بورد موجود على الشبكة دي. البورد اللي مفيش حاجة معرّفة نوعه ملوش عنوان.',
+  iotLatestEvent: 'آخر حدث راديو: ',
+  iotBroker: 'كونسول وسيط MQTT',
+  iotTopic: 'التوبيك',
+  iotPayload: 'الرسالة (JSON)',
+  iotPublish: 'انشر',
 };
 
 export const PKMSA: Record<PKKey, string> = {
@@ -332,6 +354,17 @@ export const PKMSA: Record<PKKey, string> = {
   prpNoProps: 'هذا المكوّن ليس له خصائص محاكاة قابلة للضبط.',
   prpLiveSim: 'محاكاة حيّة',
   prpEditDefinition: 'تعديل التعريف',
+  iotTitle: 'نقاط وصول Wi-Fi الاحترافية وبوابة MQTT خاصة بـ IoT',
+  iotAp: 'نقطة وصول Wi-Fi افتراضية',
+  iotSsid: 'اسم الشبكة (SSID)',
+  iotEndpoint: 'عنوان بوابة MQTT',
+  iotBoards: 'اللوحات المتصلة ({0})',
+  iotNoBoards: 'لا توجد لوحة موجودة على هذه الشبكة. اللوحة التي لا يعرّف نوعها شيء ليس لها عنوان.',
+  iotLatestEvent: 'آخر حدث راديو: ',
+  iotBroker: 'طرفية وسيط MQTT',
+  iotTopic: 'الموضوع',
+  iotPayload: 'الحمولة (JSON)',
+  iotPublish: 'نشر',
 };
 
 // The catalog's category values are the keys the app stores; the label is what a person reads.
