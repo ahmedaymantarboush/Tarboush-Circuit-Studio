@@ -51,6 +51,33 @@ describe('candidates that are not ports', () => {
     if (!result.free) expect(result.why).toContain('not a port');
   });
 
+  it('never takes a candidate that is not a port, even when the probe calls it free', async () => {
+    // An injected probe is a path that exists, so the guard in the picker has to be the thing that holds, not the real probe's
+    // refusal: a probe that answers free for 0 must still not get 0 handed to a board.
+    const asked: number[] = [];
+    const picked = await pickBindablePort([0, 61000], async (port): Promise<{ free: true } | { free: false; why: string }> => {
+      asked.push(port);
+      return { free: true };
+    });
+    expect(picked.ok).toBe(true);
+    if (!picked.ok) throw new Error('expected a port');
+    expect(picked.port).toBe(61000);
+    expect(asked).toEqual([61000]);
+    expect(picked.tried).toEqual([61000]);
+  });
+
+  it('names only the ports it tried when it refuses', async () => {
+    const result = await pickBindablePort([0, 70000, 22.5], async (port): Promise<{ free: true } | { free: false; why: string }> => ({
+      free: false,
+      why: `Port ${port} is in use.`,
+    }));
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected a refusal');
+    expect(result.tried).toEqual([]);
+    expect(result.why).toContain('There was no port to try');
+    expect(result.why).not.toContain('None of the');
+  });
+
   it('refuses a candidate outside 1-65535 without throwing', async () => {
     for (const port of [-1, 65536, 70000, 22.5]) {
       const result = await loopbackIsFree(port);

@@ -26,15 +26,16 @@ export type PickResult =
   | { ok: true; port: number; tried: number[] }
   | { ok: false; why: string; tried: number[] };
 
-/**
- * Bind loopback on a port and release it at once. A port already in use comes back `free: false` with the reason; any other error
- * comes back as a refusal too, because "we could not tell" must never be read as "it is free".
- */
 /** A port this file will bind: a whole number in 1-65535. */
 function isPort(port: number): boolean {
   return Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
+/**
+ * Bind loopback on a port and release it at once. A port already in use comes back `free: false` with the reason; any other error
+ * comes back as a refusal too, because "we could not tell" must never be read as "it is free". A number that is not a port is
+ * refused before anything is bound, so the answer is always about the port that was asked for.
+ */
 export function loopbackIsFree(port: number): Promise<{ free: true } | { free: false; why: string }> {
   if (!isPort(port)) {
     return Promise.resolve({ free: false, why: `Port ${port} is not a port (a port is a whole number from 1 to 65535).` });
@@ -64,9 +65,11 @@ export async function pickBindablePort(candidates: number[], probe: PortProbe = 
   const tried: number[] = [];
   for (const port of candidates) {
     if (tried.length >= maxAttempts) break;
-    tried.push(port);
-    // Refused here as well as in the probe, so an injected probe cannot turn a number that is not a port into a lease.
+    // Refused here as well as in the probe, so an injected probe cannot turn a number that is not a port into a lease. A number
+    // that is not a port is not a candidate at all: it is not probed, and it is not counted as tried, so a refusal sentence never
+    // names a port this picker did not try.
     if (!isPort(port)) continue;
+    tried.push(port);
     const result = await probe(port);
     if (result.free) return { ok: true, port, tried };
   }
