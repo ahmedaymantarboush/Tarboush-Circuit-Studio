@@ -84,6 +84,25 @@ export const PKEN = {
   bldConsentVersion: 'ESP-IDF version: {0}',
   bldConsentProject: 'Project folder: {0}',
   bldConsentCommand: 'Command: {0}',
+
+  ardTitle: 'Build a sketch for {0}',
+  ardMissing: 'arduino-cli is not installed, so nothing can be compiled yet.',
+  ardToolchainSettings: 'Open toolchain settings',
+  ardInstallPage: 'Installation page',
+  ardToolchainLabel: 'Toolchain:',
+  ardCoresLabel: 'Cores:',
+  ardNone: 'none',
+  ardBoard: 'Board',
+  ardNoBoard: 'No board available',
+  ardLoadIno: 'Load .ino',
+  ardSketchFile: 'Sketch file',
+  ardSketchSource: 'Sketch source',
+  ardBuilding: 'Building…',
+  ardBuild: 'Build',
+  ardCannotBuild: 'Cannot build: arduino-cli is not installed.',
+  ardLoadInto: 'Load into {0}',
+  ardNoHex: 'The build finished but produced no hex.',
+  ardBuildFailed: 'The build failed.',
 };
 
 export type PKKey = keyof typeof PKEN;
@@ -161,6 +180,25 @@ export const PKAR: Record<PKKey, string> = {
   bldConsentVersion: `إصدار ${L('ESP-IDF')}: {0}`,
   bldConsentProject: 'مجلد المشروع: {0}',
   bldConsentCommand: `الأمر: {0}`,
+
+  ardTitle: 'ابني سكيتش للـ {0}',
+  ardMissing: `الـ ${L('arduino-cli')} مش مسطّب، فمفيش حاجة تتبني دلوقتي.`,
+  ardToolchainSettings: `افتح إعدادات الـ ${L('Toolchain')}`,
+  ardInstallPage: 'صفحة التسطيب',
+  ardToolchainLabel: 'الأدوات:',
+  ardCoresLabel: 'النوى:',
+  ardNone: 'مفيش',
+  ardBoard: 'البورد',
+  ardNoBoard: 'مفيش بورد متاح',
+  ardLoadIno: `حمّل ${L('.ino')}`,
+  ardSketchFile: 'ملف السكيتش',
+  ardSketchSource: 'كود السكيتش',
+  ardBuilding: 'بيتبني…',
+  ardBuild: 'ابني',
+  ardCannotBuild: `مش هينفع يبني: الـ ${L('arduino-cli')} مش مسطّب.`,
+  ardLoadInto: 'حمّل على {0}',
+  ardNoHex: `البناء خلص بس مطلعش ${L('hex')}.`,
+  ardBuildFailed: 'البناء فشل.',
 };
 
 export const PKMSA: Record<PKKey, string> = {
@@ -236,6 +274,25 @@ export const PKMSA: Record<PKKey, string> = {
   bldConsentVersion: `إصدار ${L('ESP-IDF')}: {0}`,
   bldConsentProject: 'مجلد المشروع: {0}',
   bldConsentCommand: `الأمر: {0}`,
+
+  ardTitle: 'ابنِ سكيتشاً من أجل {0}',
+  ardMissing: `الـ ${L('arduino-cli')} غير مثبّت، فلا يمكن بناء أي شيء الآن.`,
+  ardToolchainSettings: `افتح إعدادات ${L('Toolchain')}`,
+  ardInstallPage: 'صفحة التثبيت',
+  ardToolchainLabel: 'سلسلة الأدوات:',
+  ardCoresLabel: 'النوى:',
+  ardNone: 'لا شيء',
+  ardBoard: 'اللوحة',
+  ardNoBoard: 'لا توجد لوحة متاحة',
+  ardLoadIno: `حمّل ${L('.ino')}`,
+  ardSketchFile: 'ملف السكيتش',
+  ardSketchSource: 'مصدر السكيتش',
+  ardBuilding: 'جارٍ البناء…',
+  ardBuild: 'ابنِ',
+  ardCannotBuild: `لا يمكن البناء: الـ ${L('arduino-cli')} غير مثبّت.`,
+  ardLoadInto: 'حمّل إلى {0}',
+  ardNoHex: `انتهى البناء دون إنتاج ملف ${L('hex')}.`,
+  ardBuildFailed: 'فشل البناء.',
 };
 
 // The catalog's category values are the keys the app stores; the label is what a person reads.

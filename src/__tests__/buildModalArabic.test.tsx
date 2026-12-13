@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IdfBuildModal } from '../components/IdfBuildModal';
+import { ArduinoBuildModal } from '../components/ArduinoBuildModal';
 import { consentLines } from '../services/idfClient';
 import { runningLine, stateLine } from '../services/idfStream';
 import type { BoardDefinition } from '../types/circuit';
@@ -62,5 +63,31 @@ describe('the lines the build panel prints during a run follow the language too'
     expect(lines[1]).toContain('v5.2.1');
     expect(lines[3]).toContain('idf.py build');
     expect(lines.join(' ')).not.toContain('ESP-IDF folder:');
+  });
+});
+
+describe('the Arduino build dialog speaks the chosen language', () => {
+  const arduino = (lang?: string) => {
+    const host = document.createElement('div'); document.body.appendChild(host);
+    act(() => createRoot(host).render(
+      <ArduinoBuildModal boardDef={board} lang={lang} onLoad={() => {}} onClose={() => {}} />
+    ));
+    return host;
+  };
+  it('English chrome in EN', () => {
+    const h = arduino();
+    expect(h.textContent).toContain('Build a sketch for');
+    expect(h.textContent).toContain('Board');
+  });
+  it('Egyptian chrome in AR', () => {
+    const h = arduino('AR');
+    expect(h.textContent).toContain('ابني سكيتش للـ');
+    expect(h.textContent).toContain('البورد');
+    expect(h.textContent).not.toContain('Build a sketch for');
+  });
+  it('MSA chrome in MSA', () => {
+    const h = arduino('MSA');
+    expect(h.textContent).toContain('ابنِ سكيتشاً من أجل');
+    expect(h.textContent).toContain('اللوحة');
   });
 });

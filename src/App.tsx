@@ -2595,6 +2595,7 @@ export function App() {
         return (
           <ArduinoBuildModal
             boardDef={getBoardDefinition(b.boardKind, customBoards, b.revision)}
+            lang={uiLang}
             onLoad={(info) => handleFlashFirmware(b.id, info)}
             onOpenToolchain={() => {
               setArduinoModalBoardId(null);

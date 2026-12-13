@@ -3,8 +3,11 @@ import { Cpu, FileCode2, Hammer, Upload, X } from 'lucide-react';
 import type { BoardDefinition, FirmwareBinaryInfo } from '../types/circuit';
 import { studioCall } from '../services/studioBackend';
 import { parseIntelHex } from '../simulation/firmwareParsers';
+import { makePK } from '../services/modalStrings';
+import { isAr } from '../services/uiLang';
 
 interface Props {
+  lang?: string;
   boardDef: BoardDefinition;
   onLoad: (info: FirmwareBinaryInfo) => void;
   onOpenToolchain?: () => void;
@@ -61,7 +64,9 @@ void loop() {
  * toolchain the user already installed is what compiles, and when it is not installed the panel says so with the
  * install steps instead of offering a button that fails. The compiler's own errors are shown as it printed them.
  */
-export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToolchain, onClose }) => {
+export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToolchain, onClose, lang }) => {
+  const pk = makePK(lang);
+  const rtl = isAr(lang);
   const [info, setInfo] = useState<ArduinoInfo | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
   const [fqbn, setFqbn] = useState('');
@@ -133,7 +138,7 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
       <div className="modal-card" style={{ maxWidth: 860 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-            <Hammer size={16} color="var(--accent)" /> Build a sketch for {boardDef.shortName}
+            <Hammer size={16} color="var(--accent)" /> {pk('ardTitle', boardDef.shortName)}
           </div>
           <button className="btn btn-sm" onClick={onClose}><X size={14} /></button>
         </div>
@@ -143,14 +148,14 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
 
           {info && !info.found && (
             <div data-testid="arduino-missing" style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10, fontSize: 12.5, lineHeight: 1.6 }}>
-              <b>arduino-cli is not installed, so nothing can be compiled yet.</b>
+              <b>{pk('ardMissing')}</b>
               {/* the steps below carry the same guidance; printing info.message here repeated all three */}
               <ol style={{ margin: '6px 0 0 18px', padding: 0, color: 'var(--text-muted)' }}>
                 {info.install?.steps.map((s) => <li key={s}>{s}</li>)}
               </ol>
               <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                {onOpenToolchain && <button className="btn btn-sm" onClick={onOpenToolchain}>Open toolchain settings</button>}
-                <a className="btn btn-sm" href={info.install?.url} target="_blank" rel="noreferrer">Installation page</a>
+                {onOpenToolchain && <button className="btn btn-sm" onClick={onOpenToolchain}>{pk('ardToolchainSettings')}</button>}
+                <a className="btn btn-sm" href={info.install?.url} target="_blank" rel="noreferrer">{pk('ardInstallPage')}</a>
               </div>
             </div>
           )}
@@ -159,13 +164,13 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 12 }}>
               {/* each pair is its own LTR run: in an RTL panel the bidi algorithm otherwise flips the label and the value
                   and the line reads "arduino:avr :Cores 1.6.0 :Toolchain" */}
-              <span dir="ltr" style={{ display: 'inline-flex', gap: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Toolchain:</span>
+              <span dir={rtl ? undefined : 'ltr'} style={{ display: 'inline-flex', gap: 4 }}>
+                <span style={{ color: 'var(--text-muted)' }}>{pk('ardToolchainLabel')}</span>
                 <span className="mono">{info.version}</span>
               </span>
-              <span dir="ltr" style={{ display: 'inline-flex', gap: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Cores:</span>
-                <span className="mono">{info.cores?.map((c) => c.id).join(', ') || 'none'}</span>
+              <span dir={rtl ? undefined : 'ltr'} style={{ display: 'inline-flex', gap: 4 }}>
+                <span style={{ color: 'var(--text-muted)' }}>{pk('ardCoresLabel')}</span>
+                <span className="mono">{info.cores?.map((c) => c.id).join(', ') || pk('ardNone')}</span>
               </span>
             </div>
           )}
@@ -174,24 +179,24 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
           )}
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-            <span style={{ color: 'var(--text-muted)' }}>Board</span>
-            <select className="input" aria-label="Board" value={fqbn} onChange={(e) => setFqbn(e.target.value)} disabled={!boards.length}>
-              {boards.length === 0 && <option value="">No board available</option>}
+            <span style={{ color: 'var(--text-muted)' }}>{pk('ardBoard')}</span>
+            <select className="input" aria-label={pk('ardBoard')} value={fqbn} onChange={(e) => setFqbn(e.target.value)} disabled={!boards.length}>
+              {boards.length === 0 && <option value="">{pk('ardNoBoard')}</option>}
               {boards.map((b) => <option key={b.fqbn} value={b.fqbn}>{b.name} ({b.fqbn})</option>)}
             </select>
           </label>
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
             <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-              <Upload size={13} /> Load .ino
-              <input type="file" accept=".ino" hidden aria-label="Sketch file" onChange={(e) => void pickFile(e.target.files?.[0])} />
+              <Upload size={13} /> {pk('ardLoadIno')}
+              <input type="file" accept=".ino" hidden aria-label={pk('ardSketchFile')} onChange={(e) => void pickFile(e.target.files?.[0])} />
             </label>
             <span className="mono">{sketchName}</span>
           </div>
 
           <textarea
             className="input mono"
-            aria-label="Sketch source"
+            aria-label={pk('ardSketchSource')}
             rows={10}
             value={sketchText}
             onChange={(e) => setSketchText(e.target.value)}
@@ -200,12 +205,12 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <button className="btn btn-sm btn-primary" data-testid="arduino-build" disabled={!canBuild} onClick={() => void build()}>
-              <Hammer size={13} /> {busy ? 'Building…' : 'Build'}
+              <Hammer size={13} /> {busy ? pk('ardBuilding') : pk('ardBuild')}
             </button>
-            {!info?.found && <span data-testid="arduino-build-reason" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Cannot build: arduino-cli is not installed.</span>}
+            {!info?.found && <span data-testid="arduino-build-reason" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{pk('ardCannotBuild')}</span>}
             {result?.ok && (
               <button className="btn btn-sm btn-success" data-testid="arduino-load" onClick={load}>
-                <Cpu size={13} /> Load into {boardDef.shortName}
+                <Cpu size={13} /> {pk('ardLoadInto', boardDef.shortName)}
               </button>
             )}
           </div>
@@ -220,7 +225,7 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
               )}
               {!result.ok && (
                 <div style={{ color: 'var(--syn-err)' }}>
-                  {result.reason === 'no-hex' ? 'The build finished but produced no hex.' : 'The build failed.'}
+                  {result.reason === 'no-hex' ? pk('ardNoHex') : pk('ardBuildFailed')}
                 </div>
               )}
               {result.diagnostics.length > 0 && (
