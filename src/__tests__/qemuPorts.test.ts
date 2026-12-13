@@ -122,6 +122,25 @@ describe('releasing and reopening', () => {
     expect(reopened.restoreWarnings()[0]).toContain('already held by a/1');
   });
 
+  it('keeps one port per device when the saved data lists a device twice', () => {
+    // A saved file can hold a/1 on two ports, and a device that held both would take a port nobody else could have.
+    const reopened = PortRegistry.fromJSON(
+      JSON.stringify([
+        { projectId: 'a', deviceId: '1', port: 61000 },
+        { projectId: 'a', deviceId: '1', port: 61001 },
+      ]),
+    );
+    expect(reopened.leases()).toEqual([{ projectId: 'a', deviceId: '1', port: 61000 }]);
+    expect(reopened.restoreWarnings()).toHaveLength(1);
+    expect(reopened.restoreWarnings()[0]).toContain('a/1');
+    expect(reopened.restoreWarnings()[0]).toContain('already has a lease');
+    // The dropped port is free for the next device that asks.
+    const next = reopened.lease('b', '2');
+    expect(next.ok).toBe(true);
+    if (!next.ok) throw new Error('expected a port');
+    expect(next.lease.port).toBe(61001);
+  });
+
   it('drops a saved lease outside the range or on a reserved port', () => {
     const reopened = PortRegistry.fromJSON(
       JSON.stringify([
