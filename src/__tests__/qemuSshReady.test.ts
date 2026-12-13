@@ -90,6 +90,43 @@ describe('a guest that does not answer', () => {
   });
 });
 
+describe('banners the RFC allows that are not 2.0', () => {
+  it('accepts a 1.99 banner instead of calling the wait a timeout', async () => {
+    // RFC 4253 4.2: a server that speaks both protocols sends "SSH-1.99-". It answered, so "nothing answered in time" would be false.
+    const port = await listen((socket) => socket.write('SSH-1.99-OpenSSH_3.9p1\r\n'));
+    const result = await waitForSsh({ port, timeoutMs: 3000, intervalMs: 50 });
+    expect(result.state).toBe('ready');
+    if (result.state !== 'ready') throw new Error(`expected ready, got ${JSON.stringify(result)}`);
+    expect(result.banner).toBe('SSH-1.99-OpenSSH_3.9p1');
+    expect(result.attempts).toBe(1);
+  });
+});
+
+describe('the wait says only what it did', () => {
+  it('accepts a padded loopback host, the way the forward does', async () => {
+    const port = await listen((socket) => socket.write('SSH-2.0-Test\r\n'));
+    for (const host of [' 127.0.0.1 ', ' LocalHost ']) {
+      const result = await waitForSsh({ port, host, timeoutMs: 3000 });
+      expect(result.state).toBe('ready');
+    }
+  });
+
+  it('never prints a wait of zero seconds, and does not outlast its own deadline', async () => {
+    const silent = await listen(() => { /* accept and stay silent */ });
+    const short = await waitForSsh({ port: silent, timeoutMs: 300, intervalMs: 100, attemptTimeoutMs: 1500 });
+    expect(short.state).toBe('timeout');
+    if (short.state !== 'timeout') throw new Error('expected a timeout');
+    expect(short.why).not.toContain('within 0 seconds');
+    expect(short.why).toContain('about 1 second');
+    // A deadline of one second with an attempt timeout of 1.5 seconds must still end near one second, not 1.5.
+    const oneSecond = await waitForSsh({ port: silent, timeoutMs: 1000, intervalMs: 100, attemptTimeoutMs: 1500 });
+    expect(oneSecond.state).toBe('timeout');
+    if (oneSecond.state !== 'timeout') throw new Error('expected a timeout');
+    expect(oneSecond.waitedMs).toBeLessThan(1200);
+    expect(oneSecond.why).toContain('about 1 second');
+  });
+});
+
 describe('arguments this app would never produce', () => {
   it('refuses a host that is not loopback', async () => {
     for (const host of ['0.0.0.0', '192.168.1.10', '::1']) {

@@ -51,6 +51,9 @@ export interface BoardSessionOptions {
   powerOffTimeoutMs?: number;
   /** How long the console waits after SIGTERM before SIGKILL. */
   stopTimeoutMs?: number;
+  /** Arguments appended after the ones the board table builds, for capabilities the table does not own: the SSH forward's
+   * `-netdev`/`-device` pair, for instance. They are only used once the board is ready to start, so a blocked start adds nothing. */
+  extraArgv?: string[];
   /** Injected for tests: the finder, and the process spawner the console uses. */
   finder?: (search: QemuSearch) => QemuFinding;
   spawnFn?: typeof spawn;
@@ -139,7 +142,7 @@ export function createBoardSession(options: BoardSessionOptions): BoardSession {
 
       console = startBootConsole({
         command: plan.program,
-        args: plan.argv,
+        args: [...plan.argv, ...(options.extraArgv ?? [])],
         spawnFn: options.spawnFn,
         stopTimeoutMs: options.stopTimeoutMs,
       });
