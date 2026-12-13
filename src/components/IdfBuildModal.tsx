@@ -96,7 +96,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad,
         if (isTerminal(s.state)) return;
       } catch {
         if (dead) return;
-        setPollNote('Lost contact with the build for a moment. Still trying.');
+        setPollNote(pk('bldPollLost'));
       }
       timer = setTimeout(() => void tick(), POLL_MS);
     };
@@ -160,9 +160,9 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad,
           {step === 'intro' && (
             <>
               {typed ? (
-                <div>{pk('bldIntroExt', typed)}</div>
+                <div>{pk('bldIntroExtPre')}<b className="mono">{typed}</b>{pk('bldIntroExtPost')}</div>
               ) : (
-                <div>{pk('bldIntroApp', folder)}</div>
+                <div>{pk('bldIntroAppPre')}<b className="mono">{folder}</b>{pk('bldIntroAppPost')}</div>
               )}
               <div>
                 <label htmlFor="idf-ext-path" style={{ display: 'block', fontWeight: 700, marginBottom: 4 }}>{pk('bldOrFolder')}</label>

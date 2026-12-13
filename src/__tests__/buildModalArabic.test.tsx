@@ -61,6 +61,8 @@ describe('the lines the build panel prints during a run follow the language too'
     expect(lines[0]).toContain('/opt/esp/idf');
     expect(lines[0]).toContain('مجلد');
     expect(lines[1]).toContain('v5.2.1');
+    expect(lines[2]).toContain('مجلد المشروع');
+    expect(lines[2]).toContain('my-blinky');
     expect(lines[3]).toContain('idf.py build');
     expect(lines.join(' ')).not.toContain('ESP-IDF folder:');
   });
