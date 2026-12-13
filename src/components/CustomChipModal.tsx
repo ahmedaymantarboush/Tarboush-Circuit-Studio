@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Check, Cpu, X } from 'lucide-react';
 import type { ComponentDefinition, PinDef, PinType } from '../types/circuit';
+import { makePK } from '../services/modalStrings';
 
 interface Props {
   onSaveCustomChip: (def: ComponentDefinition) => void;
   onPlaceOnCanvas: (def: ComponentDefinition) => void;
+  lang?: string;
   onClose: () => void;
 }
 
@@ -103,8 +105,10 @@ const CHIP_PRESETS: ChipPreset[] = [
 export const CustomChipModal: React.FC<Props> = ({
   onSaveCustomChip,
   onPlaceOnCanvas,
+  lang,
   onClose,
 }) => {
+  const pk = makePK(lang);
   const [selected, setSelected] = useState<ChipPreset>(CHIP_PRESETS[0]);
   const [name, setName] = useState(CHIP_PRESETS[0].name);
   const [partNum, setPartNum] = useState(CHIP_PRESETS[0].partNumber);
@@ -193,16 +197,16 @@ export const CustomChipModal: React.FC<Props> = ({
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
             <Cpu size={17} color="#c084fc" />
-            Custom Chip Builder (.chip.json + C / Logic Definition)
+            {pk('ccTitle')}
           </div>
           <button className="btn btn-sm" onClick={onClose}>
-            <X size={14} /> Close
+            <X size={14} /> {pk('pkClose')}
           </button>
         </div>
 
         <div className="modal-body resp-sidebar-layout" style={{ gap: 14 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)' }}>Chip Templates</div>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)' }}>{pk('ccTemplates')}</div>
             {CHIP_PRESETS.map((p) => (
               <button
                 key={p.id}
@@ -221,18 +225,18 @@ export const CustomChipModal: React.FC<Props> = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Chip Name</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{pk('ccName')}</label>
                 <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
               </div>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Part ID</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{pk('ccPartId')}</label>
                 <input className="input mono" value={partNum} onChange={(e) => setPartNum(e.target.value)} />
               </div>
             </div>
 
             <div className="resp-modal-split" style={{ gap: 10 }}>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>chip.json (Pin Manifest)</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{pk('ccPinManifest')}</label>
                 <textarea
                   className="input mono"
                   rows={10}
@@ -242,7 +246,7 @@ export const CustomChipModal: React.FC<Props> = ({
                 />
               </div>
               <div>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>chip.c (C / Logic Implementation)</label>
+                <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{pk('ccImpl')}</label>
                 <textarea
                   className="input mono"
                   rows={10}
@@ -262,7 +266,7 @@ export const CustomChipModal: React.FC<Props> = ({
                   onClose();
                 }}
               >
-                Save to My Chips
+                {pk('ccSave')}
               </button>
               <button
                 className="btn btn-success"
@@ -273,7 +277,7 @@ export const CustomChipModal: React.FC<Props> = ({
                   onClose();
                 }}
               >
-                <Check size={14} /> Build & Place Custom Chip on Canvas
+                <Check size={14} /> {pk('ccBuildPlace')}
               </button>
             </div>
           </div>

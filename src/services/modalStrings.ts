@@ -127,6 +127,14 @@ export const PKEN = {
   iotTopic: 'Topic',
   iotPayload: 'JSON Payload',
   iotPublish: 'Publish',
+  ccTitle: 'Custom Chip Builder (.chip.json + C / Logic Definition)',
+  ccTemplates: 'Chip Templates',
+  ccName: 'Chip Name',
+  ccPartId: 'Part ID',
+  ccPinManifest: 'chip.json (Pin Manifest)',
+  ccImpl: 'chip.c (C / Logic Implementation)',
+  ccSave: 'Save to My Chips',
+  ccBuildPlace: 'Build & Place Custom Chip on Canvas',
 };
 
 export type PKKey = keyof typeof PKEN;
@@ -247,6 +255,14 @@ export const PKAR: Record<PKKey, string> = {
   iotTopic: 'التوبيك',
   iotPayload: 'الرسالة (JSON)',
   iotPublish: 'انشر',
+  ccTitle: 'بناء شيب مخصص (.chip.json + كود C أو منطق)',
+  ccTemplates: 'قوالب الشيب',
+  ccName: 'اسم الشيب',
+  ccPartId: 'رقم القطعة',
+  ccPinManifest: 'chip.json (بيان الأطراف)',
+  ccImpl: 'chip.c (كود C أو المنطق)',
+  ccSave: 'احفظ في الشيب بتاعتي',
+  ccBuildPlace: 'ابني الشيب المخصص وحطه على الكانفس',
 };
 
 export const PKMSA: Record<PKKey, string> = {
@@ -365,6 +381,14 @@ export const PKMSA: Record<PKKey, string> = {
   iotTopic: 'الموضوع',
   iotPayload: 'الحمولة (JSON)',
   iotPublish: 'نشر',
+  ccTitle: 'منشئ الشرائح المخصصة (.chip.json + كود C أو منطق)',
+  ccTemplates: 'قوالب الشرائح',
+  ccName: 'اسم الشريحة',
+  ccPartId: 'معرّف القطعة',
+  ccPinManifest: 'chip.json (بيان الأطراف)',
+  ccImpl: 'chip.c (تنفيذ C أو المنطق)',
+  ccSave: 'حفظ في شرائحي',
+  ccBuildPlace: 'بناء الشريحة المخصصة ووضعها على اللوحة',
 };
 
 // The catalog's category values are the keys the app stores; the label is what a person reads.

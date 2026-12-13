@@ -2497,6 +2497,7 @@ export function App() {
         <CustomChipModal
           onSaveCustomChip={handleSaveCustomComponent}
           onPlaceOnCanvas={handleAddComponent}
+          lang={uiLang}
           onClose={() => setShowCustomChipModal(false)}
         />
       )}
