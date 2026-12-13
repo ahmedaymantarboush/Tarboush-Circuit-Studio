@@ -942,9 +942,15 @@ export class SimulationEngine {
         }
         const ports = runner.uartRxPortsFor?.(pad.gpioNumber) ?? [];
         if (runner.sendUartRx && ports.length) {
-          for (const port of ports) runner.sendUartRx(port, text);
-          const names = ports.map((p) => (p === 0 ? 'UART0 (console)' : `UART${p}`)).join(' and ');
-          this.uartNote(target.id, key, `${sourceBoardId} -> ${target.id} ${names} RX`, `Written into ${target.id}'s ${names} receive queue on GPIO${pad.gpioNumber}: ${n} at ${baud} baud. This runtime carries UART as text, so the bytes are queued as characters and the line timing is not modelled.`, bytes.length);
+          // The count in the line is the queue's answer, per port, never the number offered: the queue is bounded and
+          // drops the rest, so a full queue must read as a short delivery.
+          for (const port of ports) {
+            const name = port === 0 ? 'UART0 (console)' : `UART${port}`;
+            const queued = runner.sendUartRx(port, text);
+            const k = `${key}:p${port}`;
+            if (queued >= bytes.length) this.uartNote(target.id, k, `${sourceBoardId} -> ${target.id} ${name} RX`, `Queued ${queued} of ${bytes.length} bytes into ${target.id}'s ${name} receive queue on GPIO${pad.gpioNumber} at ${baud} baud. This runtime carries UART as text, so the bytes are queued as characters and the line timing is not modelled.`, bytes.length);
+            else this.uartNote(target.id, `${k}:short`, `${sourceBoardId} -> ${target.id} ${name} RX short`, `Queued ${queued} of ${bytes.length} bytes into ${target.id}'s ${name} receive queue on GPIO${pad.gpioNumber} at ${baud} baud: ${bytes.length - queued} lost (RX queue full).`, bytes.length - queued);
+          }
           continue;
         }
         const rxPad = consoleRxPad(def);

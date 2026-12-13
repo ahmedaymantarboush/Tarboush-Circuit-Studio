@@ -5016,11 +5016,15 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
   public sendSerialRx(text: string): void {
     this.sendUartRx(0, text);
   }
-  /** Bytes into one UART's RX queue (0 monitor, 1 Serial1, 2 Serial2). Bounded: bytes past SERIAL_BUF are dropped like a full FIFO. */
-  public sendUartRx(port: number, text: string): void {
+  /** Bytes into one UART's RX queue (0 monitor, 1 Serial1, 2 Serial2). Bounded: bytes past SERIAL_BUF are dropped like a
+      full FIFO, and the count returned is what was queued, so a caller can say how many were lost instead of asserting
+      the number it offered. A port that does not exist queues nothing and returns 0. */
+  public sendUartRx(port: number, text: string): number {
     const q = this.serialRx[port];
-    if (!q) return;
-    for (let i = 0; i < text.length && q.length < SERIAL_BUF; i++) q.push(text.charCodeAt(i) & 0xff);
+    if (!q) return 0;
+    let queued = 0;
+    for (let i = 0; i < text.length && q.length < SERIAL_BUF; i++) { q.push(text.charCodeAt(i) & 0xff); queued++; }
+    return queued;
   }
   /** Everything Serial1 (port 1) or Serial2 (port 2) transmitted, last SERIAL_BUF characters. */
   public getUartTx(port: number): string { return this.uartTx[port] ?? ''; }

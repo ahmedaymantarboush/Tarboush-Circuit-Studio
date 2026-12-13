@@ -806,7 +806,7 @@ while True:
       format: 'tarboush-project',
       version: 1,
       exportedAt: '2026-11-18T00:00:00Z',
-      name: 'Dual-MCU AVR + ESP32-C3 Bridge',
+      name: 'Dual-MCU AVR -> ESP32-C3 UART Link (one direction)',
       boards: [
         {
           id: 'uno-tx',

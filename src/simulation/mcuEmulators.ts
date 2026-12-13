@@ -55,8 +55,9 @@ export interface BoardRunner extends Partial<Monitorable> {
   getPinDrives(): Record<string, McuPinDriveState>;
   getDebugSnapshot(): CpuDebugSnapshot;
   sendSerialRx?(text: string): void;
-  /** Text into one UART port's RX queue (0 = console). The Arduino-mode runtime carries text, not framed bytes. */
-  sendUartRx?(port: number, text: string): void;
+  /** Text into one UART port's RX queue (0 = console), returning how many characters were queued: the queue is bounded
+      and the rest are lost, so a caller reports the count it got back, never the count it offered. */
+  sendUartRx?(port: number, text: string): number;
   /** The UART ports of this runtime whose receive pin is this GPIO: empty when no port listens there. */
   uartRxPortsFor?(gpio: number): number[];
   /** Console UART TX pad edges synthesized by the engine since the last take (empty when no pad is configured). */
