@@ -470,6 +470,15 @@ button {
   text-align: left;
 }
 
+/* An Arabic placeholder inside a .mono field. The value keeps its own left-to-right run (a topic path, a JSON payload),
+   but the prompt that tells a person what to type reads right-to-left, so it sits on the field's reading edge instead of
+   stranded at the left. Scoped by class, because a Latin placeholder in a .mono field ("https://github.com/...") should
+   stay where it is. */
+.mono.ph-ar::placeholder {
+  direction: rtl;
+  text-align: right;
+}
+
 .open-notices {
   position: fixed;
   inset-block-end: 84px; /* above the bottom toast (16px + up to two lines) */

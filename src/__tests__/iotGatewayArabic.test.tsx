@@ -17,6 +17,11 @@ afterEach(() => { document.body.innerHTML = ''; });
 const board = { id: 'esp32-1', boardKind: 'esp32-s3' } as unknown as TcsBoard;
 const radioEvent = { bus: 'WiFi', summary: 'STA connected to Tarboush-IoT-Lab' } as unknown as ProtocolEvent;
 
+// The table wraps an interpolated value in isolate marks so it keeps its own direction inside an Arabic sentence. A case
+// that wants to assert the whole rendered sentence has to strip them first; asserting the plain form is a string-matching
+// artefact, not a defect in the table.
+const strip = (s: string | null) => (s ?? '').replace(/[\u2066-\u2069]/g, '');
+
 const mount = (boards: TcsBoard[], events: ProtocolEvent[], lang?: string) => {
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -41,7 +46,7 @@ describe('the IoT gateway dialog speaks the chosen language', () => {
     const h = mount([board], [radioEvent], 'AR');
     expect(h.textContent).toContain('نقط وصول Wi-Fi احترافية وبوابة MQTT خاصة للـ IoT');
     expect(h.textContent).toContain('نقطة وصول Wi-Fi افتراضية');
-    expect(h.textContent).toContain('البوردات المتوصلة');
+    expect(strip(h.textContent)).toContain('البوردات المتوصلة (1)');
     expect(h.textContent).toContain('كونسول وسيط MQTT');
     expect(h.textContent).toContain('انشر');
     expect(h.textContent).toContain('آخر حدث راديو:');
@@ -60,7 +65,7 @@ describe('the IoT gateway dialog speaks the chosen language', () => {
     const h = mount([board], [radioEvent], 'MSA');
     expect(h.textContent).toContain('طرفية وسيط MQTT');
     expect(h.textContent).toContain('نشر');
-    expect(h.textContent).toContain('اللوحات المتصلة');
+    expect(strip(h.textContent)).toContain('اللوحات المتصلة (1)');
     expect(h.textContent).not.toContain('MQTT Broker Console');
   });
 
@@ -83,5 +88,15 @@ describe('the IoT gateway dialog speaks the chosen language', () => {
     const enPlaceholders = [...en.querySelectorAll('input')].map((i) => i.placeholder);
     expect(enPlaceholders).toContain('Topic');
     expect(enPlaceholders).toContain('JSON Payload');
+  });
+
+  it('an Arabic placeholder in a .mono field is marked for its own alignment, and an English one is not', () => {
+    const ar = mount([board], [], 'AR');
+    const arTopic = [...ar.querySelectorAll('input')].find((i) => i.placeholder === 'التوبيك');
+    expect(arTopic?.className).toContain('ph-ar');
+    document.body.innerHTML = '';
+    const en = mount([board], []);
+    const enTopic = [...en.querySelectorAll('input')].find((i) => i.placeholder === 'Topic');
+    expect(enTopic?.className).not.toContain('ph-ar');
   });
 });

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Radio, Send, Wifi, X } from 'lucide-react';
 import type { ProtocolEvent, TcsBoard } from '../types/circuit';
 import { makePK } from '../services/modalStrings';
+import { isAr } from '../services/uiLang';
 
 interface Props {
   boards: TcsBoard[];
@@ -12,6 +13,8 @@ interface Props {
 
 export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, lang, onClose }) => {
   const pk = makePK(lang);
+  // A .mono field is left-to-right for its value; the Arabic placeholder still reads right to left (see .mono.ph-ar).
+  const mono = `input mono${isAr(lang) ? ' ph-ar' : ''}`;
   const [ssid, setSsid] = useState('Tarboush-IoT-Lab');
   const [broker, setBroker] = useState('mqtt://broker.tarboush-sim.local:1883');
   const [topic, setTopic] = useState('tarboush/esp32/cmd');
@@ -71,7 +74,7 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, lang,
               <Radio size={15} color="#4ade80" /> {pk('iotBroker')}
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
-              <input className="input mono" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={pk('iotTopic')} />
+              <input className={mono} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={pk('iotTopic')} />
               <button
                 className="btn btn-primary"
                 onClick={() =>
@@ -84,7 +87,7 @@ export const IotGatewayModal: React.FC<Props> = ({ boards, protocolEvents, lang,
                 <Send size={13} /> {pk('iotPublish')}
               </button>
             </div>
-            <input className="input mono" value={payload} onChange={(e) => setPayload(e.target.value)} placeholder={pk('iotPayload')} />
+            <input className={mono} value={payload} onChange={(e) => setPayload(e.target.value)} placeholder={pk('iotPayload')} />
             <div
               className="mono"
               style={{
