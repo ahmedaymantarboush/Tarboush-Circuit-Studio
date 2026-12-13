@@ -153,6 +153,7 @@ import { GuidedTour, shouldAutoStartTour } from './components/GuidedTour';
 import { HostLiveBadge } from './components/HostLiveBadge';
 import { useViewport, type DevicePreviewMode } from './hooks/useViewport';
 import { isAr, htmlLangOf, parseUiLang } from './services/uiLang';
+import { publishUiLang } from './services/uiLangRuntime';
 
 const CUSTOM_COMP_STORAGE = 'tarboush_custom_components_v1';
 const SAVED_PROJ_STORAGE = 'tarboush_saved_workspaces_v1';
@@ -477,6 +478,8 @@ export function App() {
     // direction. Setting it per modal left every modal that nobody remembered to patch in LTR inside an Arabic UI.
     document.documentElement.lang = htmlLangOf(uiLang);
     document.documentElement.dir = /^ar/i.test(htmlLangOf(uiLang)) ? 'rtl' : 'ltr';
+    // the backend client speaks to a person too, and it has no React context to read the language from
+    publishUiLang(uiLang);
   }, [uiLang]);
 
   useEffect(() => {

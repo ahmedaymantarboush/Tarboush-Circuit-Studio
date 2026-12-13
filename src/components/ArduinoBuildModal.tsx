@@ -144,7 +144,7 @@ export const ArduinoBuildModal: React.FC<Props> = ({ boardDef, onLoad, onOpenToo
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {error && <div data-testid="arduino-error" style={{ color: 'var(--syn-err)', fontSize: 12.5 }}>{error}</div>}
+          {error && <div dir="auto" data-testid="arduino-error" style={{ color: 'var(--syn-err)', fontSize: 12.5 }}>{error}</div>}
 
           {info && !info.found && (
             <div data-testid="arduino-missing" style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10, fontSize: 12.5, lineHeight: 1.6 }}>

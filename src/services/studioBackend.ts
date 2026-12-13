@@ -1,10 +1,19 @@
-/** Client for the local studio backend (npm start dev server / desktop app). Absent in a plain web deployment. */
+/**
+ * Client for the local studio backend (npm start dev server / desktop app). Absent in a plain web deployment.
+ *
+ * Every sentence this module can show a person comes from the modal strings table, read in the language the app is running
+ * in: these errors surface inside Arabic dialogs (the build dialogs among them), and one English red line in the middle of
+ * an Arabic panel reads as unfinished. The language is read at throw time from uiLangRuntime, because the throw happens
+ * deep inside an await and the dialog that shows it may render later.
+ */
+import { makePK } from './modalStrings';
+import { getUiLang } from './uiLangRuntime';
 
 export class BackendError extends Error {}
 
 export async function studioCall<T = any>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
   if (typeof location !== 'undefined' && location.protocol === 'file:') {
-    throw new BackendError('The local studio backend is not available in this build (start the app with `npm start` or the desktop app).');
+    throw new BackendError(makePK(getUiLang())('bkNotAvailable'));
   }
   let res: Response;
   try {
@@ -14,16 +23,16 @@ export async function studioCall<T = any>(method: 'GET' | 'POST', path: string, 
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new BackendError('The local studio backend is not reachable.');
+    throw new BackendError(makePK(getUiLang())('bkNotReachable'));
   }
   const text = await res.text();
   let json: any = {};
   try {
     json = text ? JSON.parse(text) : {};
   } catch {
-    throw new BackendError('The local studio backend is not available in this build (start the app with `npm start` or the desktop app).');
+    throw new BackendError(makePK(getUiLang())('bkNotAvailable'));
   }
-  if (!res.ok) throw new BackendError(json.error ?? `Backend error ${res.status}`);
+  if (!res.ok) throw new BackendError(json.error ?? makePK(getUiLang())('bkError', res.status));
   return json as T;
 }
 

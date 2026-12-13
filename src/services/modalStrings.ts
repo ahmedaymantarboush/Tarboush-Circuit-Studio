@@ -106,6 +106,10 @@ export const PKEN = {
   ardLoadInto: 'Load into {0}',
   ardNoHex: 'The build finished but produced no hex.',
   ardBuildFailed: 'The build failed.',
+
+  bkNotAvailable: 'The local studio backend is not available in this build (start the app with `npm start` or the desktop app).',
+  bkNotReachable: 'The local studio backend is not reachable.',
+  bkError: 'Backend error {0}',
 };
 
 export type PKKey = keyof typeof PKEN;
@@ -205,6 +209,10 @@ export const PKAR: Record<PKKey, string> = {
   ardLoadInto: 'حمّل على {0}',
   ardNoHex: `البناء خلص بس مطلعش ${L('hex')}.`,
   ardBuildFailed: 'البناء فشل.',
+
+  bkNotAvailable: `الخدمة المحلية للاستوديو مش موجودة في النسخة دي (شغّل البرنامج بـ ${L('npm start')} أو تطبيق الديسكتوب).`,
+  bkNotReachable: 'الخدمة المحلية للاستوديو مش متاحة دلوقتي.',
+  bkError: 'خطأ من الخدمة {0}',
 };
 
 export const PKMSA: Record<PKKey, string> = {
@@ -302,6 +310,10 @@ export const PKMSA: Record<PKKey, string> = {
   ardLoadInto: 'حمّل إلى {0}',
   ardNoHex: `انتهى البناء دون إنتاج ملف ${L('hex')}.`,
   ardBuildFailed: 'فشل البناء.',
+
+  bkNotAvailable: `الخدمة المحلية للاستوديو غير متاحة في هذه النسخة (شغّل البرنامج بـ ${L('npm start')} أو تطبيق سطح المكتب).`,
+  bkNotReachable: 'الخدمة المحلية للاستوديو غير قابلة للوصول.',
+  bkError: 'خطأ من الخدمة {0}',
 };
 
 // The catalog's category values are the keys the app stores; the label is what a person reads.
