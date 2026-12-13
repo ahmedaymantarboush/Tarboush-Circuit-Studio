@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  PI_BOOT_FILES, describeImageVerdict, inspectPiImage, parseDirectoryEntries, parseFatBootSector, parseMbr, readRootDirectory,
+  PI_BOOT_FILES, describeImageVerdict, inspectPiImage, parseDirectoryBlock, parseDirectoryEntries, parseFatBootSector, parseMbr,
+  readRootDirectory,
 } from '../simulation/qemu/image';
 
 const dirs: string[] = [];
@@ -36,8 +37,9 @@ interface ImageSpec {
   bootSectors?: number;
   /** FAT size in sectors, so a test can claim a FAT larger than the partition. */
   fatSizeSectors?: number;
-  /** A root directory of this many chained clusters, with `tailFiles` written in the last one only. */
-  rootChain?: { clusters: number; tailFiles: string[] };
+  /** A root directory of this many chained clusters, with `tailFiles` written in the last one only. `markerInFirstCluster` puts an
+   * end-of-directory marker part way through the first cluster, as a shrunk directory does, and leaves the chain going anyway. */
+  rootChain?: { clusters: number; tailFiles: string[]; markerInFirstCluster?: boolean };
   label?: string;
   /** Names written as real directory entries in the boot partition's root directory. */
   files?: string[];
@@ -136,7 +138,10 @@ function makeImage(spec: ImageSpec = {}): string {
     }
     for (let i = 0; i < spec.rootChain.clusters; i++) {
       const clusterStart = dataStart + i * SECTOR;
-      const names = i + 1 < spec.rootChain.clusters ? Array.from({ length: 15 }, (_, n) => `f${i}-${n}.TXT`) : spec.rootChain.tailFiles;
+      // A full cluster of 16 entries (512 bytes / 32) has no end-of-directory marker, so the chain continues; a short one would
+      // end the directory there, which is exactly what the marker case exercises.
+      const filler = i === 0 && spec.rootChain.markerInFirstCluster ? 3 : 16;
+      const names = i + 1 < spec.rootChain.clusters ? Array.from({ length: filler }, (_, n) => `f${i}-${n}.TXT`) : spec.rootChain.tailFiles;
       names.forEach((name, n) => dirEntry(name).copy(image, clusterStart + n * 32));
     }
   } else {
@@ -366,6 +371,26 @@ describe('inspecting an image', () => {
     expect(verdict.warnings[0]).not.toContain('will not boot');
     expect(verdict.bootFiles).toEqual([]);
     expect(describeImageVerdict(verdict)).not.toContain('will not boot');
+  });
+
+  it('stops the walk at an end-of-directory marker part way through a cluster', () => {
+    // A shrunk directory: three entries, then the marker, then clusters that are no longer part of the directory but are still
+    // chained. The names past the marker are stale and must not be reported, and the listing is complete, not truncated.
+    const block = Buffer.concat([dirEntry('ONE.TXT'), dirEntry('TWO.TXT'), Buffer.alloc(32), dirEntry('STALE.TXT')]);
+    expect(parseDirectoryBlock(block)).toEqual({ names: ['one.txt', 'two.txt'], ended: true });
+    expect(parseDirectoryEntries(block)).toEqual(['one.txt', 'two.txt']);
+    // A full block with no marker continues.
+    expect(parseDirectoryBlock(Buffer.concat([dirEntry('A.TXT'), dirEntry('B.TXT')])).ended).toBe(false);
+  });
+
+  it('does not report the stale names past the marker in a real image', () => {
+    const verdict = inspectPiImage(makeImage({ bootSectors: 512, rootChain: { clusters: 4, tailFiles: ['KERNEL8.IMG'], markerInFirstCluster: true } }));
+    if (verdict.state !== 'ok') throw new Error('expected ok');
+    expect(verdict.rootEntries).toEqual(['f0-0.txt', 'f0-1.txt', 'f0-2.txt']);
+    expect(verdict.bootFiles).toEqual([]);
+    // Complete, not truncated: the directory really did end there.
+    expect(verdict.warnings[0]).toContain('will not boot');
+    expect(verdict.warnings[0]).not.toContain('longer than this check reads');
   });
 
   it('finds the boot files in a root directory that fits under the cap', () => {

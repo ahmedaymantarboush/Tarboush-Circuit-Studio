@@ -3184,6 +3184,29 @@
       "evidence": "src/simulation/esp32sim/mergedImage.ts",
       "nextStep": "give the engine separate MMU tables for the data and instruction buses (an engine patch series, not a slice), then boot the shipped c3-hello_world.bin as the case that proves it; until then the refusal sentence says what the limit means and what would run",
       "added": "2026-12-13"
+    },
+    {
+      "id": "pi-qemu-root-dir-marker-mid-cluster",
+      "area": "simulation",
+      "summary": "The Raspberry Pi image check's root-directory walk honoured the end-of-directory marker only when it was the first entry of a cluster. FAT lets the marker (a first byte of 0x00) sit part way through a cluster after entries are deleted, so on a boot partition that had been shrunk the walk followed the FAT chain into clusters that were no longer part of the directory and reported their stale names as present. That is a wrong answer about what the image carries, from the check whose whole job is to refuse an image that will not boot. Found while reading the reader back after the first real image was run through it, and recorded as the first ledger row of that slice.",
+      "severity": "medium",
+      "status": "closed",
+      "closedReason": "Closed in 66db116176367c8e19d6a921ac27a55be59d8d9c: parseDirectoryBlock reports whether a block held the marker, and the walk stops there wherever it falls. Pinned by src/__tests__/qemuImage.test.ts, cases 'stops the walk at an end-of-directory marker part way through a cluster' and 'does not report the stale names past the marker in a real image'. Reverting the walk to the old cluster-edge check fails the second case and only that case. The genuine 2026-12-11 Raspberry Pi OS Lite (64-bit) image lists the same seven boot files before and after the change: rootEntries 51, bootFiles bootcode.bin, start.elf, start4.elf, start_cd.elf, kernel8.img, cmdline.txt, config.txt, warnings none, in both trees.",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/image.ts",
+      "nextStep": "None for this gap.",
+      "added": "2026-12-13"
+    },
+    {
+      "id": "pi-qemu-image-ok-with-no-boot-files",
+      "area": "simulation",
+      "summary": "inspectPiImage returns state 'ok' for an image whose boot partition is structurally sound but whose root directory holds none of the Pi boot files, or is empty. The verdict carries a warning that says so, but a caller that branches on `state` alone would treat that image as bootable and start a board that will print nothing. The type allows the wrong branch; only the prose stops it.",
+      "severity": "medium",
+      "status": "open",
+      "owner": "circuit-simulation",
+      "evidence": "src/simulation/qemu/image.ts",
+      "nextStep": "Decide the shape once the session's callers are settled: either a third verdict state ('no boot files') or a required `bootable` boolean on the ok verdict, so a caller cannot reach a boot without reading it. Whichever is chosen, a test that removes the warning and branches on state alone must fail.",
+      "added": "2026-12-13"
     }
   ]
 }
