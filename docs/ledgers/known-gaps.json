@@ -3215,8 +3215,8 @@
       "severity": "low",
       "status": "open",
       "owner": "ui",
-      "evidence": "src/components/AiAgentPanel.tsx:449",
-      "nextStep": "Route the bubble body through the shared ErrorLine (src/components/ErrorLine.tsx) when the message is an error, or give the bubble dir=\"auto\"; the same attribute the build dialogs now use. Two layers have to fail before a person sees it (the provider must return an unmapped error and the panel must render it as a bubble), which is why it did not hold the branch that introduced ErrorLine.",
+      "evidence": "src/components/AiAgentPanel.tsx",
+      "nextStep": "At src/components/AiAgentPanel.tsx:449, route the bubble body through the shared ErrorLine (src/components/ErrorLine.tsx) when the message is an error, or give the bubble dir=\"auto\"; the same attribute the build dialogs now use. Two layers have to fail before a person sees it (the provider must return an unmapped error and the panel must render it as a bubble), which is why it did not hold the branch that introduced ErrorLine.",
       "added": "2026-12-13"
     }
   ]
