@@ -36,6 +36,9 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad,
   const [stream, setStream] = useState<StreamState>(initialStream);
   const [error, setError] = useState('');
   const [pollNote, setPollNote] = useState('');
+  // kept apart from pollNote: one is our own sentence, the other is a backend message that arrives in whatever language the
+  // server wrote it in and needs a line that lays itself out
+  const [pollError, setPollError] = useState('');
   const [loadError, setLoadError] = useState('');
   const streamRef = useRef(stream);
   const logRef = useRef<HTMLPreElement>(null);
@@ -118,7 +121,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad,
 
   const build = async () => {
     if (!info) return;
-    setError(''); setPollNote(''); setLoadError(''); setSession(null);
+    setError(''); setPollNote(''); setPollError(''); setLoadError(''); setSession(null);
     const fresh = initialStream();
     streamRef.current = fresh;
     setStream(fresh);
@@ -135,7 +138,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad,
 
   const cancel = async () => {
     if (!session) return;
-    try { await idf.cancel(session); } catch (e) { setPollNote(msg(e)); }
+    try { await idf.cancel(session); } catch (e) { setPollError(msg(e)); }
   };
 
   const load = async () => {
@@ -207,6 +210,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad,
                     {running ? runningLine(stream.elapsedMs, stream.text.length, lang) : stateLine(stream.state, stream.error, stream.elapsedMs, lang)}
                   </div>
                   {pollNote && <div style={{ color: 'var(--text-muted)' }}>{pollNote}</div>}
+                  {pollError && <ErrorLine>{pollError}</ErrorLine>}
                   <pre
                     ref={logRef}
                     data-testid="idf-build-log"
