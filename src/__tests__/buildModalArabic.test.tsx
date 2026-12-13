@@ -112,8 +112,10 @@ describe('the shapes the dialog used to carry survive localisation', () => {
   });
   it('Toolchain is the same word in the label and the intro: left in Latin on purpose, because it is what people search for', () => {
     // the label lives in the Arduino dialog, the intro in the ESP-IDF one, so both are checked where they render
-    expect(makePK('AR')('ardToolchainLabel')).toBe('Toolchain:');
-    expect(makePK('MSA')('ardToolchainLabel')).toBe('Toolchain:');
+    // the whole label is one isolated run, so the trailing colon cannot take the paragraph direction and print as ":Toolchain"
+    expect(makePK('AR')('ardToolchainLabel')).toBe('\u2066Toolchain:\u2069');
+    expect(makePK('MSA')('ardToolchainLabel')).toBe('\u2066Toolchain:\u2069');
+    expect(makePK(undefined)('ardToolchainLabel')).toBe('Toolchain:');
     const ar = mount('AR');
     expect(ar.textContent).toContain('إعدادات الـ');
     // and the Arabic word for it does not appear, so nobody reads two names three lines apart
