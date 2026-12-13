@@ -1,4 +1,5 @@
 /** Client for the local ESP-IDF build routes. Every call is a POST. Nothing here runs by itself: each function is called from a button the user pressed. */
+import { makePK } from './modalStrings';
 import { studioCall } from './studioBackend';
 import { autoParseFirmwareBytes } from '../simulation/firmwareParsers';
 import { validateEsp32Image } from '../simulation/esp32sim/engineSelect';
@@ -67,11 +68,13 @@ export function buildToFirmware(image: IdfImage, def: BoardDefinition): Loadable
 }
 
 /** The lines the consent prompt shows. Kept as data so a test can check that nothing is left out. */
-export function consentLines(info: IdfInfo, folder: string): string[] {
+export function consentLines(info: IdfInfo, folder: string, lang?: string): string[] {
+  // English by default, so the existing callers and cases are unchanged; the build panel passes the UI language.
+  const pk = makePK(lang);
   return [
-    `ESP-IDF folder: ${info.idfPath}`,
-    `ESP-IDF version: ${info.version}`,
-    `Project folder: ${folder}`,
-    'Command: idf.py build',
+    pk('bldConsentFolder', info.idfPath),
+    pk('bldConsentVersion', info.version),
+    pk('bldConsentProject', folder),
+    pk('bldConsentCommand', 'idf.py build'),
   ];
 }

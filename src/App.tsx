@@ -2582,6 +2582,7 @@ export function App() {
         return (
           <IdfBuildModal
             folder={projectLink.folder}
+            lang={uiLang}
             boardDef={getBoardDefinition(b.boardKind, customBoards, b.revision)}
             onLoad={(info) => handleFlashFirmware(b.id, info)}
             onClose={() => setIdfModalBoardId(null)}

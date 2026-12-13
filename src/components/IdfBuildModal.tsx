@@ -4,9 +4,11 @@ import type { BoardDefinition, FirmwareBinaryInfo } from '../types/circuit';
 import { buildToFirmware, consentLines, idf, type IdfInfo, type IdfTarget } from '../services/idfClient';
 import { POLL_MS, applyProgress, initialStream, isTerminal, runningLine, stateLine, withFullLog, type StreamState } from '../services/idfStream';
 import { rememberPath, rememberSession, rememberedPath, rememberedSession, targetKey } from '../services/idfSessions';
+import { makePK } from '../services/modalStrings';
 
 interface Props {
   folder: string;
+  lang?: string;
   boardDef: BoardDefinition;
   onLoad: (info: FirmwareBinaryInfo) => void;
   onClose: () => void;
@@ -24,7 +26,8 @@ type Step = 'intro' | 'checking' | 'consent' | 'run';
  * remembered per folder, and reopening reads that build's log back. Cancel is its own button, and the end of a build is stated in
  * words, with killed kept apart from failed.
  */
-export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClose }) => {
+export const IdfBuildModal: React.FC<Props> = ({ folder, lang, boardDef, onLoad, onClose }) => {
+  const pk = makePK(lang);
   const [step, setStep] = useState<Step>('intro');
   const [info, setInfo] = useState<IdfInfo | null>(null);
   const [extPath, setExtPath] = useState<string>(() => rememberedPath());
@@ -138,9 +141,9 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClo
     setLoadError('');
     try {
       const r = buildToFirmware(await idf.image(target), boardDef);
-      if (!r.ok) { setLoadError(`Not loaded: ${r.reason}`); return; }
+      if (!r.ok) { setLoadError(pk('bldNotLoaded', r.reason)); return; }
       onLoad(r.info); onClose();
-    } catch (e) { setLoadError(`Not loaded: ${msg(e)}`); }
+    } catch (e) { setLoadError(pk('bldNotLoaded', msg(e))); }
   };
 
   const running = step === 'run' && !error && !isTerminal(stream.state);
@@ -148,21 +151,21 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClo
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" role="dialog" aria-modal="true" aria-label="Build with ESP-IDF" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" role="dialog" aria-modal="true" aria-label={pk('bldTitle')} style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}><Hammer size={16} color="var(--accent)" /> Build with your ESP-IDF</div>
-          <button className="btn btn-sm" onClick={onClose}><X size={14} /> Close</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}><Hammer size={16} color="var(--accent)" /> {pk('bldTitle')}</div>
+          <button className="btn btn-sm" onClick={onClose}><X size={14} /> {pk('pkClose')}</button>
         </div>
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5, lineHeight: 1.5 }}>
           {step === 'intro' && (
             <>
               {typed ? (
-                <div>This builds the project at <b className="mono">{typed}</b> with the ESP-IDF you installed and chose in Toolchain settings. Nothing is downloaded and nothing starts until you confirm.</div>
+                <div>{pk('bldIntroExt', typed)}</div>
               ) : (
-                <div>This builds <b>{folder}</b> from this app's Projects folder with the ESP-IDF you installed and chose in Toolchain settings. Nothing is downloaded and nothing starts until you confirm.</div>
+                <div>{pk('bldIntroApp', folder)}</div>
               )}
               <div>
-                <label htmlFor="idf-ext-path" style={{ display: 'block', fontWeight: 700, marginBottom: 4 }}>Or build a folder on this machine</label>
+                <label htmlFor="idf-ext-path" style={{ display: 'block', fontWeight: 700, marginBottom: 4 }}>{pk('bldOrFolder')}</label>
                 <input
                   id="idf-ext-path"
                   className="input mono"
@@ -170,31 +173,26 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClo
                   placeholder="/home/you/esp32-project"
                   value={extPath}
                   onChange={(e) => setExtPath(e.target.value)}
-                  aria-label="Project folder path"
+                  aria-label={pk('bldPathLabel')}
                 />
-                <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-                  An absolute path to an ESP-IDF project that sits outside this app's own folder. A folder inside this app,
-                  including anything under its Projects folder, is refused here: it is built by its name above instead, and
-                  an absolute path to it cannot be used. It must contain a CMakeLists.txt; the build checks the folder when
-                  it starts.
-                </div>
+                <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>{pk('bldPathHelp')}</div>
               </div>
-              <div style={{ color: 'var(--text-muted)' }}>The next step runs that folder's export script to read its version.</div>
+              <div style={{ color: 'var(--text-muted)' }}>{pk('bldNext')}</div>
               {error && <div style={{ color: 'var(--syn-err)', whiteSpace: 'pre-wrap' }}>{error}</div>}
-              <div><button className="btn btn-sm btn-primary" onClick={() => void check()}>Check ESP-IDF</button></div>
+              <div><button className="btn btn-sm btn-primary" onClick={() => void check()}>{pk('bldCheck')}</button></div>
             </>
           )}
-          {step === 'checking' && <div>Checking ESP-IDF…</div>}
+          {step === 'checking' && <div>{pk('bldChecking')}</div>}
           {step === 'consent' && info && (
             <>
-              <div style={{ fontWeight: 700 }}>Confirm this build</div>
+              <div style={{ fontWeight: 700 }}>{pk('bldConfirm')}</div>
               <div className="mono" style={{ fontSize: 11.5, wordBreak: 'break-all', background: 'var(--bg-elevated, transparent)', padding: 8, border: '1px solid var(--border)', borderRadius: 6 }}>
-                {consentLines(info, shownPath).map((l) => <div key={l}>{l}</div>)}
+                {consentLines(info, shownPath, lang).map((l) => <div key={l}>{l}</div>)}
               </div>
-              <div style={{ color: 'var(--warning-fg, var(--text-muted))' }}>Building runs this project's CMake files and component scripts with your user account's rights. Only build projects you trust. This is not a sandbox.</div>
+              <div style={{ color: 'var(--warning-fg, var(--text-muted))' }}>{pk('bldTrust')}</div>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button ref={cancelRef} className="btn btn-sm" onClick={onClose}>Cancel</button>
-                <button className="btn btn-sm btn-primary" onClick={() => void build()}>Build</button>
+                <button ref={cancelRef} className="btn btn-sm" onClick={onClose}>{pk('bldCancel')}</button>
+                <button className="btn btn-sm btn-primary" onClick={() => void build()}>{pk('bldBuild')}</button>
               </div>
             </>
           )}
@@ -205,7 +203,7 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClo
               ) : (
                 <>
                   <div data-testid="idf-build-state" style={{ fontWeight: 700, color: running ? 'var(--text)' : stream.state === 'ok' ? 'var(--syn-ok)' : 'var(--syn-err)' }}>
-                    {running ? runningLine(stream.elapsedMs, stream.text.length) : stateLine(stream.state, stream.error, stream.elapsedMs)}
+                    {running ? runningLine(stream.elapsedMs, stream.text.length, lang) : stateLine(stream.state, stream.error, stream.elapsedMs, lang)}
                   </div>
                   {pollNote && <div style={{ color: 'var(--text-muted)' }}>{pollNote}</div>}
                   <pre
@@ -214,23 +212,23 @@ export const IdfBuildModal: React.FC<Props> = ({ folder, boardDef, onLoad, onClo
                     className="mono"
                     style={{ maxHeight: 260, minHeight: 120, overflow: 'auto', fontSize: 11, margin: 0, padding: 8, background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 6, whiteSpace: 'pre-wrap' }}
                   >
-                    {stream.text || 'Waiting for the first output…'}
+                    {stream.text || pk('bldWaiting')}
                   </pre>
-                  {stream.truncated && <div style={{ color: 'var(--warning-fg, var(--text-muted))' }}>The log was truncated by the server's output cap.</div>}
+                  {stream.truncated && <div style={{ color: 'var(--warning-fg, var(--text-muted))' }}>{pk('bldTruncated')}</div>}
                   {loadError && <div style={{ color: 'var(--syn-err)' }}>{loadError}</div>}
                 </>
               )}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {running && <button className="btn btn-sm btn-danger" onClick={() => void cancel()}>Cancel build</button>}
+                {running && <button className="btn btn-sm btn-danger" onClick={() => void cancel()}>{pk('bldCancelBuild')}</button>}
                 {finishedOk && (
                   <>
-                    <div style={{ color: 'var(--text-muted)', flexBasis: '100%' }}>Loading puts the built flash image on the active board, the same as dropping a .bin file. The emulator runs it as it is; how close the run is to real hardware follows the board's accuracy label, and nothing here was checked on a real board.</div>
-                    <button className="btn btn-sm" onClick={() => { setError(''); setLoadError(''); setStep('intro'); }}>Build again</button>
-                    <button className="btn btn-sm" onClick={onClose}>Not now</button>
-                    <button className="btn btn-sm btn-primary" onClick={() => void load()}>Load into board</button>
+                    <div style={{ color: 'var(--text-muted)', flexBasis: '100%' }}>{pk('bldLoadNote')}</div>
+                    <button className="btn btn-sm" onClick={() => { setError(''); setLoadError(''); setStep('intro'); }}>{pk('bldBuildAgain')}</button>
+                    <button className="btn btn-sm" onClick={onClose}>{pk('bldNotNow')}</button>
+                    <button className="btn btn-sm btn-primary" onClick={() => void load()}>{pk('bldLoadIntoBoard')}</button>
                   </>
                 )}
-                {!running && !finishedOk && <button className="btn btn-sm" onClick={() => { setError(''); setStep('intro'); }}>Back</button>}
+                {!running && !finishedOk && <button className="btn btn-sm" onClick={() => { setError(''); setStep('intro'); }}>{pk('bldBack')}</button>}
               </div>
             </>
           )}

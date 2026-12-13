@@ -7,6 +7,7 @@
  * guessing, so a gap is repaired rather than skipped.
  */
 import type { IdfBuildState, IdfProgress } from './idfClient';
+import { makePK } from './modalStrings';
 
 export const POLL_MS = 400;
 
@@ -91,29 +92,32 @@ const secs = (ms: number): string => {
  * The sentence the panel shows when a build ends. Killed is not failed: a build the system ended (usually for memory) says so,
  * because the next thing to do about it is different from what a compiler error asks for.
  */
-export function stateLine(state: IdfBuildState, error?: string | null, elapsedMs: number | null = 0): string {
+export function stateLine(state: IdfBuildState, error?: string | null, elapsedMs: number | null = 0, lang?: string): string {
+  // English stays the default so every existing caller and case reads what it read before; the build panel passes the UI language.
+  const pk = makePK(lang);
   switch (state) {
     case 'ok':
-      return elapsedMs === null || !Number.isFinite(elapsedMs) ? 'Build finished.' : `Build finished in ${secs(elapsedMs)}.`;
+      return elapsedMs === null || !Number.isFinite(elapsedMs) ? pk('bldStateOk') : pk('bldStateOkIn', secs(elapsedMs));
     case 'failed':
-      return error && error.trim() ? error.trim() : 'The build failed.';
+      return error && error.trim() ? error.trim() : pk('bldStateFailed');
     case 'canceled':
-      return 'Build canceled. The log below is what it printed before it stopped.';
+      return pk('bldStateCanceled');
     case 'timeout':
-      return error && error.trim() ? error.trim() : 'The build timed out and was stopped.';
+      return error && error.trim() ? error.trim() : pk('bldStateTimeout');
     case 'killed':
-      return 'The build was killed before it finished. The system ended the process, which usually means it ran out of memory; this is not a compiler error, and the log below stops where it was cut off.';
+      return pk('bldStateKilled');
     case 'lost':
-      return 'The build process disappeared before it reported an exit code, so the end is unknown. The log below is everything it printed.';
+      return pk('bldStateLost');
     case 'stalled':
-      return 'The build stopped producing output and did not finish, so it was stopped.';
+      return pk('bldStateStalled');
     default:
-      return 'That build is not on the server any more. The log below is the last copy this window had.';
+      return pk('bldStateGone');
   }
 }
 
 /** The short label next to the log while the build runs. No percentage: the server gives slices and a state, not a fraction. */
-export function runningLine(elapsedMs: number | null, bytes: number): string {
-  const bytesPart = `${bytes} bytes of output`;
-  return elapsedMs === null || !Number.isFinite(elapsedMs) ? `Building… ${bytesPart}` : `Building… ${secs(elapsedMs)} elapsed, ${bytesPart}`;
+export function runningLine(elapsedMs: number | null, bytes: number, lang?: string): string {
+  const pk = makePK(lang);
+  const bytesPart = pk('bldBytes', bytes);
+  return elapsedMs === null || !Number.isFinite(elapsedMs) ? pk('bldRunning', bytesPart) : pk('bldRunningElapsed', secs(elapsedMs), bytesPart);
 }

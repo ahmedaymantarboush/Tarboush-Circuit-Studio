@@ -1,0 +1,66 @@
+// The build dialog is where the demo has to hold up: a person presses "ابني وشغّل" in an Arabic toolbar and lands here. The
+// chrome speaks the chosen language; the command, the paths and the version stay as the machine reports them.
+import React from 'react';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vitest';
+import { IdfBuildModal } from '../components/IdfBuildModal';
+import { consentLines } from '../services/idfClient';
+import { runningLine, stateLine } from '../services/idfStream';
+import type { BoardDefinition } from '../types/circuit';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+afterEach(() => { document.body.innerHTML = ''; });
+
+const board = { id: 'esp32-s3-devkit', kind: 'esp32-s3', revision: 1 } as unknown as BoardDefinition;
+const mount = (lang?: string) => {
+  const host = document.createElement('div'); document.body.appendChild(host);
+  act(() => createRoot(host).render(
+    <IdfBuildModal folder="my-blinky" lang={lang} boardDef={board} onLoad={() => {}} onClose={() => {}} />
+  ));
+  return host;
+};
+
+describe('the ESP-IDF build dialog speaks the chosen language', () => {
+  it('English chrome in EN', () => {
+    const h = mount();
+    expect(h.textContent).toContain('Build with your ESP-IDF');
+    expect(h.textContent).toContain('Check ESP-IDF');
+    expect(h.textContent).toContain('Close');
+  });
+  it('Egyptian chrome in AR, with the project name kept as written', () => {
+    const h = mount('AR');
+    expect(h.textContent).toContain('ابني بالـ');
+    expect(h.textContent).toContain('افحص');
+    expect(h.textContent).toContain('أو ابني مجلد على الجهاز ده');
+    expect(h.textContent).toContain('my-blinky');
+    expect(h.textContent).not.toContain('Check ESP-IDF');
+  });
+  it('MSA chrome in MSA', () => {
+    const h = mount('MSA');
+    expect(h.textContent).toContain('ابنِ باستخدام');
+    expect(h.textContent).toContain('تحقّق من');
+  });
+});
+
+describe('the lines the build panel prints during a run follow the language too', () => {
+  it('stateLine and runningLine stay English with no language, as every existing caller reads them', () => {
+    expect(stateLine('ok', null, 1234)).toBe('Build finished in 1 s.');
+    expect(runningLine(null, 42)).toBe('Building… 42 bytes of output');
+  });
+  it('stateLine and runningLine answer in Arabic when given the language', () => {
+    expect(stateLine('ok', null, 1234, 'AR')).toContain('البناء خلص');
+    expect(stateLine('failed', null, null, 'AR')).toBe('البناء فشل.');
+    expect(stateLine('killed', null, null, 'AR')).toContain('اتقتل');
+    expect(runningLine(null, 42, 'AR')).toContain('بايت');
+    expect(runningLine(null, 42, 'AR')).not.toContain('bytes');
+  });
+  it('consentLines names the folder, the version and the command in Arabic, and keeps idf.py build verbatim', () => {
+    const lines = consentLines({ idfPath: '/opt/esp/idf', version: 'v5.2.1' } as never, 'my-blinky', 'AR');
+    expect(lines[0]).toContain('/opt/esp/idf');
+    expect(lines[0]).toContain('مجلد');
+    expect(lines[1]).toContain('v5.2.1');
+    expect(lines[3]).toContain('idf.py build');
+    expect(lines.join(' ')).not.toContain('ESP-IDF folder:');
+  });
+});
