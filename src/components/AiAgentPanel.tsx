@@ -72,7 +72,7 @@ const WebFallback: React.FC<{ status: WebStatus; onChange: (s: WebStatus) => voi
             {t('webWarn')}
           </div>
           <textarea
-            className="input mono"
+            className={`input mono${isAr(lang) && !capture ? ' ph-ar' : ''}`}
             rows={3}
             spellCheck={false}
             placeholder={t('webPlaceholder')}

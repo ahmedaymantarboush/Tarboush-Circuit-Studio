@@ -1,3 +1,4 @@
+import { isAr } from '../services/uiLang';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { SimulationEngine } from '../simulation/simulationEngine';
 import type { BoardMonitor, ComponentMonitorEntry, MemoryRegion, RegisterEntry } from '../simulation/monitor';
@@ -210,7 +211,7 @@ export const MonitorPanel: React.FC<Props> = ({ boards, getEngine, activeBoardId
               <button className="btn btn-sm" disabled={offset <= 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{t('mpPrev')}</button>
               <button className="btn btn-sm" disabled={offset >= lastPage} onClick={() => setOffset(Math.min(lastPage, offset + PAGE))}>{t('mpNext')}</button>
               <input
-                className="input mono"
+                className={`input mono${isAr(lang) ? ' ph-ar' : ''}`}
                 style={{ width: 130 }}
                 placeholder={t('mpGoTo')}
                 value={gotoText}

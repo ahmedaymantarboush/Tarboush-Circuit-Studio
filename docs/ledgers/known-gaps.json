@@ -3249,8 +3249,9 @@
       "status": "open",
       "owner": "tooling",
       "evidence": "package.json",
-      "nextStep": "Two red gates today came from this: a pack cited a gate as having run when only the printing script had been invoked, and a checker run was reported as a failure of the sha when the flag form was wrong. Until the scripts are renamed or one of them is made to accept both forms, quote the invocation with its arguments: `npm run gate:all -- --sha <sha>` for the logs, `node scripts/check-gate-log.mjs <sha>` for the check.",
-      "added": "2026-12-13"
+      "nextStep": "Two red gates today came from this: a pack cited a gate as having run when only the printing script had been invoked, and a checker run was reported as a failure of the sha when the flag form was wrong. Until the scripts are renamed or one of them is made to accept both forms, quote the invocation with its arguments: `npm run gate:all -- --sha <sha>` for the logs, `node scripts/check-gate-log.mjs <sha>` for the check. Closes when check-gate-log.mjs accepts both invocation forms (positional and --sha) and npm run gate writes its own log under .cache/gate/, so neither a quoted verdict nor a mis-typed flag can be mistaken for a run. That is a small change to scripts/check-gate-log.mjs and scripts/gate.mjs rather than a policy, and it is queued on its own branch because the gate scripts are the last place a change may be reviewed after it ships.",
+      "added": "2026-12-13",
+      "closedWhen": "check-gate-log.mjs answers the same for `node scripts/check-gate-log.mjs <sha>` and `--sha <sha>`, and `npm run gate` writes a log the checker can read"
     },
     {
       "id": "ui-chip-description-english",
@@ -3266,12 +3267,12 @@
     {
       "id": "ui-placeholder-alignment-render-evidence",
       "area": "ui",
-      "summary": "The rule that aligns an Arabic placeholder inside a .mono field (.mono.ph-ar::placeholder in src/index.css) has no case behind it: jsdom has no placeholder geometry, so deleting the whole rule leaves every case green. The evidence that it works is a pair of headless renders, with the rule and without it, which live with the reviewer's verdict on 7518216e2 rather than in this tree.",
+      "summary": "The rule that aligns an Arabic placeholder inside a .mono field (.mono.ph-ar::placeholder in src/index.css) had no case behind it: jsdom has no placeholder geometry, so deleting the whole rule left every case green. It now has one, and the rule reaches the fields that needed it: the three .mono inputs whose placeholder is a real Arabic string - AiAgentPanel's webPlaceholder, BottomDock's sbPh and MonitorPanel's mpGoTo - carried the class nowhere, so their Arabic prompt sat stranded at the left edge while the IoT gateway's did not. The custom chip dialogs are not evidence for this rule at all: they use plain .input with dir ltr and translated placeholders, so .mono.ph-ar never reaches them.",
       "severity": "low",
       "status": "open",
       "owner": "ui",
       "evidence": "src/index.css",
-      "nextStep": "Treat the pair of renders as the standing evidence and keep it filed with the verdict on 7518216e2. If either the IoT gateway or the custom chip dialog is ever re-shot, that shot replaces the pair and this row is dropped rather than left pointing at an old record.",
+      "nextStep": "Held now by src/__tests__/placeholderDirection.test.tsx, which fails when the .mono.ph-ar rule is removed from src/index.css and when any of the four .mono Arabic-placeholder fields loses the class. The render pair that used to live with the verdict on 7518216e2 is in docs/notes/placeholder-direction/ so the next person can look at it without the message: with the class and without it, on the BottomDock serial send line in Arabic.",
       "added": "2026-12-13"
     }
   ]
