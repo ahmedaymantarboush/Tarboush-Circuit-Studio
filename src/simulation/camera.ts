@@ -2,6 +2,19 @@ import type { BoardDefinition, CameraSpec, TcsProject } from '../types/circuit';
 import { buildNets } from './devices/factory';
 import { convertFrame, type HostFrameSource } from '../services/hostFrames';
 import { maxFpsFor } from '../services/hostCamera';
+import { encodeBaselineJpeg } from './jpegEncode';
+
+/** The synthetic frame is the same picture for a given size, so encode it once per size. */
+const syntheticJpegCache = new Map<string, Uint8Array>();
+const syntheticJpeg = (width: number, height: number, quality: number): Uint8Array => {
+  const key = `${width}x${height}@q${quality}`;
+  let cached = syntheticJpegCache.get(key);
+  if (!cached) {
+    cached = encodeBaselineJpeg(width, height, { quality });
+    if (syntheticJpegCache.size < 8) syntheticJpegCache.set(key, cached);
+  }
+  return cached;
+};
 
 /** esp32-camera `framesize_t` → pixels (components/esp32-camera/driver/include/sensor.h). */
 export const FRAME_SIZES: ReadonlyArray<readonly [string, number, number]> = [
@@ -198,11 +211,15 @@ export class VirtualCamera {
       buf = out;
       len = out.length;
     } else {
-      len = this.frameBytes(this.state.frames);
-      buf = new Uint8Array(len);
-      if (this.pixelFormat === 4 && len > 4) {
-        buf[0] = 0xff; buf[1] = 0xd8; buf[2] = 0xff; buf[3] = 0xe0; // SOI + APP0
-        buf[len - 2] = 0xff; buf[len - 1] = 0xd9; // EOI
+      if (this.pixelFormat === 4) {
+        // A real baseline JPEG, not zero bytes between an SOI and an EOI: a sketch that streams this over HTTP gets a frame a
+        // browser can decode. The picture is colour bars, so the frame is visibly a test pattern rather than something that
+        // looks like a camera image and is not.
+        buf = syntheticJpeg(this.state.width, this.state.height, this.state.quality);
+        len = buf.length;
+      } else {
+        len = this.frameBytes(this.state.frames);
+        buf = new Uint8Array(len);
       }
     }
     this.state.frames++;

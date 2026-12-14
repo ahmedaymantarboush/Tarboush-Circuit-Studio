@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createBoardRunner } from '../simulation/mcuEmulators';
 import { getBoardDefinition } from '../catalog/mcuCatalog';
 import type { CameraVisualState } from '../simulation/camera';
+import { encodeBaselineJpeg } from '../simulation/jpegEncode';
+import { probeBaselineJpeg } from './helpers/jpegProbe';
 import type { TcsBoard } from '../types/circuit';
 
 const SKETCH = (extra = '', pins = '') => `
@@ -95,6 +97,37 @@ describe('ESP32-CAM virtual camera', () => {
     expect(last).toMatchObject({ initialized: true, width: 320, height: 240, format: 'JPEG', frames: 1, outstanding: 0 });
     expect(last!.lastFrameBytes).toBeGreaterThan(2000);
     expect(last!.lastFrameBytes).toBeLessThan(320 * 240); // JPEG is smaller than the raw luma plane
+  });
+
+  it('the synthetic JPEG frame is a decodable baseline JPEG, not zeros between an SOI and an EOI', () => {
+    // A sketch that streams fb->buf over HTTP hands these bytes to a browser. The bytes used to be a JPEG header, zeros and an
+    // EOI, which the simulator happily counted as a frame and no decoder could open.
+    const jpeg = encodeBaselineJpeg(320, 240);
+    const probe = probeBaselineJpeg(jpeg);
+    expect(probe.width).toBe(320);
+    expect(probe.height).toBe(240);
+    expect(probe.components).toBe(3);
+    expect(probe.sampling).toEqual([0x11, 0x11, 0x11]);
+    expect(probe.huffmanTables).toEqual(['DC0:12', 'AC0:1']);
+    expect(probe.endsWithEoi).toBe(true);
+    // The picture is colour bars: the eight luma blocks of the first MCU row climb across the full bar range.
+    // 320 wide is 40 blocks, and the frame is 8 bars, so every fifth luma block starts a new bar.
+    const yBlocks = probe.blocks.filter(b => b.component === 0);
+    const luma = [0, 1, 2, 3, 4, 5, 6, 7].map(i => yBlocks[i * (40 / 8)].level);
+    expect(luma).toEqual([...luma].sort((a, b) => a - b)); // strictly ascending bars
+    expect(new Set(luma).size).toBe(8);
+    luma.forEach((level, i) => expect(Math.abs(level - (40 + (175 * i) / 7))).toBeLessThanOrEqual(3));
+  });
+
+  it('hands the sketch that same JPEG, at the sensor frame size', () => {
+    const { out } = run('esp32-cam', SKETCH(`
+      camera_fb_t * fb = esp_camera_fb_get();
+      if (!fb) { Serial.println("Camera capture failed"); return; }
+      Serial.printf("frame len=%d head=%02x%02x tail=%02x%02x\n", fb->len, fb->buf[0], fb->buf[1], fb->buf[fb->len - 2], fb->buf[fb->len - 1]);
+      esp_camera_fb_return(fb);
+    `));
+    const expected = encodeBaselineJpeg(320, 240, { quality: 12 });
+    expect(out).toContain(`frame len=${expected.length} head=ffd8 tail=ffd9`);
   });
 
   it('fails to probe (0x105) when SCCB / XCLK / PWDN pins are wrong, like the real driver', () => {
