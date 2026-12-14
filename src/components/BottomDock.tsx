@@ -1,3 +1,4 @@
+import { isAr } from '../services/uiLang';
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
@@ -278,8 +279,10 @@ export const BottomDock: React.FC<Props> = ({
               }}
               style={{ display: 'flex', gap: 6 }}
             >
+              {/* .mono sets direction ltr, so an Arabic prompt would sit stranded at the left edge; .mono.ph-ar puts it on
+                  the reading edge. Same rule the IoT gateway field uses. */}
               <input
-                className="input mono"
+                className={`input mono${isAr(lang) ? ' ph-ar' : ''}`}
                 value={txInput}
                 onChange={(e) => setTxInput(e.target.value)}
                 placeholder={t('sbPh')}
