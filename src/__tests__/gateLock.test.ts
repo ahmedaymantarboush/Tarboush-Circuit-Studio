@@ -16,8 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { realRoot } from './helpers/repoFixture';
-
-const COPIED = ['gate.mjs', 'gate-env.mjs', 'gate-lock.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs'];
+import { copyGateModules } from './helpers/gateModules';
 
 type Repo = {
   dir: string;
@@ -31,10 +30,8 @@ type Repo = {
 function makeRepo(): Repo {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-lock-'));
   fs.mkdirSync(path.join(dir, 'scripts'));
-  for (const f of COPIED) {
-    const from = path.join(realRoot, 'scripts', f);
-    if (fs.existsSync(from)) fs.copyFileSync(from, path.join(dir, 'scripts', f));
-  }
+  // the gate's own imports, not a list kept here: a list misses the next module gate.mjs imports, and `existsSync` then skipped it quietly
+  copyGateModules(realRoot, dir);
   fs.mkdirSync(path.join(dir, 'desktop'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'desktop/esp32simRom.cjs'), '');
   const plan = pathToFileURL(path.join(realRoot, 'scripts', 'gate-plan.mjs')).href;

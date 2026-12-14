@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { realRoot } from './helpers/repoFixture';
+import { copyGateModules } from './helpers/gateModules';
 import { dumpDirOutside } from './helpers/dumpDir';
 
 const DUMP = JSON.stringify({ schema: 1, cases: 3000, sha: 'x' }) + '\n';
@@ -23,7 +24,7 @@ const DUMP = JSON.stringify({ schema: 1, cases: 3000, sha: 'x' }) + '\n';
 function makeRepo(): { dir: string; git: (...args: string[]) => void; run: () => { status: number | null; stdout: string; stderr: string } } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dump-guard-'));
   fs.mkdirSync(path.join(dir, 'scripts'));
-  for (const f of ['gate.mjs', 'gate-lock.mjs', 'gate-env.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
+  copyGateModules(realRoot, dir);
   fs.mkdirSync(path.join(dir, 'desktop')); fs.copyFileSync(path.join(realRoot, 'desktop/esp32simRom.cjs'), path.join(dir, 'desktop/esp32simRom.cjs'));
   fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), `export { PARTS } from ${JSON.stringify(pathToFileURL(path.join(realRoot, 'scripts', 'gate-plan.mjs')).href)};\nexport const buildSteps = () => [['noop', process.execPath, ['-e', '0']]];\n`);
   const git = (...args: string[]) => {
@@ -53,7 +54,7 @@ const PIN = {
 function makeEngineRepo(opts: { pin?: string | null; installCommit?: string; installPatches?: string[] }): { dir: string; run: (only: string) => { status: number | null; stdout: string; stderr: string } } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-pin-'));
   fs.mkdirSync(path.join(dir, 'scripts'));
-  for (const f of ['gate.mjs', 'gate-lock.mjs', 'gate-env.mjs', 'esp32sim-fixture.mjs', 'esp32sim-lib.mjs', 'wasm-limits.mjs']) fs.copyFileSync(path.join(realRoot, 'scripts', f), path.join(dir, 'scripts', f));
+  copyGateModules(realRoot, dir);
   fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), `export { PARTS } from ${JSON.stringify(pathToFileURL(path.join(realRoot, 'scripts', 'gate-plan.mjs')).href)};\nexport const buildSteps = () => [['noop', process.execPath, ['-e', '0']]];\n`);
   fs.mkdirSync(path.join(dir, 'desktop'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'desktop/esp32simRom.cjs'), '');
