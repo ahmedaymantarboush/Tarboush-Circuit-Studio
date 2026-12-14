@@ -61,7 +61,7 @@ describe('the modules a temp-root copy of the gate needs', () => {
     for (const match of direct.matchAll(/\bfrom\s*['"](\.[^'"]*)['"]/g)) expect(closure, match[1]).toContain(path.join('scripts', match[1]));
   });
 
-  it('a temp root built from the copy runs the real gate instead of dying on a module that will not load', () => {
+  it('a temp root built from the copy runs the real gate, which leaves the printing log a verdict is re-read from', () => {
     const dir = tmp('gate-copy-');
     try {
       const copied = copyGateModules(realRoot, dir);
@@ -70,10 +70,29 @@ describe('the modules a temp-root copy of the gate needs', () => {
       fs.copyFileSync(path.join(realRoot, 'desktop/esp32simRom.cjs'), path.join(dir, 'desktop/esp32simRom.cjs'));
       // the stub takes PARTS from the real plan; only the steps are replaced, so a green here can only be about loading the modules
       fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), `export { PARTS } from ${JSON.stringify(pathToFileURL(path.join(realRoot, 'scripts/gate-plan.mjs')).href)};\nexport const buildSteps = () => [['noop', process.execPath, ['-e', '0']]];\n`);
+      // a real commit, because the gate names its printing log after the head sha: with no HEAD there is no log to look for
+      const git = (...args: string[]) => {
+        const g = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+        if (g.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${g.stderr}`);
+        return g.stdout;
+      };
+      git('init', '-q'); git('config', 'user.email', 'dev@localhost'); git('config', 'user.name', 'dev');
+      fs.writeFileSync(path.join(dir, 'tracked.txt'), 'a source file\n');
+      git('add', 'tracked.txt'); git('commit', '-q', '-m', 'base');
+      const head = git('rev-parse', 'HEAD').trim();
       const r = spawnSync(process.execPath, ['scripts/gate.mjs', '--only=static'], { cwd: dir, encoding: 'utf8' });
       expect(r.stderr).not.toMatch(/ERR_MODULE_NOT_FOUND|Cannot find module/);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain('GATE PART PASSED: static');
+      // The write path itself, from a run that really performed it: a source regex here stood in until 2026-12-14, and a
+      // reviewer wrapped the call in `if (false)` and watched every case stay green.
+      expect(r.stdout, 'the run says where it wrote').toContain(`gate: wrote .cache/gate/${head}/npm-run-gate.log`);
+      const logPath = path.join(dir, '.cache/gate', head, 'npm-run-gate.log');
+      expect(fs.existsSync(logPath), `the log is at .cache/gate/${head}/npm-run-gate.log`).toBe(true);
+      const body = fs.readFileSync(logPath, 'utf8');
+      expect(body, 'it names the sha it printed for').toContain(`sha ${head}`);
+      expect(body, 'the part it ran').toContain('part static');
+      expect(body, 'and the verdict line it printed').toContain('GATE PART PASSED: static');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });

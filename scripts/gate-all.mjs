@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PARTS } from './gate-plan.mjs';
+import { logName, stampName } from './gate-run-names.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -92,19 +93,21 @@ const summary = { sha: head, branch, driver_sha256: driverSha, started_at: new D
 let failedPart = null;
 // One log AND one stamp per part per run. A stamp per part per sha was not enough: after a red run and a green re-run the red
 // log survived with nothing naming it, and the stamp and summary.json described only the green one, so the earlier run left no
-// record that it had happened. Run 1 writes <part>.log and <part>.stamp.json; run N writes <part>.runN.log and
-// <part>.stamp.runN.json. summary.json keeps every run of this invocation in `runs`, and the latest run per part in `parts`.
+// record that it had happened. Every run now writes <part>.runN.log and <part>.stamp.runN.json, run 1 included: a bare
+// <part>.log was the OLDER run in a directory holding two attempts, so on 2026-12-14 a person opening .cache/gate/<sha>/static.log
+// read attempt 1 believing it was the verdict. summary.json keeps every run of this invocation in `runs`, and the latest run per
+// part in `parts`.
 const nextRun = (part) => {
   for (let n = 1; n < 100; n++) {
-    const logName = n === 1 ? `${part}.log` : `${part}.run${n}.log`;
-    const stampName = n === 1 ? `${part}.stamp.json` : `${part}.stamp.run${n}.json`;
-    if (!existsSync(join(outDir, logName)) && !existsSync(join(outDir, stampName))) return { run: n, logName, stampName };
+    const log = logName(part, n);
+    const stamp = stampName(part, n);
+    if (!existsSync(join(outDir, log)) && !existsSync(join(outDir, stamp))) return { run: n, logName: log, stampName: stamp };
   }
   return null;
 };
 const latestStamp = (part) => {
   for (let n = 99; n >= 1; n--) {
-    const path = join(outDir, n === 1 ? `${part}.stamp.json` : `${part}.stamp.run${n}.json`);
+    const path = join(outDir, stampName(part, n));
     if (existsSync(path)) return { run: n, path, stamp: JSON.parse(readFileSync(path, 'utf8')) };
   }
   return null;
