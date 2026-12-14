@@ -73,6 +73,9 @@ export class VirtualCamera {
   private clock = () => 0;
 
   private nextHostFrameAt = -Infinity;
+  /** When the sensor can produce its next frame without a host camera; -Infinity means the next call captures at once. */
+  private nextSyntheticFrameAt = -Infinity;
+  private currentFrame: Uint8Array | null = null;
   private lastHostSeq = -1;
 
   /** hostSource: when it returns a source, esp_camera_fb_get serves real host frames within the sensor's limits. */
@@ -211,16 +214,36 @@ export class VirtualCamera {
       buf = out;
       len = out.length;
     } else {
+      const { width: w, height: h } = this.state;
+      const fps = maxFpsFor(this.spec.sensor, w, h);
+      if (this.currentFrame && nowMs + 1e-6 < this.nextSyntheticFrameAt) {
+        // The sensor cannot have produced a new frame yet, so the driver's queue still holds the last one and that is what
+        // esp_camera_fb_get hands back. The frame counter and the bytes only move when a frame is really captured, so a tight
+        // loop no longer reports more frames per second than the OV2640 can output.
+        buf = this.currentFrame;
+        len = buf.length;
+        this.state.outstanding++;
+        this.state.lastFrameBytes = len;
+        this.state.lastCaptureMs = nowMs;
+        this.state.error = undefined;
+        this.publish();
+        return {
+          __fb: true, width: this.state.width, height: this.state.height, len, format: this.pixelFormat, buf,
+          timestamp: { tv_sec: Math.floor(nowMs / 1000), tv_usec: Math.round((nowMs % 1000) * 1000) },
+        };
+      }
+      this.nextSyntheticFrameAt = (this.nextSyntheticFrameAt === -Infinity ? nowMs : Math.max(this.nextSyntheticFrameAt, nowMs - 1000 / fps)) + 1000 / fps;
       if (this.pixelFormat === 4) {
         // A real baseline JPEG, not zero bytes between an SOI and an EOI: a sketch that streams this over HTTP gets a frame a
         // browser can decode. The picture is colour bars, so the frame is visibly a test pattern rather than something that
         // looks like a camera image and is not.
-        buf = syntheticJpeg(this.state.width, this.state.height, this.state.quality);
+        buf = syntheticJpeg(w, h, this.state.quality);
         len = buf.length;
       } else {
         len = this.frameBytes(this.state.frames);
         buf = new Uint8Array(len);
       }
+      this.currentFrame = buf;
     }
     this.state.frames++;
     this.state.outstanding++;

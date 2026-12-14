@@ -4,6 +4,7 @@ import { getBoardDefinition } from '../catalog/mcuCatalog';
 import type { CameraVisualState } from '../simulation/camera';
 import { encodeBaselineJpeg } from '../simulation/jpegEncode';
 import { probeBaselineJpeg } from './helpers/jpegProbe';
+import { runSketch } from './helpers/boardSteps';
 import type { TcsBoard } from '../types/circuit';
 
 const SKETCH = (extra = '', pins = '') => `
@@ -128,6 +129,62 @@ describe('ESP32-CAM virtual camera', () => {
     `));
     const expected = encodeBaselineJpeg(320, 240, { quality: 12 });
     expect(out).toContain(`frame len=${expected.length} head=ffd8 tail=ffd9`);
+  });
+
+  it('paces synthetic frames to the sensor rate instead of handing out one per call', () => {
+    // 320x240 is 60 fps, so a tight loop cannot capture more than one new frame inside a frame interval.
+    const { out, last } = run('esp32-cam', SKETCH(`
+      for (int i = 0; i < 5; i++) {
+        camera_fb_t * fb = esp_camera_fb_get();
+        if (!fb) { Serial.println("Camera capture failed"); return; }
+        Serial.printf("capture %d len=%d\n", i, fb->len);
+        esp_camera_fb_return(fb);
+      }
+    `));
+    expect(out).not.toContain('Camera capture failed');
+    const lens = [...out.matchAll(/capture \d+ len=(\d+)/g)].map(m => m[1]);
+    expect(lens).toHaveLength(5);
+    expect(new Set(lens).size).toBe(1); // the same queued frame five times, not five frames
+    expect(last!.frames).toBe(1);
+    expect(last!.outstanding).toBe(0);
+  });
+
+  it('captures a new frame once the sensor interval has passed, driven in steps', () => {
+    // Driven the way the UI drives the runner: a sketch's delay() only advances the clock when the run is stepped in pieces.
+    const { out } = runSketch('esp32-cam', `
+#include "esp_camera.h"
+#define CAMERA_MODEL_AI_THINKER
+#include "camera_pins.h"
+camera_config_t config;
+void setup() {
+  Serial.begin(115200);
+  config.pin_d0 = Y2_GPIO_NUM; config.pin_d1 = Y3_GPIO_NUM; config.pin_d2 = Y4_GPIO_NUM; config.pin_d3 = Y5_GPIO_NUM;
+  config.pin_d4 = Y6_GPIO_NUM; config.pin_d5 = Y7_GPIO_NUM; config.pin_d6 = Y8_GPIO_NUM; config.pin_d7 = Y9_GPIO_NUM;
+  config.pin_xclk = XCLK_GPIO_NUM; config.pin_pclk = PCLK_GPIO_NUM; config.pin_vsync = VSYNC_GPIO_NUM; config.pin_href = HREF_GPIO_NUM;
+  config.pin_sccb_sda = SIOD_GPIO_NUM; config.pin_sccb_scl = SIOC_GPIO_NUM;
+  config.pin_pwdn = PWDN_GPIO_NUM; config.pin_reset = RESET_GPIO_NUM;
+  config.xclk_freq_hz = 20000000;
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.frame_size = FRAMESIZE_QVGA;
+  config.jpeg_quality = 12;
+  config.fb_count = 1;
+  config.fb_location = CAMERA_FB_IN_DRAM;
+  if (esp_camera_init(&config) != ESP_OK) { Serial.println("Camera init failed"); return; }
+  for (int i = 0; i < 3; i++) {
+    camera_fb_t * fb = esp_camera_fb_get();
+    if (!fb) { Serial.println("Camera capture failed"); return; }
+    Serial.printf("F=%lu\n", (unsigned long)millis());
+    esp_camera_fb_return(fb);
+    delay(40);
+  }
+}
+void loop() {}
+`, { stepMs: 10, steps: 40 });
+    const stamps = [...out.matchAll(/^F=(\d+)$/gm)].map(m => Number(m[1]));
+    expect(out).not.toContain('Camera capture failed');
+    expect(stamps).toHaveLength(3);
+    // 40 ms apart, which is longer than one 60 fps interval, so each capture is a new frame
+    for (let i = 1; i < stamps.length; i++) expect(stamps[i] - stamps[i - 1]).toBe(40);
   });
 
   it('fails to probe (0x105) when SCCB / XCLK / PWDN pins are wrong, like the real driver', () => {
