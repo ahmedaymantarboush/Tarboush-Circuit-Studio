@@ -12,6 +12,17 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * A control the engine does not read says so, in the element that sits beside it. The panel keeps the option (a project
+ * carries the value, like a menuconfig file) but no control is left reading as an effect it does not have. The note is the
+ * only place that says it, so a test can hold the whole sentence: gap docs/ledgers/known-gaps.json sdkconfig-options-not-read.
+ */
+const NotRead: React.FC<{ field: keyof EspSdkConfig; children: React.ReactNode }> = ({ field, children }) => (
+  <div data-sdk-notread={field} style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3, lineHeight: 1.35 }}>
+    {children}
+  </div>
+);
+
 export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClose }) => {
   const [cfg, setCfg] = useState<EspSdkConfig>(() => board.sdkConfig ?? getDefaultSdkConfig(boardDef));
   // The chip's own frequency list from guestClock.ts; the generic list covers boards that module does not describe.
@@ -42,12 +53,22 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+          {/* Said once at the top, and each control carries its own line below. Three options reach the engine; the rest are
+              kept because a project carries them, and say what they do not do. */}
+          <div data-sdk-panel="reads" style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+            The engine reads three of these: CPU frequency, PSRAM and flash size. The other options are saved with the project
+            and do not change what the engine runs; each one says so where it sits.
+          </div>
           <div className="resp-grid-2">
             <div>
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>IDF Target Chip</label>
-              <input className="input mono" value={cfg.target} onChange={(e) => setCfg({ ...cfg, target: e.target.value })} />
+              {/* Read-only: the target is derived from the board's own kind, and nothing in the engine reads a typed one. */}
+              <input className="input mono" value={cfg.target} readOnly aria-readonly="true" />
+              <NotRead field="target">
+                Follows the board: the target comes from the board's own kind, so it is shown here and cannot be edited.
+              </NotRead>
             </div>
-            <div>
+            <div data-sdk-read="cpuFreqMhz">
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>CPU Frequency (MHz)</label>
               <select
                 className="select"
@@ -78,7 +99,7 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
                 </div>
               )}
             </div>
-            <div>
+            <div data-sdk-read="flashSizeMb">
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Flash Size (MB)</label>
               <select
                 className="select"
@@ -103,6 +124,10 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
                   <option key={hz} value={hz}>{hz} Hz</option>
                 ))}
               </select>
+              <NotRead field="freeRtosHz">
+                Not read: the engine's tick count is its own clock, one tick per simulated millisecond, so this value changes
+                nothing.
+              </NotRead>
             </div>
             <div>
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>ESP_LOG Verbosity Level</label>
@@ -116,6 +141,10 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
                   <option key={lvl} value={lvl}>{lvl}</option>
                 ))}
               </select>
+              <NotRead field="logLevel">
+                Not read: the simulator prints the sketch's ESP_LOG calls as they run, and an Arduino build sets its own level
+                (CORE_DEBUG_LEVEL), so this value changes nothing.
+              </NotRead>
             </div>
             <div>
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>Main Task Stack (bytes)</label>
@@ -125,43 +154,58 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
                 value={cfg.stackSizeBytes}
                 onChange={(e) => setCfg({ ...cfg, stackSizeBytes: Number(e.target.value) || 4096 })}
               />
+              <NotRead field="stackSizeBytes">
+                Not read: the engine does not model per-task stack sizes, so this value changes nothing.
+              </NotRead>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 16, paddingTop: 6 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-              <input type="checkbox" checked={cfg.wifiEnabled} onChange={(e) => setCfg({ ...cfg, wifiEnabled: e.target.checked })} />
-              CONFIG_ESP_WIFI_ENABLED
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-              <input type="checkbox" checked={cfg.bleEnabled} onChange={(e) => setCfg({ ...cfg, bleEnabled: e.target.checked })} />
-              CONFIG_BT_BLE_ENABLED
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-              <input type="checkbox" checked={cfg.psramEnabled} onChange={(e) => setCfg({ ...cfg, psramEnabled: e.target.checked })} />
-              CONFIG_SPIRAM_SUPPORT
-            </label>
-            {/* Said here, where the checkbox is: the board's own card decides the PSRAM size (psramKb), the kind's row is the
-                fallback, and the line says what is and is not modelled so the tick is not read as more than it is. Gap:
-                docs/ledgers/known-gaps.json psram-partially-modelled. */}
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 22, lineHeight: 1.35 }}>
-              {engineRow === null ? (
-                <>
-                  This board does not run on the esp32sim engine yet, so PSRAM is not simulated here and this option changes
-                  nothing.
-                </>
-              ) : psramMb > 0 ? (
-                <>
-                  Simulated on this board: {psramMb} MB of PSRAM in the cache window at 0x3C000000, reachable once firmware maps
-                  it with an MMU entry; untick to run the board with none. PSRAM over the SPI peripheral is not simulated.
-                  Known gap <code>psram-partially-modelled</code>.
-                </>
-              ) : (
-                <>
-                  No PSRAM on this board: the engine runs it without PSRAM, so ticking this changes nothing. Known gap{' '}
-                  <code>psram-partially-modelled</code>.
-                </>
-              )}
+          <div style={{ display: 'flex', gap: 16, paddingTop: 6, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 160 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={cfg.wifiEnabled} onChange={(e) => setCfg({ ...cfg, wifiEnabled: e.target.checked })} />
+                CONFIG_ESP_WIFI_ENABLED
+              </label>
+              <NotRead field="wifiEnabled">
+                Not read: the engine models Wi-Fi whenever the sketch starts it, so unticking this changes nothing.
+              </NotRead>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 160 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={cfg.bleEnabled} onChange={(e) => setCfg({ ...cfg, bleEnabled: e.target.checked })} />
+                CONFIG_BT_BLE_ENABLED
+              </label>
+              <NotRead field="bleEnabled">
+                Not read: the engine models BLE whenever the sketch starts it, so unticking this changes nothing.
+              </NotRead>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 260 }}>
+              <label data-sdk-read="psramEnabled" style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={cfg.psramEnabled} onChange={(e) => setCfg({ ...cfg, psramEnabled: e.target.checked })} />
+                CONFIG_SPIRAM_SUPPORT
+              </label>
+              {/* Said here, where the checkbox is: the board's own card decides the PSRAM size (psramKb), the kind's row is the
+                  fallback, and the line says what is and is not modelled so the tick is not read as more than it is. Gap:
+                  docs/ledgers/known-gaps.json psram-partially-modelled. */}
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                {engineRow === null ? (
+                  <>
+                    This board does not run on the esp32sim engine yet, so PSRAM is not simulated here and this option changes
+                    nothing.
+                  </>
+                ) : psramMb > 0 ? (
+                  <>
+                    Simulated on this board: {psramMb} MB of PSRAM in the cache window at 0x3C000000, reachable once firmware
+                    maps it with an MMU entry; untick to run the board with none. PSRAM over the SPI peripheral is not
+                    simulated. Known gap <code>psram-partially-modelled</code>.
+                  </>
+                ) : (
+                  <>
+                    No PSRAM on this board: the engine runs it without PSRAM, so ticking this changes nothing. Known gap{' '}
+                    <code>psram-partially-modelled</code>.
+                  </>
+                )}
+              </div>
             </div>
           </div>
 

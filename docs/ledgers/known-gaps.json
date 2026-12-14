@@ -3229,6 +3229,17 @@
       "evidence": "src/__tests__/helpers/engineRequired.ts",
       "nextStep": "If it bites, either probe `arduino-cli core list` in the guard before running the case, or keep the red and let it name the missing core in the case's own failure message. Decide from what the first real red says.",
       "added": "2026-12-14"
+    },
+    {
+      "id": "sdkconfig-options-not-read",
+      "area": "ui",
+      "summary": "The ESP-IDF sdkconfig panel offers nine options and the engine reads three of them (CPU frequency, PSRAM, flash size). The other six - the target, the FreeRTOS tick rate, the ESP_LOG level, Wi-Fi, BLE and the main task stack - were inert: their only references were the panel, the type and the default, so ticking one changed nothing and said nothing. The panel now says so beside each control, the target is shown from the board instead of typed, and src/__tests__/sdkConfigHonesty.test.tsx holds one hook per saved field, so a new option cannot ship without either a consumer or a sentence saying it has none. The values still save with the project, so nothing a user already set is lost.",
+      "severity": "medium",
+      "status": "mitigated",
+      "owner": "ui",
+      "evidence": "docs/notes/sdkconfig-panel-reads.md",
+      "nextStep": "If the product gains an ESP-IDF compile path, revisit: Wi-Fi and BLE could refuse esp_wifi_init when the project has them off, and the log level could filter ESP_LOG output. Until then the honest line is the fix, not an invented effect.",
+      "added": "2026-12-14"
     }
   ]
 }
