@@ -196,6 +196,53 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
       fs.rmSync(bin, { recursive: true, force: true });
     }
   });
+  // The guard and the app must answer one question the same way: where is arduino-cli? This case asks the product's own
+  // resolver (server/tools.mjs resolveTool) and the guard about the same six machines and requires one answer from both.
+  // Two of the six are the ones that used to disagree: a saved override, and a bundled copy under vendor/tools.
+  it('the guard and the product resolver agree, on every way the tool can be found', async () => {
+    const { pathToFileURL } = await import('node:url');
+    const mod = (await import(pathToFileURL(path.join(process.cwd(), 'server', 'tools.mjs')).href)) as any;
+    const tool = { id: 'arduino-cli', exe: 'arduino-cli' };
+    const oldPath = process.env.PATH; const oldVar = process.env.STUDIO_TOOL_ARDUINO_CLI;
+    const warn = console.warn; console.warn = () => {};
+    const made: string[] = [];
+    const tmp = (p: string) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); made.push(d); return d; };
+    const exe = (dir: string) => { const f = path.join(dir, 'arduino-cli'); fs.writeFileSync(f, '#!/bin/sh\nexit 0\n', { mode: 0o755 }); return f; };
+    type Fixture = { label: string; setup: () => string };
+    const fixture = (label: string, setup: (root: string, pathDir: string) => void): Fixture => ({
+      label,
+      setup: () => { const root = tmp('parity-root-'); const pathDir = tmp('parity-bin-'); setup(root, pathDir); process.env.PATH = pathDir; return root; },
+    });
+    const fixtures: Fixture[] = [
+      fixture('nothing anywhere', () => {}),
+      fixture('a regular executable file on PATH', (_root, pathDir) => { exe(pathDir); }),
+      fixture('a directory named arduino-cli on PATH', (_root, pathDir) => { fs.mkdirSync(path.join(pathDir, 'arduino-cli'), { recursive: true }); }),
+      fixture('a saved override pointing at a file', (root) => {
+        const p = exe(tmp('parity-override-'));
+        fs.writeFileSync(path.join(root, 'tools.local.json'), JSON.stringify({ 'arduino-cli': p }));
+      }),
+      fixture('a saved override pointing at a directory', (root) => {
+        const d = tmp('parity-override-dir-'); fs.mkdirSync(path.join(d, 'arduino-cli'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'tools.local.json'), JSON.stringify({ 'arduino-cli': path.join(d, 'arduino-cli') }));
+      }),
+      fixture('a bundled copy under vendor/tools', (root) => {
+        const d = path.join(root, 'vendor', 'tools', 'arduino-cli', 'bin'); fs.mkdirSync(d, { recursive: true }); exe(d);
+      }),
+    ];
+    try {
+      delete process.env.STUDIO_TOOL_ARDUINO_CLI; // the explicit variable is covered by its own entry, not by this case
+      for (const f of fixtures) {
+        const root = f.setup();
+        const app = mod.resolveTool(root, tool);
+        expect(describeAllowedSkip('arduinoBuildRuns', root) === describe, `${f.label}: guard says ${app.path ? 'installed' : 'absent'}, resolver says ${JSON.stringify(app)}`).toBe(app.path !== null);
+      }
+    } finally {
+      console.warn = warn;
+      if (oldVar === undefined) delete process.env.STUDIO_TOOL_ARDUINO_CLI; else process.env.STUDIO_TOOL_ARDUINO_CLI = oldVar;
+      if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
+      for (const d of made) fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
   it('the only use of describeAllowedSkip in a test file is the exact form describeAllowedSkip(\'<id>\')( : no flag, no alias, no variable', () => {
     for (const f of testFiles()) {
       if (f === 'engineRequired.test.ts') continue;
