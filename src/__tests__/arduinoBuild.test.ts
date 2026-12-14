@@ -77,6 +77,28 @@ const calls = () => fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boole
 const blink = { fqbn: 'arduino:avr:uno', sketchName: 'Blink.ino', sketchText: 'void setup(){}\nvoid loop(){}\n' };
 const build = (req = {}, opts = {}) => runArduinoBuild(root, projects, { ...blink, ...req }, opts);
 
+/**
+ * Runs `fn` with no arduino-cli anywhere the resolver can look: the override unset and PATH pointing at an empty
+ * directory. The two cases below exist to check what the product does when the tool is missing, so they control the
+ * environment instead of assuming it - unsetting the override alone was only correct while no arduino-cli was on PATH,
+ * and the gate image now installs one. Do not put this back to an env-var-only simulation: that version passed only
+ * because the machine was bare, and it goes red the moment the toolchain the product talks to is really installed.
+ */
+const withNoArduinoCli = async <T>(fn: () => Promise<T>): Promise<T> => {
+  const savedPath = process.env.PATH;
+  const savedOverride = process.env.STUDIO_TOOL_ARDUINO_CLI;
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'no-cli-'));
+  delete process.env.STUDIO_TOOL_ARDUINO_CLI;
+  process.env.PATH = empty;
+  try {
+    return await fn();
+  } finally {
+    if (savedPath === undefined) delete process.env.PATH; else process.env.PATH = savedPath;
+    if (savedOverride !== undefined) process.env.STUDIO_TOOL_ARDUINO_CLI = savedOverride;
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+};
+
 describe('arduinoInfo', () => {
   it('reports the version and the installed cores', async () => {
     const info = await arduinoInfo(root);
@@ -88,8 +110,7 @@ describe('arduinoInfo', () => {
   });
 
   it('is a state, not an error, when arduino-cli is not installed', async () => {
-    delete process.env.STUDIO_TOOL_ARDUINO_CLI;
-    const info = await arduinoInfo(root);
+    const info = await withNoArduinoCli(() => arduinoInfo(root));
     expect(info.found).toBe(false);
     if (info.found) throw new Error('expected the toolchain to be missing');
     expect(info.install.tool).toBe('arduino-cli');
@@ -214,8 +235,7 @@ describe('runArduinoBuild', () => {
   });
 
   it('says the toolchain is missing instead of failing generically', async () => {
-    delete process.env.STUDIO_TOOL_ARDUINO_CLI;
-    await expect(build()).rejects.toMatchObject({ code: 'toolchain-missing' });
+    await expect(withNoArduinoCli(() => build())).rejects.toMatchObject({ code: 'toolchain-missing' });
   });
 });
 

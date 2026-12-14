@@ -22,8 +22,11 @@ export const ENGINE_REQUIRED = process.env.ESP32SIM_REQUIRED === '1';
 export type AllowedSkip = {
   /** the test file's basename without .test.ts */
   id: string;
-  /** the dependency that keeps the file out: an environment variable that must be set, or a path from the repo root */
-  requires: { kind: 'env' | 'path'; name: string };
+  /** the dependency that keeps the file out: an environment variable that must be set, a path from the repo root, or a
+   * program name that must be runnable from PATH */
+  requires: { kind: 'env' | 'path' | 'onPath'; name: string };
+  /** further dependencies that each satisfy the entry on their own; the skip message names every one of them */
+  alsoAccepted?: { kind: 'env' | 'path' | 'onPath'; name: string }[];
   /** further conditions the file's real tests need, as data so the skip message is always true: a platform, and paths from the repo root */
   needs?: { platform?: NodeJS.Platform; paths?: string[] };
   /** why the gate cannot provide it. Short entries are refused. */
@@ -42,6 +45,10 @@ export const ALLOWED_SKIPS: AllowedSkip[] = [
   {
     id: 'arduinoBuildRuns',
     requires: { kind: 'env', name: 'STUDIO_TOOL_ARDUINO_CLI' },
+    // Also enough on its own: an arduino-cli a person installed and left on PATH. The file's header promises either, and a
+    // person who installs the toolchain has no reason to have heard of the variable - so the guard reads the environment
+    // the way the sentence does. The env var stays the explicit way, and the gate sets it.
+    alsoAccepted: [{ kind: 'onPath', name: 'arduino-cli' }],
     ledger: 'gate-allowlist-arduino-build-runs-toolchain-absent',
     reason: 'proves a built Blink runs on the AVR engine end to end, which needs a real arduino-cli with the arduino:avr core installed; the gate has no toolchain and installs nothing by design (the app never downloads one either), so the build half of the chain cannot run there - the erased-image control in the same file runs everywhere and needs nothing',
   },
@@ -112,14 +119,35 @@ export function allowedSkip(id: string): AllowedSkip {
 }
 
 /** True when the dependency an allowlisted file names is present here, which makes its entry stale. */
+/** Is one requirement met on this machine? An onPath requirement is met when the program is runnable from PATH. */
+function requirementMet(r: { kind: 'env' | 'path' | 'onPath'; name: string }, root: string): boolean {
+  if (r.kind === 'env') return !!process.env[r.name];
+  if (r.kind === 'path') return fs.existsSync(path.join(root, r.name));
+  return (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).some((dir) => {
+    try {
+      fs.accessSync(path.join(dir, r.name), fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** How a requirement reads in a skip message: the variable name, the repo path, or the program and where it was looked for. */
+function requirementText(r: { kind: 'env' | 'path' | 'onPath'; name: string }): string {
+  return r.kind === 'onPath' ? `${r.name} on PATH` : r.name;
+}
+
 export function allowedSkipRequirementPresent(e: AllowedSkip, root = repoRoot()): boolean {
-  return e.requires.kind === 'env' ? !!process.env[e.requires.name] : fs.existsSync(path.join(root, e.requires.name));
+  return [e.requires, ...(e.alsoAccepted ?? [])].some((r) => requirementMet(r, root));
 }
 
 /** What is unmet on this machine for an entry, as sentences; empty means the file's real tests run. */
 export function allowedSkipUnmet(e: AllowedSkip, root = repoRoot(), platform: NodeJS.Platform = process.platform): string[] {
   const out: string[] = [];
-  if (!allowedSkipRequirementPresent(e, root)) out.push(`dependency absent: ${e.requires.name}`);
+  if (!allowedSkipRequirementPresent(e, root)) {
+    out.push(`dependency absent: ${[e.requires, ...(e.alsoAccepted ?? [])].map(requirementText).join(' or ')}`);
+  }
   for (const rel of e.needs?.paths ?? []) if (!fs.existsSync(path.join(root, rel))) out.push(`needs ${rel}`);
   if (e.needs?.platform && e.needs.platform !== platform) out.push(`needs platform ${e.needs.platform} (this machine: ${platform})`);
   return out;
