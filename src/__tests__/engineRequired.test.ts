@@ -117,10 +117,56 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
       }
       for (const e of ALLOWED_SKIPS.filter((x) => x.requires.kind === 'env')) {
         const old = process.env[e.requires.name];
+        const oldPath = process.env.PATH;
+        // An entry may accept an alternative way to satisfy it (arduinoBuildRuns takes the variable OR an arduino-cli on
+        // PATH). "Unset must skip" is therefore only true when the alternatives are absent too, so the case builds that
+        // machine instead of assuming it: the environment is what these entries read, and a machine that has the tool is
+        // exactly the machine a person would install it on.
+        const alternativePath = e.alsoAccepted?.some((r) => r.kind === 'onPath');
+        const emptyBin = alternativePath ? fs.mkdtempSync(path.join(os.tmpdir(), 'allow-path-')) : null;
         try {
-          delete process.env[e.requires.name]; expect(describeAllowedSkip(e.id), `${e.id}: unset must skip`).not.toBe(describe);
-          process.env[e.requires.name] = '/somewhere'; expect(describeAllowedSkip(e.id), `${e.id}: set must RUN`).toBe(describe);
-        } finally { if (old === undefined) delete process.env[e.requires.name]; else process.env[e.requires.name] = old; }
+          delete process.env[e.requires.name];
+          if (emptyBin) process.env.PATH = emptyBin;
+          expect(describeAllowedSkip(e.id), `${e.id}: unset, with every alternative absent, must skip`).not.toBe(describe);
+          if (emptyBin) {
+            // the variable alone still runs it, which is the explicit way
+            process.env.PATH = oldPath;
+            process.env[e.requires.name] = '/somewhere';
+            expect(describeAllowedSkip(e.id), `${e.id}: set must RUN`).toBe(describe);
+            // and the alternative alone runs it too: a toolchain a person installed, with no variable in sight
+            delete process.env[e.requires.name];
+            const withTool = fs.mkdtempSync(path.join(os.tmpdir(), 'allow-tool-'));
+            const tool = path.join(withTool, e.alsoAccepted!.find((r) => r.kind === 'onPath')!.name);
+            fs.writeFileSync(tool, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+            process.env.PATH = withTool;
+            expect(describeAllowedSkip(e.id), `${e.id}: the alternative alone must RUN`).toBe(describe);
+            fs.rmSync(withTool, { recursive: true, force: true });
+          } else {
+            process.env[e.requires.name] = '/somewhere';
+            expect(describeAllowedSkip(e.id), `${e.id}: set must RUN`).toBe(describe);
+          }
+        } finally {
+          if (old === undefined) delete process.env[e.requires.name]; else process.env[e.requires.name] = old;
+          if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
+          if (emptyBin) fs.rmSync(emptyBin, { recursive: true, force: true });
+        }
+      }
+      // The branch above only exists when the entry declares its alternative, so the declaration itself is asserted:
+      // dropping `alsoAccepted` from the entry must fail here, not quietly shrink the test to the variable-only case.
+      const arduino = ALLOWED_SKIPS.find((x) => x.id === 'arduinoBuildRuns');
+      expect(arduino?.alsoAccepted?.map((r) => `${r.kind}:${r.name}`), 'arduinoBuildRuns accepts arduino-cli on PATH as well as the variable').toEqual(['onPath:arduino-cli']);
+      const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'allow-bare-'));
+      const oldPath = process.env.PATH; const oldVar = process.env.STUDIO_TOOL_ARDUINO_CLI;
+      said.length = 0;
+      try {
+        delete process.env.STUDIO_TOOL_ARDUINO_CLI; process.env.PATH = bare;
+        expect(describeAllowedSkip('arduinoBuildRuns'), 'neither way present must skip').not.toBe(describe);
+        // and the unmet reason names BOTH ways, so a person with the toolchain installed but no variable is told they are fine
+        expect(said[0]).toContain('STUDIO_TOOL_ARDUINO_CLI'); expect(said[0]).toContain('arduino-cli on PATH');
+      } finally {
+        if (oldVar === undefined) delete process.env.STUDIO_TOOL_ARDUINO_CLI; else process.env.STUDIO_TOOL_ARDUINO_CLI = oldVar;
+        if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
+        fs.rmSync(bare, { recursive: true, force: true });
       }
     } finally { console.warn = warn; fs.rmSync(root, { recursive: true, force: true }); }
   });
