@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { realRoot } from './helpers/repoFixture';
-import { copyGateModules } from './helpers/gateModules';
+import { copyGateModules, gateModuleClosure } from './helpers/gateModules';
 
 const load = async () => (await import(pathToFileURL(path.join(realRoot, 'scripts/gate-run-names.mjs')).href)) as any;
 
@@ -130,6 +130,13 @@ describe('a real gate-all run, and the checker that reads what it wrote', () => 
       const dir = path.join(root.dir, '.cache/gate', root.head);
       const first = JSON.parse(fs.readFileSync(path.join(dir, 'static.stamp.run1.json'), 'utf8'));
       expect(first.driver_sha256, 'a sha256').toMatch(/^[0-9a-f]{64}$/);
+      // The set, not only that one imported module counts: the sha has to cover the modules that ran, and the summary has to
+      // name them. Filtering the digest down to the entry file plus one module used to leave this suite green.
+      const closure = gateModuleClosure(root.dir, 'scripts/gate-all.mjs');
+      const summary1 = JSON.parse(fs.readFileSync(path.join(dir, 'summary.json'), 'utf8'));
+      expect(summary1.driver_files, 'the summary names exactly the modules the driver loads').toEqual(closure);
+      expect(closure.length, 'and that is more than the entry file').toBeGreaterThan(1);
+      expect(closure).toEqual(expect.arrayContaining(['scripts/gate-all.mjs', 'scripts/gate-modules.mjs', 'scripts/gate-plan.mjs', 'scripts/gate-run-names.mjs']));
       // one comment appended to a module the driver imports, committed, and nothing else changed
       fs.appendFileSync(path.join(root.dir, 'scripts/gate-run-names.mjs'), '\n// touched by the driver-sha case\n');
       root.git('add', 'scripts/gate-run-names.mjs');
@@ -139,6 +146,8 @@ describe('a real gate-all run, and the checker that reads what it wrote', () => 
       const second = JSON.parse(fs.readFileSync(path.join(next, 'static.stamp.run1.json'), 'utf8'));
       expect(second.sha, 'a different commit').not.toBe(first.sha);
       expect(second.driver_sha256, 'a change to an imported module must change the driver sha').not.toBe(first.driver_sha256);
+      const summary2 = JSON.parse(fs.readFileSync(path.join(next, 'summary.json'), 'utf8'));
+      expect(summary2.driver_files, 'the set is the same set, and the sha moved because a member changed').toEqual(summary1.driver_files);
     } finally { fs.rmSync(root.dir, { recursive: true, force: true }); }
   });
 

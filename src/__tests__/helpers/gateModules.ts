@@ -10,7 +10,11 @@ type Modules = {
   gateModuleDigest: (root: string, entry?: string) => { digest: string; files: string[] };
 };
 
-/** The one walker, loaded from THIS repo rather than from the tree being walked, so a synthetic tree needs no copy of it. */
+/**
+ * The one walker, loaded from THIS repo rather than from the tree being walked, so a synthetic tree needs no copy of it.
+ * This requires an ES module from CommonJS, which Node only allows from 22.12; package.json's engines field says so, because
+ * an older Node would fail here with ERR_REQUIRE_ESM instead of a message about what is missing.
+ */
 const modulesAt = (): Modules => createRequire(import.meta.url)(path.join(path.resolve(__dirname, '../../..'), 'scripts/gate-modules.mjs')) as Modules;
 
 /** Every file the entry point loads, as paths relative to `root`. */
