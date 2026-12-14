@@ -22,7 +22,7 @@ import { sdSpiInit, SpiBlockIO } from './sdHost';
 import { mountFat32 } from './fat32';
 import type { I2sFormat, I2sPins, I2sRouter } from './devices/i2s';
 import { getHostFrameSource } from '../services/hostFrames';
-import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, type CameraVisualState } from './camera';
+import { FRAME_SIZES, PIXEL_FORMATS, VirtualCamera, ESP_ERR_NOT_FOUND, ESP_ERR_INVALID_STATE, ESP_ERR_NO_MEM, type CameraVisualState } from './camera';
 import { MPY_BUILTIN_NAMES } from './mpyBuiltins';
 import { PadStore, padInit, padRepr, padWriteHigh, padWriteLow, padToggle, padWriteValue, type PadPort, type PadState } from './mpyPad';
 
@@ -9722,7 +9722,7 @@ export class SourceFirmwareRuntime implements Partial<Monitorable> {
         return this.camera ? this.camera.sensorGet() : 0;
       case 'esp_err_to_name': {
         const n = Number(args[0] ?? 0);
-        return n === 0 ? 'ESP_OK' : n === ESP_ERR_NOT_FOUND ? 'ESP_ERR_NOT_FOUND' : n === ESP_ERR_INVALID_STATE ? 'ESP_ERR_INVALID_STATE' : n === -1 ? 'ESP_FAIL' : `0x${(n >>> 0).toString(16)}`;
+        return n === 0 ? 'ESP_OK' : n === ESP_ERR_NO_MEM ? 'ESP_ERR_NO_MEM' : n === ESP_ERR_NOT_FOUND ? 'ESP_ERR_NOT_FOUND' : n === ESP_ERR_INVALID_STATE ? 'ESP_ERR_INVALID_STATE' : n === -1 ? 'ESP_FAIL' : `0x${(n >>> 0).toString(16)}`;
       }
       case 'i2c_param_config':
       case 'i2c_driver_install':

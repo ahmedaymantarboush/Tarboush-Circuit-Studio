@@ -107,6 +107,8 @@ void setup() {
   ${override}
   config.xclk_freq_hz = 20000000; config.pixel_format = PIXFORMAT_JPEG;
   config.frame_size = FRAMESIZE_QVGA; config.jpeg_quality = 12; config.fb_count = 1;
+  // this board has no PSRAM, and the driver's default frame buffer is PSRAM: the sketch has to ask for DRAM
+  config.fb_location = CAMERA_FB_IN_DRAM;
   esp_err_t err = esp_camera_init(&config);
   if (err != ESP_OK) { Serial.printf("Camera init failed with error 0x%x\\n", err); return; }
   sensor_t * s = esp_camera_sensor_get();
@@ -131,6 +133,13 @@ void loop() {}`;
     expect(out).toContain('Detected OV2640 camera');
     expect(out).toContain('PID=0x26');
     expect(out).toMatch(/w=320 h=240 len=\d+/);
+  });
+
+  it('fails 0x101 and names PSRAM when the config leaves the frame buffer in PSRAM on a board with none', () => {
+    const out = serialOf(camProject(sketch().replace('  config.fb_location = CAMERA_FB_IN_DRAM;\n', '')), 'esp', 200);
+    expect(out).toContain('Camera init failed with error 0x101');
+    expect(out).toMatch(/needs PSRAM, and this board has none/);
+    expect(out).not.toContain('Detected OV2640 camera');
   });
 
   it('fails 0x105 when the config pins do not match the wiring, like the real driver', () => {

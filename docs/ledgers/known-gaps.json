@@ -1256,7 +1256,7 @@
       "id": "s3cam-psram-not-required",
       "summary": "The camera model never checks PSRAM. Frame buffers default to PSRAM in the esp32-camera driver, and big frames (UXGA JPEG, raw formats at SVGA and above) need it; a sketch that sets a PSRAM buffer or a large fb_count on a board without PSRAM still gets frames. The S3-CAM N16R8 has 8 MB octal PSRAM so this only matters for the plain ESP32-CAM variants and custom boards.",
       "evidence": "docs/notes/s3cam-camera-audit.md",
-      "nextStep": "Add a per-board psram flag to CameraSpec and fail init or fb_get the way the driver does. Read the exact driver behaviour from the esp32-camera docs first (UNVERIFIED which error code and log text).",
+      "nextStep": "Partly modelled on 2026-12-14: CameraSpec carries the module's psramKb (the S3-CAM N16R8 8192 from its card line, the AI-Thinker ESP32-CAM none, a standalone ov2640 part inheriting the board's), and esp_camera_init refuses a frame buffer in PSRAM (camera_config_t.fb_location, 0 and the driver default) on a module with no PSRAM: it returns ESP_ERR_NO_MEM, logs that the PSRAM frame buffer needs PSRAM and names CAMERA_FB_IN_DRAM, and no frame is ever delivered. The starter template and the camera cases ask for DRAM, which is what a sketch on that module has to do. Still UNVERIFIED and not enforced: the exact code and log text the real driver emits (the refusal is modelled, the wording is ours), and a DRAM budget, so a raw SVGA or UXGA frame that would not fit in DRAM on that module is not refused either. Read those from the esp32-camera source before claiming either.",
       "area": "camera",
       "severity": "low",
       "status": "open",

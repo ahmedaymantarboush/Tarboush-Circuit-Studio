@@ -2329,14 +2329,15 @@ const esp32S3CamLayout = dualHeaderPins(
   36,
   15
 );
-/** AI-Thinker ESP32-CAM (OV2640). */
+/** AI-Thinker ESP32-CAM (OV2640). No psramKb: this module has none, so the driver's default PSRAM frame buffer cannot be
+ *  allocated here and the sketch has to ask for CAMERA_FB_IN_DRAM. */
 const AI_THINKER_CAMERA: CameraSpec = {
   sensor: 'OV2640', pid: 0x26, ver: 0x42, flashLedGpio: 4,
   pins: { pwdn: 32, reset: -1, xclk: 0, siod: 26, sioc: 27, d0: 5, d1: 18, d2: 19, d3: 21, d4: 36, d5: 39, d6: 34, d7: 35, vsync: 25, href: 23, pclk: 22 },
 };
 /** ESP32-S3-CAM N16R8, Freenove / Keyestudio mapping (OV2640). */
 const S3_CAM_CAMERA: CameraSpec = {
-  sensor: 'OV2640', pid: 0x26, ver: 0x42,
+  sensor: 'OV2640', pid: 0x26, ver: 0x42, psramKb: 8192, // the N16R8 module's 8 MB, the same card line the board's psramKb cites
   pins: { pwdn: -1, reset: -1, xclk: 15, siod: 4, sioc: 5, d0: 11, d1: 9, d2: 8, d3: 10, d4: 12, d5: 18, d6: 17, d7: 16, vsync: 6, href: 7, pclk: 13 },
 };
 
@@ -4246,6 +4247,9 @@ void setup() {
   config.frame_size   = FRAMESIZE_VGA;
   config.jpeg_quality = 12;
   config.fb_count     = 1;
+  // DRAM, not the driver's PSRAM default: this one sketch ships for both camera boards, and the AI-Thinker module has no PSRAM,
+  // so a PSRAM frame buffer there fails init. DRAM is valid on the S3-CAM too, it just holds fewer buffers.
+  config.fb_location  = CAMERA_FB_IN_DRAM;
 
   esp_err_t err = esp_camera_init(&config);
   if (err != ESP_OK) {

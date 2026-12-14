@@ -14,6 +14,7 @@ export const PIXEL_FORMATS = ['RGB565', 'YUV422', 'YUV420', 'GRAYSCALE', 'JPEG',
 
 export const ESP_ERR_NOT_FOUND = 0x105;
 export const ESP_ERR_INVALID_STATE = 0x103;
+export const ESP_ERR_NO_MEM = 0x101;
 
 export interface CameraVisualState {
   sensor: string;
@@ -100,6 +101,19 @@ export class VirtualCamera {
       dataPins.every((pin, i) => pin === cfgData[i]) &&
       num(config.pin_vsync, -1) === p.vsync && num(config.pin_href, -1) === p.href && num(config.pin_pclk, -1) === p.pclk;
 
+    // esp32-camera allocates its frame buffers in PSRAM unless the sketch asks for DRAM (camera_config_t.fb_location, which
+    // defaults to CAMERA_FB_IN_PSRAM). A module with no PSRAM cannot satisfy that, and the real driver fails init rather than
+    // falling back to DRAM. The exact code and log text the driver emits are UNVERIFIED (docs/notes/s3cam-camera-audit.md);
+    // what is modelled is the refusal, and ESP_ERR_NO_MEM is the code a failed allocation returns.
+    // CAMERA_FB_IN_PSRAM is 0 and is the default, CAMERA_FB_IN_DRAM is 1 (sensor.h).
+    const fbLocation = num(config.fb_location, 0);
+    if (fbLocation === 0 && !this.spec.psramKb) {
+      this.log('E', 'camera', 'Camera init failed with error 0x101(ESP_ERR_NO_MEM)');
+      this.log('E', 'cam_hal', 'Failed to alloc frame buffer: the PSRAM frame buffer this config asks for needs PSRAM, and this board has none (set camera_config_t.fb_location = CAMERA_FB_IN_DRAM)');
+      this.state.error = 'No PSRAM for the frame buffer: set fb_location = CAMERA_FB_IN_DRAM, or use a module with PSRAM';
+      this.publish();
+      return ESP_ERR_NO_MEM;
+    }
     this.pixelFormat = num(config.pixel_format, 4);
     this.frameIndex = Math.max(0, Math.min(FRAME_SIZES.length - 1, num(config.frame_size, 5)));
     this.fbCount = Math.max(1, num(config.fb_count, 1));
@@ -283,6 +297,7 @@ export function deriveCameraSpec(project: TcsProject, boardId: string, boardDef:
     sensor: 'OV2640',
     pid: 0x26,
     ver: 0x42,
+    psramKb: boardDef.psramKb,
     pins: {
       pwdn: gpioOf('PWDN'),
       reset: gpioOf('RST'),

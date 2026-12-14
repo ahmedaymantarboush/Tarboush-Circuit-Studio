@@ -25,6 +25,7 @@ void setup() {
   config.frame_size = FRAMESIZE_VGA;
   config.jpeg_quality = 12;
   config.fb_count = 1;
+  config.fb_location = CAMERA_FB_IN_DRAM;
   esp_err_t err = esp_camera_init(&config);
   if (err != ESP_OK) { Serial.printf("Camera init failed with error 0x%x\\n", err); return; }
   sensor_t * s = esp_camera_sensor_get();
@@ -46,6 +47,30 @@ function run(kind: string, code: string, ms = 50) {
   r.step(ms);
   return { out: serial.join(''), states, last: states.at(-1) };
 }
+
+describe('PSRAM and the frame buffer', () => {
+  const withoutDram = (code: string) => code.replace('  config.fb_location = CAMERA_FB_IN_DRAM;\n', '');
+
+  it('a module with no PSRAM fails init when the config asks for a PSRAM frame buffer (the driver default)', () => {
+    const r = run('esp32-cam', withoutDram(SKETCH()));
+    // the driver's default fb_location is CAMERA_FB_IN_PSRAM, and the AI-Thinker module has none
+    expect(r.out).toMatch(/Camera init failed with error 0x101/);
+    expect(r.out).toMatch(/needs PSRAM, and this board has none/);
+    expect(r.out).not.toMatch(/Detected OV2640 camera/);
+  });
+
+  it('the same sketch with CAMERA_FB_IN_DRAM initializes and detects the sensor', () => {
+    const r = run('esp32-cam', SKETCH());
+    expect(r.out).toMatch(/Detected OV2640 camera/);
+    expect(r.out).toMatch(/PID=0x26/);
+  });
+
+  it('a module with PSRAM initializes on the driver default', () => {
+    const r = run('esp32-s3-cam-n16r8', withoutDram(SKETCH()));
+    expect(r.out).toMatch(/Detected OV2640 camera/);
+    expect(r.out).not.toMatch(/0x101/);
+  });
+});
 
 describe('ESP32-CAM virtual camera', () => {
   it('both camera boards declare a real sensor wiring', () => {

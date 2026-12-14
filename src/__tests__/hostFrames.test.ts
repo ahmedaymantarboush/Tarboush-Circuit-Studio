@@ -56,6 +56,8 @@ function camera(src?: HostFrameSource, boardId = 'b', fs = 5 /* QVGA 320x240 */)
     pin_pwdn: p.pwdn, pin_reset: p.reset, pin_xclk: p.xclk, pin_sccb_sda: p.siod, pin_sccb_scl: p.sioc,
     pin_d0: p.d0, pin_d1: p.d1, pin_d2: p.d2, pin_d3: p.d3, pin_d4: p.d4, pin_d5: p.d5, pin_d6: p.d6, pin_d7: p.d7,
     pin_vsync: p.vsync, pin_href: p.href, pin_pclk: p.pclk, pixel_format: 5, frame_size: fs, jpeg_quality: 12, fb_count: 2,
+    // this board is the AI-Thinker ESP32-CAM, which has no PSRAM, and the driver's default frame buffer is PSRAM
+    fb_location: 1,
   };
   expect(cam.init(cfg)).toBe(0);
   return { cam, logs };

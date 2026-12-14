@@ -100,6 +100,12 @@ export interface CameraSpec {
   };
   /** Flash LED GPIO, when the board has one. */
   flashLedGpio?: number;
+  /**
+   * PSRAM on this board's module, in KB, when it has any (8192 for the S3-CAM N16R8's 8 MB). Undefined means none: the
+   * esp32-camera driver allocates its frame buffers in PSRAM unless the sketch asks for DRAM, so on a module with no PSRAM
+   * that allocation cannot succeed and init fails instead of falling back.
+   */
+  psramKb?: number;
 }
 
 /** What the simulated camera is looking at (preview + frame source). */
