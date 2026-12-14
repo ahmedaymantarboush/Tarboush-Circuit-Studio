@@ -119,18 +119,32 @@ export function allowedSkip(id: string): AllowedSkip {
 }
 
 /** True when the dependency an allowlisted file names is present here, which makes its entry stale. */
+/**
+ * A regular file this platform can execute, judged by the same rule the product's own resolver uses (server/tools.mjs
+ * isExecutable). X_OK on its own is true for a searchable directory, so a directory called arduino-cli on PATH used to
+ * count as an installed toolchain here while the resolver refused it: the guard and the resolver have to agree about what
+ * "installed" means, or one of them is telling somebody a different story about their machine.
+ */
+function isExecutableFile(p: string): boolean {
+  try {
+    if (!fs.statSync(p).isFile()) return false;
+    if (process.platform !== 'win32') fs.accessSync(p, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Is one requirement met on this machine? An onPath requirement is met when the program is runnable from PATH. */
 function requirementMet(r: { kind: 'env' | 'path' | 'onPath'; name: string }, root: string): boolean {
   if (r.kind === 'env') return !!process.env[r.name];
   if (r.kind === 'path') return fs.existsSync(path.join(root, r.name));
-  return (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).some((dir) => {
-    try {
-      fs.accessSync(path.join(dir, r.name), fs.constants.X_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  });
+  // The platform's suffixes too, as the resolver does it: a Windows install is arduino-cli.exe, not arduino-cli.
+  const names = process.platform === 'win32' ? [`${r.name}.exe`, `${r.name}.cmd`, `${r.name}.bat`, r.name] : [r.name];
+  return (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .filter(Boolean)
+    .some((dir) => names.some((n) => isExecutableFile(path.join(dir, n))));
 }
 
 /** How a requirement reads in a skip message: the variable name, the repo path, or the program and where it was looked for. */

@@ -170,6 +170,32 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
       }
     } finally { console.warn = warn; fs.rmSync(root, { recursive: true, force: true }); }
   });
+  // The product's resolver (server/tools.mjs isExecutable) requires a regular file and X_OK; X_OK alone is true for a
+  // searchable directory, so this case is the one that would have gone on passing while the guard said "installed" about
+  // a directory and the resolver said no.
+  it("a directory named like the tool on PATH does not count as installed: the guard uses the resolver's rule", () => {
+    const oldPath = process.env.PATH; const oldVar = process.env.STUDIO_TOOL_ARDUINO_CLI;
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'allow-dir-'));
+    const warn = console.warn; const said: string[] = []; console.warn = (m: string) => { said.push(String(m)); };
+    try {
+      delete process.env.STUDIO_TOOL_ARDUINO_CLI;
+      fs.mkdirSync(path.join(bin, 'arduino-cli'), { recursive: true }); // searchable, and not a program
+      process.env.PATH = bin;
+      said.length = 0;
+      expect(describeAllowedSkip('arduinoBuildRuns'), 'a directory is not an executable').not.toBe(describe);
+      expect(said[0], 'and the skip still names the tool on PATH as one of the ways').toContain('arduino-cli on PATH');
+      fs.rmSync(path.join(bin, 'arduino-cli'), { recursive: true, force: true });
+      fs.writeFileSync(path.join(bin, 'arduino-cli'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      said.length = 0;
+      expect(describeAllowedSkip('arduinoBuildRuns'), 'the same path as a regular executable file is installed').toBe(describe);
+      expect(said, 'running announces nothing').toEqual([]);
+    } finally {
+      console.warn = warn;
+      if (oldVar === undefined) delete process.env.STUDIO_TOOL_ARDUINO_CLI; else process.env.STUDIO_TOOL_ARDUINO_CLI = oldVar;
+      if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  });
   it('the only use of describeAllowedSkip in a test file is the exact form describeAllowedSkip(\'<id>\')( : no flag, no alias, no variable', () => {
     for (const f of testFiles()) {
       if (f === 'engineRequired.test.ts') continue;
