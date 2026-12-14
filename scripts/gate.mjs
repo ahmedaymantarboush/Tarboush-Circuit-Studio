@@ -12,6 +12,7 @@ import { buildSteps, PARTS } from './gate-plan.mjs';
 import { prepareFixture, toolchainDir } from './esp32sim-fixture.mjs';
 import { installStatus, validatePin } from './esp32sim-lib.mjs';
 import { acquireGateLock, lockPathFor, lockRefusal, releaseGateLock } from './gate-lock.mjs';
+import { writePrintLog } from './gate-print-log.mjs';
 
 scrubGateEnv(process.env); // before any step: see gate-env.mjs
 // The gate needs the engine-dependent tests to RUN: a test that skips when its dependency is missing still counts as passed.
@@ -229,12 +230,28 @@ if (beforeStatus !== null && afterStatus !== null && beforeStatus !== afterStatu
   console.error(`\nThe tests changed files in the repo (they must use a temp folder):\n${[...added, ...gone].join('\n')}`);
   results.push({ name: 'tree untouched by tests', ok: false, sec: '0.0' });
 } else if (treeBefore !== null) results.push({ name: 'tree untouched by tests', ok: true, sec: '0.0' });
+// This script prints and exits, and nothing on disk survived it, so a verdict quoted from it could not be re-read later - which
+// is how a pack once cited a gate that had only printed. It now writes what it printed (sha, parts, verdict) under
+// .cache/gate/<head sha>/npm-run-gate.log, and check-gate-log.mjs says plainly when that is all a sha has: a printing run,
+// not a per-part gate with logs and stamps.
+const headRev = spawnSync('git', ['-C', pkgRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+const headSha = headRev.status === 0 ? headRev.stdout.trim() : '';
+const printLog = [];
+const say = (line) => { printLog.push(line); console.log(line); };
 console.log('\n=== gate summary ===');
 console.log(`ENGINE  pin ${shortSha(enginePin.pin?.commit)} / installed ${shortSha(enginePin.install?.manifest?.commit)} ${engineState}`);
 if (pinNote) console.log(`NOTE  ${pinNote}: this is the environment, not the code`);
 if (engineBlocked && only === 'static') console.log('NOTE  static passed, but the engine environment is wrong: every engine-dependent part would fail until npm run esp32sim:fetch');
 if (scanNote) console.log(`NOTE  ${scanNote}`);
-for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name} (${r.sec}s)`);
+for (const r of results) say(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name} (${r.sec}s)`);
 const failed = results.some((r) => !r.ok) || results.filter((r) => r.name !== 'tree untouched by tests').length < steps.length;
-console.log(failed ? '\nGATE FAILED' : only ? `\nGATE PART PASSED: ${only} (not the full gate: run every part, ${PARTS.join(', ')}, or npm run gate)` : '\nGATE PASSED');
+say(failed ? 'GATE FAILED' : only ? `GATE PART PASSED: ${only} (not the full gate: run every part, ${PARTS.join(', ')}, or npm run gate)` : 'GATE PASSED');
+if (headSha) {
+  try {
+    const file = writePrintLog(pkgRoot, headSha, { only, lines: printLog });
+    console.log(`gate: wrote ${pathRelative(pkgRoot, file)}`);
+  } catch (e) {
+    console.log(`gate: could not write the printing log (${e instanceof Error ? e.message : String(e)}); the verdict above still stands`);
+  }
+}
 process.exit(failed ? 1 : 0);

@@ -14,12 +14,17 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative as pathRelative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PARTS } from './gate-plan.mjs';
+import { parseShaArg, printLogPath, readPrintLog } from './gate-print-log.mjs';
 
-const asked = process.argv[2];
-if (!asked) { console.error('check-gate-log: name a sha, e.g. node scripts/check-gate-log.mjs 9d0a1eac3'); process.exit(2); }
+// Both invocation forms, because both get typed: the positional one is the documented form and --sha was passed often enough
+// that a checker run was once reported as a failure of the sha rather than of the flag. The parsing lives in gate-print-log.mjs
+// so a case can hold the equivalence rather than a person having observed it once.
+const parsed = parseShaArg(process.argv.slice(2));
+if (parsed.error) { console.error(`check-gate-log: ${parsed.error}`); process.exit(2); }
+const asked = parsed.sha;
 const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 // The driver writes its logs under the full sha, and a reviewer types an abbreviation. Resolving it here is the difference
 // between this command working and it reporting "no gate summary" for a gate that is sitting on disk: the first version took
@@ -30,6 +35,12 @@ const want = resolved.stdout.trim();
 const dir = join(pkgRoot, '.cache', 'gate', want);
 const summaryPath = join(dir, 'summary.json');
 if (!existsSync(summaryPath)) {
+  const body = readPrintLog(pkgRoot, want);
+  if (body !== null) {
+    console.error(`check-gate-log: ${want} has a printing run only (${pathRelative(pkgRoot, printLogPath(pkgRoot, want))}, sha256 ${createHash('sha256').update(body).digest('hex')}), not a per-part gate.`);
+    console.error('  A printing run writes no per-part logs and no stamps, so nothing here can be re-read the way a verdict needs: run npm run gate:all -- --sha <sha>.');
+    process.exit(1);
+  }
   console.error(`check-gate-log: no gate summary for ${want} at ${summaryPath}. A sha cannot be sent for a verdict until the gate has run on that sha itself.`);
   process.exit(1);
 }
