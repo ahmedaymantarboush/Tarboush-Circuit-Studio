@@ -202,7 +202,9 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
   it('the guard and the product resolver agree, on every way the tool can be found', async () => {
     const { pathToFileURL } = await import('node:url');
     const mod = (await import(pathToFileURL(path.join(process.cwd(), 'server', 'tools.mjs')).href)) as any;
-    const tool = { id: 'arduino-cli', exe: 'arduino-cli' };
+    // The product's own entry, so a rename of the exe or the id cannot leave this case testing a tool nobody resolves.
+    const tool = mod.TOOLS.find((t: any) => t.id === 'arduino-cli');
+    expect(tool, "the product's tool list names arduino-cli").toBeTruthy();
     const oldPath = process.env.PATH; const oldVar = process.env.STUDIO_TOOL_ARDUINO_CLI;
     const warn = console.warn; console.warn = () => {};
     const made: string[] = [];
@@ -227,6 +229,14 @@ describe('the skip allowlist: the only files that may skip under the gate', () =
       }),
       fixture('a bundled copy under vendor/tools', (root) => {
         const d = path.join(root, 'vendor', 'tools', 'arduino-cli', 'bin'); fs.mkdirSync(d, { recursive: true }); exe(d);
+      }),
+      // The rule in the commit: a saved override that no longer works is not a fallback. Without this fixture the two
+      // readings look the same, because the override fixtures above have an empty PATH - a resolver that fell back to PATH
+      // and one that refused would both answer absent. Here the tool is on PATH and the override is broken, so a fallback
+      // would answer installed and the refusal answers absent. Mutating the resolver to fall back turns this case red.
+      fixture('a broken override with a working tool on PATH', (root, pathDir) => {
+        exe(pathDir);
+        fs.writeFileSync(path.join(root, 'tools.local.json'), JSON.stringify({ 'arduino-cli': path.join(root, 'gone', 'arduino-cli') }));
       }),
     ];
     try {

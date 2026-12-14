@@ -3218,6 +3218,17 @@
       "evidence": "src/components/AiAgentPanel.tsx",
       "nextStep": "At src/components/AiAgentPanel.tsx:449, route the bubble body through the shared ErrorLine (src/components/ErrorLine.tsx) when the message is an error, or give the bubble dir=\"auto\"; the same attribute the build dialogs now use. Two layers have to fail before a person sees it (the provider must return an unmapped error and the panel must render it as a bubble), which is why it did not hold the branch that introduced ErrorLine.",
       "added": "2026-12-13"
+    },
+    {
+      "id": "gate-allowlist-toolchain-resolvable-not-working",
+      "area": "tooling",
+      "summary": "The skip guard now treats \"the arduino-cli binary is resolvable\" as \"the toolchain works\". Nothing checks that the arduino:avr core is installed, so a machine with arduino-cli on PATH but no core runs the build case, which then fails inside arduino-cli - a red where the same machine used to skip. That is the right direction (a machine that looks installed but cannot build should say so loudly rather than skip quietly), and it is a new way for unit-1 to be red, so it is recorded rather than discovered at an inconvenient moment.",
+      "severity": "low",
+      "status": "open",
+      "owner": "tooling",
+      "evidence": "src/__tests__/helpers/engineRequired.ts",
+      "nextStep": "If it bites, either probe `arduino-cli core list` in the guard before running the case, or keep the red and let it name the missing core in the case's own failure message. Decide from what the first real red says.",
+      "added": "2026-12-14"
     }
   ]
 }
