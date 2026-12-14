@@ -101,7 +101,10 @@ describe('the Arabic placeholder rule', () => {
     // The expression that decides the class: the element's own className, or the shared constant the element uses.
     let expr = cls;
     if (field.shape === 'constant') {
-      // the gateway builds its className from a shared constant, so the element must use it rather than a literal
+      // The gateway builds its className from a shared constant, so the element must use it rather than a literal. This pins the
+      // usage to exactly {mono} on purpose: inlining `input mono${...}` on those two inputs would be correct and would still fail
+      // here, loudly. That red is the case asking for the constant to be used, not a regression, and it is written down so the
+      // next person reads it that way instead of widening the case.
       expect(cls, `${field.what}: the element uses the shared mono constant`).toBe('{mono}');
       const constant = /const mono = ([^;]+);/.exec(src);
       expect(constant, `${field.what}: the shared mono constant exists`).toBeTruthy();

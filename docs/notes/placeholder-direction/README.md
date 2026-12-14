@@ -19,7 +19,8 @@ Chrome screenshot of the first `input[placeholder]`, then the same shot with the
 the page reloaded. The source was restored afterwards; `src/__tests__/placeholderDirection.test.tsx` is what holds the rule
 and the class in the tree, since jsdom has no placeholder geometry.
 
-Fields this rule reaches, five of them: the IoT gateway's topic and payload fields (built from the shared `mono` constant),
-the agent panel's web address, the agent panel's API-key field (Arabic only when a key is stored in the desktop build or the
-openai-compat provider is selected), the serial send line, and the monitor's go-to field. The custom chip dialogs are not among them - they use plain `.input` with `dir` set and translated
+Fields this rule reaches: five fields across six elements. The IoT gateway's topic and payload inputs are two elements built
+from one shared `mono` constant and one case, and they are counted as one field. The other four are the agent panel's web
+address, the agent panel's API-key field (Arabic only when a key is stored in the desktop build or the openai-compat provider is
+selected), the serial send line, and the monitor's go-to field. The custom chip dialogs are not among them - they use plain `.input` with `dir` set and translated
 placeholders, so this rule never applies there.
