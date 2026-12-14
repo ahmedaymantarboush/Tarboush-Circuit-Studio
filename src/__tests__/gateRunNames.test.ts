@@ -22,7 +22,7 @@ import { copyGateModules } from './helpers/gateModules';
 
 const load = async () => (await import(pathToFileURL(path.join(realRoot, 'scripts/gate-run-names.mjs')).href)) as any;
 
-type Root = { dir: string; head: string; gate: (env?: Record<string, string>) => { status: number | null; stdout: string; stderr: string }; check: () => { status: number | null; stdout: string; stderr: string } };
+type Root = { dir: string; head: string; git: (...args: string[]) => string; gate: (env?: Record<string, string>) => { status: number | null; stdout: string; stderr: string }; check: () => { status: number | null; stdout: string; stderr: string } };
 
 /** A temp package root gate-all can really run in: its own scripts, four stub part commands, one commit, .cache ignored. */
 function makeRoot(): Root {
@@ -38,6 +38,10 @@ function makeRoot(): Root {
     scripts: { 'gate:static': stub, 'gate:unit-1': stub, 'gate:unit-2': stub, 'gate:engine': stub },
   }, null, 2)}\n`);
   fs.writeFileSync(path.join(dir, '.gitignore'), '.cache/\n');
+  // gate-all's preflight demands node, npm, git AND cargo before any part runs. The parts are stubbed, so cargo is stubbed too:
+  // without this a developer who has never installed Rust gets a red suite for a reason that has nothing to do with their change.
+  fs.mkdirSync(path.join(dir, 'bin'));
+  fs.writeFileSync(path.join(dir, 'bin/cargo'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   const git = (...args: string[]) => {
     // commit.gpgsign=false, because a developer's global config that signs commits fails here with "gpg failed to sign the data"
     const g = spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
@@ -50,7 +54,9 @@ function makeRoot(): Root {
   return {
     dir,
     head,
-    gate: (env = {}) => spawnSync(process.execPath, ['scripts/gate-all.mjs', '--sha', head], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } }),
+    git,
+    // the sha is read at call time, so a case that commits and re-runs gates the new commit rather than the first one
+    gate: (env = {}) => spawnSync(process.execPath, ['scripts/gate-all.mjs', '--sha', git('rev-parse', 'HEAD').trim()], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH ?? ''}`, ...env } }),
     check: () => spawnSync(process.execPath, ['scripts/check-gate-log.mjs', head.slice(0, 12)], { cwd: dir, encoding: 'utf8' }),
   };
 }
@@ -97,6 +103,42 @@ describe('a real gate-all run, and the checker that reads what it wrote', () => 
       const c = root.check();
       expect(c.status, c.stdout + c.stderr).toBe(0);
       expect(c.stdout).toMatch(/has a green four-part gate/);
+    } finally { fs.rmSync(root.dir, { recursive: true, force: true }); }
+  });
+
+  it('names a bare log that nothing stamps, even when a named stamp of the same number sits beside it', () => {
+    // The reviewer's directory: a pre-2026-12-14 static.log with no static.stamp.json, next to a new static.stamp.run1.json.
+    // Mapping the bare name to run 1 and then accepting the named stamp silenced the warning, which is how the shadowing went
+    // unnoticed this morning.
+    const root = makeRoot();
+    try {
+      expect(root.gate().status).toBe(0);
+      const dir = path.join(root.dir, '.cache/gate', root.head);
+      fs.copyFileSync(path.join(dir, 'static.run1.log'), path.join(dir, 'static.log'));
+      const c = root.check();
+      expect(c.stderr, c.stdout + c.stderr).toMatch(/WARNING 1 log\(s\)/);
+      expect(c.stderr).toMatch(/static\.log \(no static\.stamp\.json\)/);
+    } finally { fs.rmSync(root.dir, { recursive: true, force: true }); }
+  });
+
+  it('the driver sha covers the modules the driver loads, not only its own file', () => {
+    // A summary's driver sha is the provenance number a pack quotes. Hashing gate-all.mjs alone left a change to
+    // gate-run-names.mjs, gate-plan.mjs or gate-print-log.mjs invisible, so the sha could not pin the code that ran.
+    const root = makeRoot();
+    try {
+      expect(root.gate().status).toBe(0);
+      const dir = path.join(root.dir, '.cache/gate', root.head);
+      const first = JSON.parse(fs.readFileSync(path.join(dir, 'static.stamp.run1.json'), 'utf8'));
+      expect(first.driver_sha256, 'a sha256').toMatch(/^[0-9a-f]{64}$/);
+      // one comment appended to a module the driver imports, committed, and nothing else changed
+      fs.appendFileSync(path.join(root.dir, 'scripts/gate-run-names.mjs'), '\n// touched by the driver-sha case\n');
+      root.git('add', 'scripts/gate-run-names.mjs');
+      root.git('commit', '-q', '-m', 'touch an imported module');
+      expect(root.gate().status).toBe(0);
+      const next = path.join(root.dir, '.cache/gate', root.git('rev-parse', 'HEAD').trim());
+      const second = JSON.parse(fs.readFileSync(path.join(next, 'static.stamp.run1.json'), 'utf8'));
+      expect(second.sha, 'a different commit').not.toBe(first.sha);
+      expect(second.driver_sha256, 'a change to an imported module must change the driver sha').not.toBe(first.driver_sha256);
     } finally { fs.rmSync(root.dir, { recursive: true, force: true }); }
   });
 

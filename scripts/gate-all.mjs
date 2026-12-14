@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PARTS } from './gate-plan.mjs';
 import { nextRun as firstFreeRun, stampName, stampPathFor } from './gate-run-names.mjs';
+import { gateModuleDigest } from './gate-modules.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -33,9 +34,11 @@ const pkgRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const git = (...a) => spawnSync('git', a, { cwd: pkgRoot, encoding: 'utf8' });
 const status = () => (git('status', '--porcelain', '-uall').stdout ?? '').trim();
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
-// The driver's own hash, from its resolved absolute path, taken once: the old /tmp driver hashed "$0", so a relative path, a
-// symlink or an edit mid-run gave different hashes for the same run and no stamp could be trusted to name its driver.
-const driverSha = sha256(readFileSync(resolve(fileURLToPath(import.meta.url))));
+// The driver's own hash, over its whole closure: the entry file alone left a change to gate-run-names.mjs, gate-plan.mjs or
+// gate-print-log.mjs invisible, so a summary's driver sha could not pin the modules that ran. (The old /tmp driver hashed "$0",
+// so a relative path, a symlink or an edit mid-run gave different hashes for the same run.)
+const driver = gateModuleDigest(pkgRoot);
+const driverSha = driver.digest;
 
 const head = (git('rev-parse', 'HEAD').stdout ?? '').trim();
 const branch = (git('rev-parse', '--abbrev-ref', 'HEAD').stdout ?? '').trim();
@@ -50,7 +53,7 @@ if (before !== '') {
 }
 const outDir = join(pkgRoot, '.cache', 'gate', head);
 mkdirSync(outDir, { recursive: true });
-console.log(`gate-all: sha ${head} branch ${branch} driver ${driverSha}`);
+console.log(`gate-all: sha ${head} branch ${branch} driver ${driverSha} over ${driver.files.length} modules`);
 console.log(`gate-all: tree before: clean (${git('status', '--porcelain', '-uall').stdout.trim() === '' ? 'no paths differ from the commit' : 'DIRTY'})`);
 
 // The test files this commit touches, so the per-file counts below answer a question about the commit rather than about the suite.
@@ -89,7 +92,7 @@ if (missingTools.length) {
 }
 console.log(`gate-all: preflight: node, npm, git and cargo all resolve; cargo ${onPath('cargo', process.env.PATH ?? '') ? 'was already on the caller\'s PATH' : 'was found in ~/.cargo/bin, appended to PATH'}`);
 
-const summary = { sha: head, branch, driver_sha256: driverSha, started_at: new Date().toISOString(), parts: [], touched };
+const summary = { sha: head, branch, driver_sha256: driverSha, driver_files: driver.files, started_at: new Date().toISOString(), parts: [], touched };
 let failedPart = null;
 // One log AND one stamp per part per run. A stamp per part per sha was not enough: after a red run and a green re-run the red
 // log survived with nothing naming it, and the stamp and summary.json described only the green one, so the earlier run left no
