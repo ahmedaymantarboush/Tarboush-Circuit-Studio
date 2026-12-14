@@ -2375,12 +2375,12 @@
     {
       "id": "gate-allowlist-arduino-build-runs-toolchain-absent",
       "area": "firmware",
-      "summary": "The Arduino build path has no gate coverage for its build half: src/__tests__/arduinoBuildRuns.test.ts builds a real Blink with arduino-cli and runs the hex on Avr8HexRunner, and it is on the gate allowlist because the gate machine has no arduino-cli and installs nothing. The erased-image control test in the same file does run under the gate, so the measurement is guarded against a vacuous count, but build-then-run as a whole is exercised only where a toolchain exists (measured in UI A's sandbox: 2615-byte Blink, D13 toggling).",
+      "summary": "The Arduino build path has no gate coverage for its build half on a machine without a toolchain: src/__tests__/arduinoBuildRuns.test.ts builds a real Blink with arduino-cli and runs the hex on Avr8HexRunner, and it stays on the gate allowlist because the gate neither installs a toolchain nor ships one. Since 14 December the entry accepts either STUDIO_TOOL_ARDUINO_CLI or an arduino-cli on PATH, and the gate machine has arduino-cli 1.6.0 and exports the variable, so the case runs and passes there: the coverage this row recorded now exists on that machine. It stays open because the skip still exists everywhere the toolchain is not, and an allowlisted entry must carry an open row - the residual gap is exactly that, not the gate machine. The erased-image control test in the same file runs everywhere, so the measurement is never a vacuous count.",
       "severity": "low",
       "status": "open",
       "owner": "tooling",
       "evidence": "src/__tests__/arduinoBuildRuns.test.ts",
-      "nextStep": "Run the build-then-run proof on any machine with arduino-cli (STUDIO_TOOL_ARDUINO_CLI or PATH) and record its printed line; close this row when a gate machine can run it, or when the toolchain is provided by the gate image.",
+      "nextStep": "Keep the gate machine's toolchain working: unit-1 now depends on it where it used to skip, so a broken install is a red rather than a quiet skip. Close this row only when the entry leaves the allowlist, which would mean the build half no longer needs a real toolchain.",
       "added": "2026-12-07"
     },
     {

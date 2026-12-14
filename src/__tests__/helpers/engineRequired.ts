@@ -50,7 +50,7 @@ export const ALLOWED_SKIPS: AllowedSkip[] = [
     // the way the sentence does. The env var stays the explicit way, and the gate sets it.
     alsoAccepted: [{ kind: 'onPath', name: 'arduino-cli' }],
     ledger: 'gate-allowlist-arduino-build-runs-toolchain-absent',
-    reason: 'proves a built Blink runs on the AVR engine end to end, which needs a real arduino-cli with the arduino:avr core installed; the gate has no toolchain and installs nothing by design (the app never downloads one either), so the build half of the chain cannot run there - the erased-image control in the same file runs everywhere and needs nothing',
+    reason: 'proves a built Blink runs on the AVR engine end to end, which needs a real arduino-cli with the arduino:avr core installed; the gate neither installs a toolchain nor ships one (the app never downloads one either), so on a machine without it the build half of the chain cannot run - the erased-image control in the same file runs everywhere and needs nothing. Where arduino-cli is there, through the variable or on PATH, the case runs: the gate machine has arduino-cli 1.6.0 and exports the variable, and it passes there',
   },
   {
     id: 'electronFuses',
