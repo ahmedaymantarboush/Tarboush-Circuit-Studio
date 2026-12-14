@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SdkConfigModal } from '../components/SdkConfigModal';
-import { MCU_CATALOG, getBoardDefinition } from '../catalog/mcuCatalog';
+import { MCU_CATALOG, getBoardDefinition, getDefaultSdkConfig } from '../catalog/mcuCatalog';
 import { KIND_TUPLES } from '../simulation/esp32sim/engineKinds';
+import { SimulationEngine } from '../simulation/simulationEngine';
 import type { TcsBoard } from '../types/circuit';
 
 // The sdkconfig PSRAM checkbox is on by default for every S3 board, saves with the project, and now reaches the engine: the S3
@@ -25,8 +26,9 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 // server/ and desktop/ ship with the app and are not under src/, so a claim about what reads the sdkconfig has to look there
-// too. Dependency, build and packaged output are skipped - release/ carries minified bundles of src, which would only repeat
-// what the src walk already says.
+// too. Dependency and build output is skipped, and release/ is skipped because it is untracked and gitignored (git ls-files
+// release returns nothing): it is local build output, not source. Including it would be worse than noise - a minified bundle
+// contains every field name, so the walk would report one bundle as a consumer of all nine fields.
 function walkOutside(): string[] {
   const out: string[] = [];
   const skip = new Set(['node_modules', 'dist', 'build', 'release', '__tests__', '.git']);
@@ -135,7 +137,33 @@ describe('the PSRAM option says what it does', () => {
     expect(who(/(?:sdkConfig|cfg)\??\.target\b/), 'sdkConfig.target is read by the panel and the boot banner').toEqual(['src/components/SdkConfigModal.tsx', 'src/simulation/cPythonRuntime.ts']);
     // And nothing outside src reads the project's sdkconfig: the claims are about this tree, not about a subset of it.
     const outside = walkOutside();
+    // A floor, so a moved or renamed directory cannot turn this into a vacuous pass: twenty-seven files today.
+    expect(outside.length, 'the outside walk found the app-side sources').toBeGreaterThan(20);
     expect(outside.filter((f) => /sdkConfig/.test(fs.readFileSync(f, 'utf8'))), 'server and desktop do not read sdkConfig').toEqual([]);
+  });
+
+  // The file-set walk says which files read flashSizeMb, not how many times each does, so removing one of its two reads would
+  // pass it. These two cases hold the behaviour instead, and a refactor that folds the value into a template string keeps them
+  // green: the ESP-IDF banner prints the configured size, and the monitor's flash region is the same number in KB.
+  it('the ESP-IDF banner and the flash region both follow the saved flash size', () => {
+    const run = (flashSizeMb: number) => {
+      const def = getBoardDefinition('esp32-s3');
+      const e = new SimulationEngine({ format: 'tarboush-project', version: 1, exportedAt: '', name: 'flash', activeBoardId: 'b',
+        boards: [{ id: 'b', boardKind: 'esp32-s3', x: 0, y: 0, activeFileGroupId: 'g', languageMode: 'espidf', serialBaudRate: 115200, libraries: [],
+          sdkConfig: { ...getDefaultSdkConfig(def), flashSizeMb } }],
+        fileGroups: { g: [{ name: 'main.c', content: 'void app_main(void) {}' }] }, components: [], wires: [] } as any);
+      for (let i = 0; i < 3; i++) e.step(20);
+      const serial = Object.values(e.getSerialLogs() as Record<string, string>)[0] ?? '';
+      const monitor = e.getBoardMonitor('b') as any;
+      const flashRow = (monitor?.summary ?? []).find((r: any[]) => r[0] === 'Flash / RAM')?.[1] as string | undefined;
+      return { serial, flashRow };
+    };
+    const eight = run(8);
+    expect(eight.serial, 'the banner prints the saved size').toContain('(8MB Flash)');
+    expect(eight.flashRow, 'and the monitor region is the same number in KB').toMatch(/^8192 KB \//);
+    const four = run(4);
+    expect(four.serial).toContain('(4MB Flash)');
+    expect(four.flashRow).toMatch(/^4096 KB \//);
   });
 
   it('pins the wiring: the option has a consumer, each S3 board card states its PSRAM, and the chips without PSRAM still have none', () => {
