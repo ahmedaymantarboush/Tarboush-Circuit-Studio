@@ -144,7 +144,10 @@ const SettingsPanel: React.FC<{ settings: AiSettings; onChange: (s: AiSettings) 
         <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>{compat ? t('keyCompat') : t('keyGemini')}</label>
         <div style={{ display: 'flex', gap: 6 }}>
           <input
-            className="input mono"
+            // .mono sets direction ltr, so an Arabic prompt sits at the left edge; the placeholder here is Arabic when a key is
+            // stored in the desktop build (savedInKeychain) or when the openai-compat provider is selected (optional), and never
+            // on the 'AIza…' case, so the class is gated on exactly those two.
+            className={`input mono${isAr(lang) && (compat || keyStored) ? ' ph-ar' : ''}`}
             dir="ltr"
             style={{ textAlign: 'start' }}
             type={show ? 'text' : 'password'}

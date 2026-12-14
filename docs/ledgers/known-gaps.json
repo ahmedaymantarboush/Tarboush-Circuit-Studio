@@ -3266,13 +3266,14 @@
     },
     {
       "id": "ui-placeholder-alignment-render-evidence",
+      "closedWhen": "every .mono element in src whose placeholder can be an Arabic string carries .mono.ph-ar gated on the language, and src/__tests__/placeholderDirection.test.tsx holds each of the five by its className expression",
       "area": "ui",
-      "summary": "The rule that aligns an Arabic placeholder inside a .mono field (.mono.ph-ar::placeholder in src/index.css) had no case behind it: jsdom has no placeholder geometry, so deleting the whole rule left every case green. It now has one, and the rule reaches the fields that needed it: the three .mono inputs whose placeholder is a real Arabic string - AiAgentPanel's webPlaceholder, BottomDock's sbPh and MonitorPanel's mpGoTo - carried the class nowhere, so their Arabic prompt sat stranded at the left edge while the IoT gateway's did not. The custom chip dialogs are not evidence for this rule at all: they use plain .input with dir ltr and translated placeholders, so .mono.ph-ar never reaches them.",
+      "summary": "The rule that aligns an Arabic placeholder inside a .mono field (.mono.ph-ar::placeholder in src/index.css) had no case behind it: jsdom has no placeholder geometry, so deleting the whole rule left every case green. It now has one, and the rule reaches the fields that needed it: the .mono inputs whose placeholder is a real Arabic string - AiAgentPanel's webPlaceholder, AiAgentPanel's API-key field (Arabic when a key is stored in the desktop build or the openai-compat provider is selected), BottomDock's sbPh and MonitorPanel's mpGoTo - carried the class nowhere, so their Arabic prompt sat stranded at the left edge while the IoT gateway's did not. The custom chip dialogs are not evidence for this rule at all: they use plain .input with dir ltr and translated placeholders, so .mono.ph-ar never reaches them.",
       "severity": "low",
       "status": "open",
       "owner": "ui",
       "evidence": "src/index.css",
-      "nextStep": "Held now by src/__tests__/placeholderDirection.test.tsx, which fails when the .mono.ph-ar rule is removed from src/index.css and when any of the four .mono Arabic-placeholder fields loses the class. The render pair that used to live with the verdict on 7518216e2 is in docs/notes/placeholder-direction/ so the next person can look at it without the message: with the class and without it, on the BottomDock serial send line in Arabic.",
+      "nextStep": "Held now by src/__tests__/placeholderDirection.test.tsx, which fails when the .mono.ph-ar rule is removed from src/index.css and when any of the five .mono Arabic-placeholder fields loses the class - by the field's className expression, not by the element, because the API-key field also carries dir={isAr(lang) && !capture ? ...} and a check over the whole element stayed green with the class hardcoded. The render pair that used to live with the verdict on 7518216e2 is in docs/notes/placeholder-direction/ so the next person can look at it without the message: with the class and without it, on the BottomDock serial send line in Arabic.",
       "added": "2026-12-13"
     }
   ]
