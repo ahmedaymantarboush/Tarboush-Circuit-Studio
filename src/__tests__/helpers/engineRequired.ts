@@ -135,16 +135,47 @@ function isExecutableFile(p: string): boolean {
   }
 }
 
-/** Is one requirement met on this machine? An onPath requirement is met when the program is runnable from PATH. */
+function exeNames(exe: string): string[] {
+  return process.platform === 'win32' ? [`${exe}.exe`, `${exe}.cmd`, `${exe}.bat`, exe] : [exe];
+}
+
+function firstExecutableIn(dirs: string[], exe: string): string | null {
+  for (const d of dirs) for (const n of exeNames(exe)) {
+    const p = path.join(d, n);
+    if (isExecutableFile(p)) return p;
+  }
+  return null;
+}
+
+/**
+ * Where the product itself would find a tool, in the product's own order (server/tools.mjs resolveTool): a saved
+ * override from tools.local.json, then the STUDIO_TOOL_<ID> variable, then a bundled copy under vendor/tools/<id>, then
+ * PATH. The guard has to read all four, not two: with a path set in the app, or a portable copy dropped in vendor/tools,
+ * the app finds arduino-cli and this file used to say "dependency absent" and skip - coverage that was quietly missing
+ * rather than a false green. A parity case in engineRequired.test.ts holds the two answers equal on every way in.
+ */
+function resolvedFrom(root: string, name: string): string | null {
+  let override: string | undefined;
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(root, 'tools.local.json'), 'utf8')) as Record<string, string>;
+    override = saved?.[name];
+  } catch {
+    override = undefined;
+  }
+  if (override) return isExecutableFile(override) ? override : null; // a saved override that no longer works is not a fallback
+  const envVal = process.env[`STUDIO_TOOL_${name.toUpperCase().replace(/-/g, '_')}`];
+  if (envVal && isExecutableFile(envVal)) return envVal;
+  const base = path.join(root, 'vendor', 'tools', name);
+  const bundled = firstExecutableIn([path.join(base, 'bin'), base], name);
+  if (bundled) return bundled;
+  return firstExecutableIn((process.env.PATH ?? '').split(path.delimiter).filter(Boolean), name);
+}
+
+/** Is one requirement met on this machine? An onPath requirement is met when the product could find the program. */
 function requirementMet(r: { kind: 'env' | 'path' | 'onPath'; name: string }, root: string): boolean {
   if (r.kind === 'env') return !!process.env[r.name];
   if (r.kind === 'path') return fs.existsSync(path.join(root, r.name));
-  // The platform's suffixes too, as the resolver does it: a Windows install is arduino-cli.exe, not arduino-cli.
-  const names = process.platform === 'win32' ? [`${r.name}.exe`, `${r.name}.cmd`, `${r.name}.bat`, r.name] : [r.name];
-  return (process.env.PATH ?? '')
-    .split(path.delimiter)
-    .filter(Boolean)
-    .some((dir) => names.some((n) => isExecutableFile(path.join(dir, n))));
+  return resolvedFrom(root, r.name) !== null;
 }
 
 /** How a requirement reads in a skip message: the variable name, the repo path, or the program and where it was looked for. */
