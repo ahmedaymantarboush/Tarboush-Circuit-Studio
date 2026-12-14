@@ -61,20 +61,24 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
           {/* Said once at the top, and each control carries its own line below. Three options reach the engine; the rest are
               kept because a project carries them, and say what they do not do. */}
           <div data-sdk-panel="reads" style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
-            The engine reads three of these: CPU frequency, PSRAM and flash size. The other options are saved with the project
-            and do not change what the engine runs; each one says so where it sits.
+            The engine reads four of these: CPU frequency, PSRAM, flash size and the target (it prints it in the ESP-ROM boot
+            banner). The other five are saved with the project and do not change what the engine runs; each one says so where
+            it sits.
           </div>
           <div className="resp-grid-2">
             <div>
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>IDF Target Chip</label>
               {/* Read-only: the target is derived from the board's own kind, and nothing in the engine reads a typed one. */}
               <input className="input mono" value={cfg.target} readOnly aria-readonly="true" />
-              <NotRead field="target">
-                Follows the board: the target comes from the board's own kind, so it is shown here and cannot be edited.
+              {/* Read: cPythonRuntime prints it in the ESP-ROM boot banner ("ESP-ROM:esp32s3-20210327"), which is why this is a
+                  read option and not one of the five that change nothing. The tree walk in sdkPsramClaim.test.ts found it. */}
+              <div data-sdk-read="target" style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3, lineHeight: 1.35 }}>
+                Follows the board: the target comes from the board's own kind, so it is shown here and cannot be edited. The
+                engine prints it in the ESP-ROM boot banner.
                 {savedTarget && savedTarget !== boardTarget
                   ? ` This project saved '${savedTarget}'; saving replaces it with the board's target.`
                   : ''}
-              </NotRead>
+              </div>
             </div>
             <div data-sdk-read="cpuFreqMhz">
               <label style={{ fontSize: 11, color: 'var(--text-muted)' }}>CPU Frequency (MHz)</label>

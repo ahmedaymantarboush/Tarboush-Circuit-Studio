@@ -11,10 +11,9 @@ import { MCU_CATALOG } from '../catalog/mcuCatalog';
 
 // Fields whose value a consumer outside the modal actually reads: cPythonRuntime reads cpuFreqMhz and flashSizeMb,
 // workerPool reads cpuFreqMhz and psramEnabled.
-const ENGINE_READS = ['cpuFreqMhz', 'flashSizeMb', 'psramEnabled'];
+const ENGINE_READS = ['cpuFreqMhz', 'flashSizeMb', 'psramEnabled', 'target'];
 
 const NOT_READ: Record<string, string> = {
-  target: "Follows the board: the target comes from the board's own kind, so it is shown here and cannot be edited.",
   freeRtosHz:
     "Not read: the engine's tick count is its own clock, one tick per simulated millisecond, so this value changes nothing.",
   logLevel:
@@ -25,7 +24,11 @@ const NOT_READ: Record<string, string> = {
 };
 
 const PANEL =
-  'The engine reads three of these: CPU frequency, PSRAM and flash size. The other options are saved with the project and do not change what the engine runs; each one says so where it sits.';
+  'The engine reads four of these: CPU frequency, PSRAM, flash size and the target (it prints it in the ESP-ROM boot banner). The other five are saved with the project and do not change what the engine runs; each one says so where it sits.';
+
+// The target is read (the ESP-ROM banner) and follows the board, so its note is a read note with its own whole sentence.
+const TARGET_NOTE =
+  "Follows the board: the target comes from the board's own kind, so it is shown here and cannot be edited. The engine prints it in the ESP-ROM boot banner.";
 
 const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 
@@ -105,8 +108,8 @@ describe('the sdkconfig panel says what the engine reads', () => {
     const input = host.querySelector('input.mono') as HTMLInputElement;
     expect(input.value, "the box shows the board's own target, not the saved one").toBe('esp32s3');
     expect(input.readOnly).toBe(true);
-    expect(squash(host.querySelector('[data-sdk-notread="target"]')?.textContent)).toBe(
-      `${NOT_READ.target} This project saved 'esp32c6'; saving replaces it with the board's target.`,
+    expect(squash(host.querySelector('[data-sdk-read="target"]')?.textContent)).toBe(
+      `${TARGET_NOTE} This project saved 'esp32c6'; saving replaces it with the board's target.`,
     );
     // closing without saving leaves the stored value exactly as it was
     const close = Array.from(host.querySelectorAll('button')).find((b) => /Close/.test(b.textContent ?? '')) as HTMLButtonElement;

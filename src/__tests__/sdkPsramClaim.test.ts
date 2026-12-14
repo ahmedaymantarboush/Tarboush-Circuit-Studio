@@ -24,6 +24,26 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+// server/ and desktop/ ship with the app and are not under src/, so a claim about what reads the sdkconfig has to look there
+// too. Dependency, build and packaged output are skipped - release/ carries minified bundles of src, which would only repeat
+// what the src walk already says.
+function walkOutside(): string[] {
+  const out: string[] = [];
+  const skip = new Set(['node_modules', 'dist', 'build', 'release', '__tests__', '.git']);
+  const visit = (dir: string) => {
+    if (!fs.existsSync(dir)) return;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (skip.has(e.name)) continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) visit(p);
+      else if (/\.(tsx?|mjs|cjs|js)$/.test(e.name)) out.push(p);
+    }
+  };
+  visit(path.join(root, 'server'));
+  visit(path.join(root, 'desktop'));
+  return out;
+}
+
 describe('the PSRAM option says what it does', () => {
   it('the sdkconfig modal says what is simulated, where the checkbox is, and names the gap that is left', () => {
     const boardDef = getBoardDefinition('esp32-s3');
@@ -73,6 +93,49 @@ describe('the PSRAM option says what it does', () => {
     // A kind with no engine row never gets a worker: the tick changes nothing, so the modal must say that, not promise PSRAM.
     expect(line('esp32-s2')).toMatch(/does not run on the esp32sim engine yet/);
     expect(line('esp32-s2')).not.toMatch(/of PSRAM in the cache window/);
+  });
+
+  // The panel makes nine claims: three options are read by something, six are read by nothing but the panel, its type and its
+  // default. Those claims were pinned to a list in sdkConfigHonesty.test.tsx, which only says what the panel shows - remove a
+  // consumer and the panel goes on claiming it while everything stays green. This case holds each claim against the tree:
+  // the exact file set for every field, and nothing outside src reading the project's sdkconfig at all.
+  it('pins the exact file set that reads each sdkconfig field, so a claim cannot outlive its consumer', () => {
+    const files = walk(path.join(root, 'src'));
+    const who = (re: RegExp) =>
+      files.filter((f) => re.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f).split(path.sep).join('/')).sort();
+    const field = (name: string) => who(new RegExp(`\\b${name}\\b`));
+    // Read by the engine, and by the app where it shows or sends the value. If one of these goes, the panel must stop saying
+    // the engine reads it - and this list is where that is noticed.
+    expect(field('cpuFreqMhz'), 'cpuFreqMhz').toEqual([
+      'src/App.tsx',
+      'src/catalog/mcuCatalog.ts',
+      'src/components/CircuitCanvas.tsx',
+      'src/components/EditorExtraModals.tsx',
+      'src/components/LinuxAndFsPanels.tsx',
+      'src/components/SdkConfigModal.tsx',
+      'src/simulation/cPythonRuntime.ts',
+      'src/simulation/esp32sim/workerPool.ts',
+      'src/types/circuit.ts',
+    ]);
+    expect(field('flashSizeMb'), 'flashSizeMb').toEqual([
+      'src/App.tsx',
+      'src/catalog/mcuCatalog.ts',
+      'src/components/SdkConfigModal.tsx',
+      'src/simulation/cPythonRuntime.ts',
+      'src/types/circuit.ts',
+    ]);
+    // Read by nothing outside the panel, the type that declares it and the default that fills it in.
+    const panelOnly = ['src/catalog/mcuCatalog.ts', 'src/components/SdkConfigModal.tsx', 'src/types/circuit.ts'];
+    for (const name of ['freeRtosHz', 'logLevel', 'wifiEnabled', 'bleEnabled', 'stackSizeBytes']) {
+      expect(field(name), name).toEqual(panelOnly);
+    }
+    // `target` is a word the whole app uses, so this one is matched as the field being read, not as a word.
+    // `target` is read by the engine too - cPythonRuntime prints it in the ESP-ROM boot banner - which is why the panel says
+    // four reads and not three. Found by this walk; the panel was claiming three.
+    expect(who(/(?:sdkConfig|cfg)\??\.target\b/), 'sdkConfig.target is read by the panel and the boot banner').toEqual(['src/components/SdkConfigModal.tsx', 'src/simulation/cPythonRuntime.ts']);
+    // And nothing outside src reads the project's sdkconfig: the claims are about this tree, not about a subset of it.
+    const outside = walkOutside();
+    expect(outside.filter((f) => /sdkConfig/.test(fs.readFileSync(f, 'utf8'))), 'server and desktop do not read sdkConfig').toEqual([]);
   });
 
   it('pins the wiring: the option has a consumer, each S3 board card states its PSRAM, and the chips without PSRAM still have none', () => {
