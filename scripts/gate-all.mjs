@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PARTS } from './gate-plan.mjs';
-import { logName, stampName } from './gate-run-names.mjs';
+import { nextRun as firstFreeRun, stampName, stampPathFor } from './gate-run-names.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -97,17 +97,13 @@ let failedPart = null;
 // <part>.log was the OLDER run in a directory holding two attempts, so on 2026-12-14 a person opening .cache/gate/<sha>/static.log
 // read attempt 1 believing it was the verdict. summary.json keeps every run of this invocation in `runs`, and the latest run per
 // part in `parts`.
-const nextRun = (part) => {
-  for (let n = 1; n < 100; n++) {
-    const log = logName(part, n);
-    const stamp = stampName(part, n);
-    if (!existsSync(join(outDir, log)) && !existsSync(join(outDir, stamp))) return { run: n, logName: log, stampName: stamp };
-  }
-  return null;
-};
+// The run number and both names come from gate-run-names.mjs, so a number an older run already occupies (including the bare
+// names that are run 1 in a directory written before 2026-12-14) is never handed out again.
+const taken = (f) => existsSync(join(outDir, f));
+const nextRun = (part) => firstFreeRun(part, taken);
 const latestStamp = (part) => {
   for (let n = 99; n >= 1; n--) {
-    const path = join(outDir, stampName(part, n));
+    const path = join(outDir, stampPathFor(part, n, taken));
     if (existsSync(path)) return { run: n, path, stamp: JSON.parse(readFileSync(path, 'utf8')) };
   }
   return null;

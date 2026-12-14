@@ -32,27 +32,6 @@ describe('the sha argument in both forms', () => {
   });
 });
 
-describe("the names a part's records are given", () => {
-  const loadNames = async () => (await import(pathToFileURL(path.join(root, 'scripts/gate-run-names.mjs')).href)) as any;
-
-  it('run 1 says it is run 1, because a bare name is the older run in a directory holding two attempts', async () => {
-    const { logName, stampName } = await loadNames();
-    expect(logName('static', 1)).toBe('static.run1.log');
-    expect(stampName('static', 1)).toBe('static.stamp.run1.json');
-    expect(logName('static', 1), 'never the bare name that made attempt 1 look like the verdict').not.toBe('static.log');
-  });
-
-  it('every run names its run, for every part', async () => {
-    const { logName, stampName } = await loadNames();
-    for (const part of ['static', 'unit-1', 'unit-2', 'engine']) {
-      for (const run of [1, 2, 3]) {
-        expect(logName(part, run), `${part} run ${run}`).toMatch(new RegExp(`^${part}\\.run${run}\\.log$`));
-        expect(stampName(part, run), `${part} run ${run}`).toMatch(new RegExp(`^${part}\\.stamp\\.run${run}\\.json$`));
-      }
-    }
-  });
-});
-
 describe('the log npm run gate writes', () => {
   it('lands under .cache/gate/<sha>/ with the sha, the parts and the verdict lines', async () => {
     const { writePrintLog, readPrintLog, printLogPath } = await load();

@@ -72,10 +72,11 @@ describe('the modules a temp-root copy of the gate needs', () => {
       fs.writeFileSync(path.join(dir, 'scripts/gate-plan.mjs'), `export { PARTS } from ${JSON.stringify(pathToFileURL(path.join(realRoot, 'scripts/gate-plan.mjs')).href)};\nexport const buildSteps = () => [['noop', process.execPath, ['-e', '0']]];\n`);
       // a real commit, because the gate names its printing log after the head sha: with no HEAD there is no log to look for
       const git = (...args: string[]) => {
-        const g = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+        const g = spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
         if (g.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${g.stderr}`);
         return g.stdout;
       };
+      // commit.gpgsign=false: a developer's global config that signs commits fails here with "gpg failed to sign the data"
       git('init', '-q'); git('config', 'user.email', 'dev@localhost'); git('config', 'user.name', 'dev');
       fs.writeFileSync(path.join(dir, 'tracked.txt'), 'a source file\n');
       git('add', 'tracked.txt'); git('commit', '-q', '-m', 'base');

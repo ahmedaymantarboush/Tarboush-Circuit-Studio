@@ -18,7 +18,7 @@ import { dirname, join, relative as pathRelative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PARTS } from './gate-plan.mjs';
 import { parseShaArg, printLogPath, readPrintLog } from './gate-print-log.mjs';
-import { stampName } from './gate-run-names.mjs';
+import { stampName, stampPathFor } from './gate-run-names.mjs';
 
 // Both invocation forms, because both get typed: the positional one is the documented form and --sha was passed often enough
 // that a checker run was once reported as a failure of the sha rather than of the flag. The parsing lives in gate-print-log.mjs
@@ -50,20 +50,14 @@ const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 
 // Run N's stamp is <part>.stamp.runN.json, run 1 included. A gate directory written before 2026-12-14 names run 1
 // <part>.stamp.json instead, and a check on an old sha has to keep reading those, so run 1 falls back to the old name.
-const stampPathFor = (part, run) => {
-  const named = join(dir, stampName(part, run));
-  if (run === 1) {
-    const older = join(dir, `${part}.stamp.json`);
-    if (!existsSync(named) && existsSync(older)) return older;
-  }
-  return named;
-};
+const takenIn = (f) => existsSync(join(dir, f));
+const stampFor = (part, run) => join(dir, stampPathFor(part, run, takenIn));
 
 // Every stamp file on disk for a part, in run order.
 const stampsOnDisk = (part) => {
   const found = [];
   for (let n = 1; n < 100; n++) {
-    const path = stampPathFor(part, n);
+    const path = stampFor(part, n);
     if (existsSync(path)) found.push({ run: n, path });
   }
   return found;
@@ -138,7 +132,10 @@ for (const name of readdirSync(dir)) {
   const m = /^(static|unit-1|unit-2|engine)(?:\.run(\d+))?\.log$/.exec(name);
   if (!m) continue;
   const run = m[2] ? Number(m[2]) : 1;
-  if (!existsSync(stampPathFor(m[1], run))) orphans.push(`${name} (no ${stampName(m[1], run)})`);
+  // A bare <part>.log is run 1 under the old naming, so the stamp that names it is <part>.stamp.json: the fallback above would
+  // find a new static.stamp.run1.json and say nothing about a static.log that nothing names.
+  const wanted = m[2] ? stampName(m[1], run) : `${m[1]}.stamp.json`;
+  if (!existsSync(join(dir, wanted))) orphans.push(`${name} (no ${wanted})`);
 }
 if (orphans.length) console.error(`check-gate-log: WARNING ${orphans.length} log(s) in ${dir} have no stamp beside them, so nothing names the run they came from: ${orphans.join(', ')}`);
 
