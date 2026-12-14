@@ -24,7 +24,12 @@ const NotRead: React.FC<{ field: keyof EspSdkConfig; children: React.ReactNode }
 );
 
 export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClose }) => {
-  const [cfg, setCfg] = useState<EspSdkConfig>(() => board.sdkConfig ?? getDefaultSdkConfig(boardDef));
+  // The target follows the board, so the sentence beside it is true on every project, including one that saved a
+  // different target: the saved value is replaced on open and saving writes the board's own. A read-only box showing a
+  // saved esp32c6 on an S3 board under a line claiming it came from the board would be the panel lying in a new place.
+  const boardTarget = getDefaultSdkConfig(boardDef).target;
+  const savedTarget = board.sdkConfig?.target;
+  const [cfg, setCfg] = useState<EspSdkConfig>(() => ({ ...(board.sdkConfig ?? getDefaultSdkConfig(boardDef)), target: boardTarget }));
   // The chip's own frequency list from guestClock.ts; the generic list covers boards that module does not describe.
   // A stored value outside the list is kept selectable, never silently dropped.
   // What the engine will actually give this board: only a kind with an engine row runs on esp32sim at all, then its own card
@@ -66,6 +71,9 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
               <input className="input mono" value={cfg.target} readOnly aria-readonly="true" />
               <NotRead field="target">
                 Follows the board: the target comes from the board's own kind, so it is shown here and cannot be edited.
+                {savedTarget && savedTarget !== boardTarget
+                  ? ` This project saved '${savedTarget}'; saving replaces it with the board's target.`
+                  : ''}
               </NotRead>
             </div>
             <div data-sdk-read="cpuFreqMhz">
@@ -160,29 +168,31 @@ export const SdkConfigModal: React.FC<Props> = ({ board, boardDef, onSave, onClo
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 16, paddingTop: 6, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 160 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                <input type="checkbox" checked={cfg.wifiEnabled} onChange={(e) => setCfg({ ...cfg, wifiEnabled: e.target.checked })} />
-                CONFIG_ESP_WIFI_ENABLED
+          {/* A wrapping grid, not fixed pixel columns: at 430px the Wi-Fi label did not fit a 160px column and the BLE
+              label's first letter sat underneath it. The label wraps now, and the note wraps with it. */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, paddingTop: 6 }}>
+            <div style={{ minWidth: 0 }}>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={cfg.wifiEnabled} onChange={(e) => setCfg({ ...cfg, wifiEnabled: e.target.checked })} style={{ marginTop: 2, flex: '0 0 auto' }} />
+                <span style={{ overflowWrap: 'anywhere' }}>CONFIG_ESP_WIFI_ENABLED</span>
               </label>
               <NotRead field="wifiEnabled">
                 Not read: the engine models Wi-Fi whenever the sketch starts it, so unticking this changes nothing.
               </NotRead>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 160 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                <input type="checkbox" checked={cfg.bleEnabled} onChange={(e) => setCfg({ ...cfg, bleEnabled: e.target.checked })} />
-                CONFIG_BT_BLE_ENABLED
+            <div style={{ minWidth: 0 }}>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={cfg.bleEnabled} onChange={(e) => setCfg({ ...cfg, bleEnabled: e.target.checked })} style={{ marginTop: 2, flex: '0 0 auto' }} />
+                <span style={{ overflowWrap: 'anywhere' }}>CONFIG_BT_BLE_ENABLED</span>
               </label>
               <NotRead field="bleEnabled">
                 Not read: the engine models BLE whenever the sketch starts it, so unticking this changes nothing.
               </NotRead>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 260 }}>
-              <label data-sdk-read="psramEnabled" style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                <input type="checkbox" checked={cfg.psramEnabled} onChange={(e) => setCfg({ ...cfg, psramEnabled: e.target.checked })} />
-                CONFIG_SPIRAM_SUPPORT
+            <div style={{ minWidth: 0 }}>
+              <label data-sdk-read="psramEnabled" style={{ display: 'flex', alignItems: 'flex-start', gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={cfg.psramEnabled} onChange={(e) => setCfg({ ...cfg, psramEnabled: e.target.checked })} style={{ marginTop: 2, flex: '0 0 auto' }} />
+                <span style={{ overflowWrap: 'anywhere' }}>CONFIG_SPIRAM_SUPPORT</span>
               </label>
               {/* Said here, where the checkbox is: the board's own card decides the PSRAM size (psramKb), the kind's row is the
                   fallback, and the line says what is and is not modelled so the tick is not read as more than it is. Gap:

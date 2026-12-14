@@ -29,7 +29,7 @@ const PANEL =
 
 const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 
-function open(kind: string) {
+function open(kind: string, savedConfig?: Record<string, unknown>) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -38,7 +38,7 @@ function open(kind: string) {
   act(() =>
     root.render(
       <SdkConfigModal
-        board={{ id: 'b' } as any}
+        board={{ id: 'b', sdkConfig: savedConfig } as any}
         boardDef={def}
         onSave={(_id: string, c: any) => saved.push(c)}
         onClose={() => {}}
@@ -83,6 +83,42 @@ describe('the sdkconfig panel says what the engine reads', () => {
       expect(squash(host.querySelector('[data-sdk-panel="reads"]')?.textContent)).toBe(PANEL);
     });
   }
+
+
+  // The reviewer's finding, as a case: a project that saved a target disagreeing with its board. The box used to show the
+  // saved value read-only under a sentence claiming it came from the board, and saving wrote it back. Now the box shows the
+  // board's own target, the sentence says what will happen to the saved one, and the write happens at save and nowhere
+  // else - the third assertion is the one that catches the write moving into an effect on open, which is where it belongs
+  // to nobody.
+  it("a project that saved a different target shows the board's own, says so, and is not written until save", () => {
+    const board: any = { id: 'b', sdkConfig: { target: 'esp32c6', cpuFreqMhz: 240, flashSizeMb: 4, freeRtosHz: 1000, logLevel: 'INFO', wifiEnabled: true, bleEnabled: false, psramEnabled: true, stackSizeBytes: 4096 } };
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const saved: any[] = [];
+    const def = (MCU_CATALOG as any[]).find((d) => d.kind === 'esp32-s3');
+    act(() =>
+      root.render(
+        <SdkConfigModal board={board} boardDef={def} onSave={(_id: string, c: any) => saved.push(c)} onClose={() => {}} />,
+      ),
+    );
+    const input = host.querySelector('input.mono') as HTMLInputElement;
+    expect(input.value, "the box shows the board's own target, not the saved one").toBe('esp32s3');
+    expect(input.readOnly).toBe(true);
+    expect(squash(host.querySelector('[data-sdk-notread="target"]')?.textContent)).toBe(
+      `${NOT_READ.target} This project saved 'esp32c6'; saving replaces it with the board's target.`,
+    );
+    // closing without saving leaves the stored value exactly as it was
+    const close = Array.from(host.querySelectorAll('button')).find((b) => /Close/.test(b.textContent ?? '')) as HTMLButtonElement;
+    act(() => { close.click(); });
+    expect(saved, 'closing saves nothing').toHaveLength(0);
+    expect(board.sdkConfig.target, 'and the stored target is untouched').toBe('esp32c6');
+    // and saving is the one moment it is written
+    const apply = Array.from(host.querySelectorAll('button')).find((b) => /Apply sdkconfig/.test(b.textContent ?? '')) as HTMLButtonElement;
+    act(() => { apply.click(); });
+    expect(saved).toHaveLength(1);
+    expect(saved[0].target).toBe('esp32s3');
+  });
 
   it('the target is shown from the board and cannot be edited', () => {
     const { host, save } = open('esp32-s3');
