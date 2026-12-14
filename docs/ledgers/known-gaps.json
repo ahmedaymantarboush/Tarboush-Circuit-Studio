@@ -3222,12 +3222,12 @@
     {
       "id": "gate-allowlist-toolchain-resolvable-not-working",
       "area": "tooling",
-      "summary": "The skip guard now treats \"the arduino-cli binary is resolvable\" as \"the toolchain works\". Nothing checks that the arduino:avr core is installed, so a machine with arduino-cli on PATH but no core runs the build case, which then fails inside arduino-cli - a red where the same machine used to skip. That is the right direction (a machine that looks installed but cannot build should say so loudly rather than skip quietly), and it is a new way for unit-1 to be red, so it is recorded rather than discovered at an inconvenient moment.",
+      "summary": "The skip guard now treats \"the arduino-cli binary is resolvable\" as \"the toolchain works\". Nothing checks that the arduino:avr core is installed, so a machine with arduino-cli on PATH but no core runs the build case, which then fails inside arduino-cli - a red where the same machine used to skip. That is the right direction (a machine that looks installed but cannot build should say so loudly rather than skip quietly), and it is a new way for unit-1 to be red, so it is recorded rather than discovered at an inconvenient moment. Measured: a machine with the CLI and no core fails loudly with the install command, so the cost of this direction is a red that tells the person what to do.",
       "severity": "low",
       "status": "open",
       "owner": "tooling",
       "evidence": "src/__tests__/helpers/engineRequired.ts",
-      "nextStep": "If it bites, either probe `arduino-cli core list` in the guard before running the case, or keep the red and let it name the missing core in the case's own failure message. Decide from what the first real red says.",
+      "nextStep": "Measured on 14 December, so the first real red is on record: with ~/.arduino15 moved aside, arduino-cli on PATH and no arduino:avr core, the file runs 1 failed 1 passed with no skip, and the red reads \"No board can be built: no core is installed. Install one, for example: arduino-cli core install arduino:avr\", thrown from server/arduinoBuild.mjs. So the red already names the missing core and the command that fixes it, and this row is the record of that behaviour rather than a decision still to make. If it bites anyway, the option is to probe `arduino-cli core list` in the guard before running the case.",
       "added": "2026-12-14"
     },
     {
