@@ -25,6 +25,13 @@ export const FRAME_SIZES: ReadonlyArray<readonly [string, number, number]> = [
 /** `pixformat_t` */
 export const PIXEL_FORMATS = ['RGB565', 'YUV422', 'YUV420', 'GRAYSCALE', 'JPEG', 'RGB888', 'RAW', 'RGB444', 'RGB555'] as const;
 
+/**
+ * The pixel formats the esp32-camera OV2640 driver accepts. Its `set_pixformat` returns -1 for anything else, and RGB888 is
+ * accepted on the RGB565 register set (so the sensor still outputs 16-bit data; the conversion is the driver's job).
+ * Source: espressif/esp32-camera, sensors/ov2640.c, set_pixformat.
+ */
+export const OV2640_PIXEL_FORMATS: ReadonlySet<number> = new Set([0, 1, 3, 4, 5]); // RGB565, YUV422, GRAYSCALE, JPEG, RGB888
+
 export const ESP_ERR_NOT_FOUND = 0x105;
 export const ESP_ERR_INVALID_STATE = 0x103;
 export const ESP_ERR_NO_MEM = 0x101;
@@ -286,8 +293,10 @@ export class VirtualCamera {
     const st = sensor.status as Record<string, number>;
     switch (method) {
       case 'set_framesize':
+        // No per-format size refusal here: the driver's set_framesize picks a sensor mode by size and returns 0 for every
+        // framesize_t, including UXGA on a raw format. A raw frame too big for the frame buffer is a buffer problem, not a
+        // framesize one, and this model does not enforce a DRAM budget yet.
         if (value < 0 || value >= FRAME_SIZES.length) return -1;
-        if (this.pixelFormat !== 4 && value > 8) return -1; // raw formats top out below SVGA in practice
         this.frameIndex = value;
         st.framesize = value;
         this.applyGeometry();
@@ -297,7 +306,8 @@ export class VirtualCamera {
         st.quality = this.state.quality;
         break;
       case 'set_pixformat':
-        if (!Number.isInteger(value) || value < 0 || value >= PIXEL_FORMATS.length) return -1;
+        // The driver's own support list, not "any value in range": YUV420, RAW, RGB444 and RGB555 come back -1.
+        if (!Number.isInteger(value) || !OV2640_PIXEL_FORMATS.has(value)) return -1;
         this.pixelFormat = value;
         this.applyGeometry();
         break;

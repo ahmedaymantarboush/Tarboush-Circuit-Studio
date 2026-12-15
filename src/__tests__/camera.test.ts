@@ -187,6 +187,32 @@ void loop() {}
     for (let i = 1; i < stamps.length; i++) expect(stamps[i] - stamps[i - 1]).toBe(40);
   });
 
+  it('accepts exactly the pixel formats the OV2640 driver accepts, and refuses the rest with -1', () => {
+    // espressif/esp32-camera sensors/ov2640.c set_pixformat: RGB565, RGB888, YUV422, GRAYSCALE and JPEG are handled; every
+    // other pixformat_t returns -1. The model used to take any value in range, so a sketch asking for RAW got a frame.
+    const probe = (fmt: string) => run('esp32-cam', SKETCH(`Serial.printf("fmt result=%d\n", s->set_pixformat(s, ${fmt}));`));
+    for (const ok of ['PIXFORMAT_RGB565', 'PIXFORMAT_YUV422', 'PIXFORMAT_GRAYSCALE', 'PIXFORMAT_JPEG', 'PIXFORMAT_RGB888']) {
+      expect(probe(ok).out, ok).toContain('fmt result=0');
+    }
+    for (const bad of ['PIXFORMAT_YUV420', 'PIXFORMAT_RAW', 'PIXFORMAT_RGB444', 'PIXFORMAT_RGB555']) {
+      const r = probe(bad);
+      expect(r.out, bad).toContain('fmt result=-1');
+      // and the format did not change underneath the sketch
+      expect(r.last!.format, bad).toBe('JPEG');
+    }
+  });
+
+  it('lets set_framesize take any size on a raw format, like the driver', () => {
+    // The driver's set_framesize selects a sensor mode by size and returns 0 for every framesize_t; it has no per-format
+    // size refusal. A raw frame too big for the buffer fails later, at the buffer, not here.
+    const { out } = run('esp32-cam', SKETCH(`
+      Serial.printf("pixfmt=%d\n", s->set_pixformat(s, PIXFORMAT_GRAYSCALE));
+      Serial.printf("uxga=%d\n", s->set_framesize(s, FRAMESIZE_UXGA));
+    `));
+    expect(out).toContain('pixfmt=0');
+    expect(out).toContain('uxga=0');
+  });
+
   it('fails to probe (0x105) when SCCB / XCLK / PWDN pins are wrong, like the real driver', () => {
     for (const bad of ['config.pin_sccb_sda = 21;', 'config.pin_xclk = 21;', 'config.pin_pwdn = -1;']) {
       const { out, last } = run('esp32-cam', SKETCH('', bad));
