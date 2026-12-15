@@ -6,6 +6,7 @@
   "scripts": {
     "start": "electron .",
     "dist:mac": "electron-builder --mac dmg zip --arm64 --x64",
+    "dist:mac:zip": "electron-builder --mac zip --arm64 --x64",
     "dist:win": "electron-builder --win nsis portable --x64",
     "dist:linux": "electron-builder --linux AppImage tar.gz --x64"
   },

@@ -34,6 +34,37 @@ function copyElectronNotices(context) {
   }
 }
 
+
+/**
+ * The artifact has to name the commit it was built from. The 14 December build did not: the only claim was the file name, and the
+ * bundle's own contents named no sha at all. This writes BUILD.txt at the root of the packaged output (the zip root for both
+ * platforms) with the commit, whether the tree was dirty when it was built, the Electron version and the licence files carried.
+ */
+function writeBuildInfo(context) {
+  const { execFileSync } = require('node:child_process');
+  const repo = path.join(__dirname, '..');
+  const git = (args) => {
+    try { return execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim(); } catch { return ''; }
+  };
+  const sha = process.env.BUILD_SHA || git(['rev-parse', 'HEAD']) || 'unknown';
+  const dirty = process.env.BUILD_SHA ? '' : git(['status', '--porcelain']);
+  const electronVersion = (context.packager.info.framework && context.packager.info.framework.version) || 'unknown';
+  const lines = [
+    'Tarboush Circuit Studio',
+    `commit: ${sha}${dirty ? ' (working tree was DIRTY at build time: this artifact does not match the commit)' : ''}`,
+    `built: ${new Date().toISOString()}`,
+    `electron: ${electronVersion}`,
+    `platform: ${context.electronPlatformName}`,
+    'signing: none (unsigned build; macOS needs right-click Open, Windows shows the SmartScreen warning)',
+    'licence texts carried: LICENSE.electron.txt, LICENSES.chromium.html, web/esp32sim/NOTICE,',
+    '  web/esp32sim/LICENSE-APACHE-2.0.txt (esp-rom-elfs release 20260528), web/esp32sim/LICENSE-MIT-esp32sim.txt',
+    'engine: esp32sim built from engines/esp32sim/pin.json, with the mask ROMs from the same pin',
+    'this file is written by desktop/afterPack.cjs; it is not part of the application',
+    '',
+  ];
+  fs.writeFileSync(path.join(context.appOutDir, 'BUILD.txt'), lines.join('\n'));
+}
+
 exports.default = async function afterPack(context) {
   // scripts/dist.mjs looks for this file to fail the release (also under `all`) and to remove the output.
   // Written FIRST and removed only after flip, read-back and diff all passed, so a throw anywhere in here
@@ -51,5 +82,6 @@ exports.default = async function afterPack(context) {
   }
   fs.rmSync(marker, { force: true });
   copyElectronNotices(context);
+  writeBuildInfo(context);
   await adhocSign(context);
 };

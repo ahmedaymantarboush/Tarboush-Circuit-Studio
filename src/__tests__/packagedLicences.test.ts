@@ -36,6 +36,16 @@ describe('licence texts carried by the packaged app', () => {
     expect(assets).toContain('Full licence text: LICENSE-APACHE-2.0.txt in this directory');
   });
 
+
+  it('names the commit in BUILD.txt at the root of the packaged output', () => {
+    const hook = read('desktop/afterPack.cjs');
+    // written into appOutDir, which is the zip root for both platforms, and it carries the commit rather than only the file name
+    expect(hook).toContain("path.join(context.appOutDir, 'BUILD.txt')");
+    expect(hook).toContain("git(['rev-parse', 'HEAD'])");
+    // a dirty tree must say so: a sha on a dirty build names a commit the bytes do not match
+    expect(hook).toContain('working tree was DIRTY at build time');
+  });
+
   it('carries Electron\'s own notices, which electron-builder leaves out of a macOS .app', () => {
     const chromium = read('desktop/build/electron-notices/LICENSES.chromium.html');
     const electron = read('desktop/build/electron-notices/LICENSE.electron.txt');

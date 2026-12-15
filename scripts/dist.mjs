@@ -177,6 +177,9 @@ function distMobile(platform) {
 const targets = {
   web: () => distWeb(),
   mac: () => distDesktop('mac'),
+  // The Mac zip on its own: the reproducible artifact on a Linux host, where the dmg target cannot be built (dmg-license pulls
+  // iconv-corefoundation, which is darwin-only). It is a zip, never a dmg, and it proves packaging, not a launched app.
+  'mac-zip': () => distDesktop('mac:zip'),
   win: () => distDesktop('win'),
   linux: () => distDesktop('linux'),
   android: () => distMobile('android'),
