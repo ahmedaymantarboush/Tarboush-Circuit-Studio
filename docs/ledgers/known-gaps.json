@@ -655,12 +655,12 @@
     {
       "id": "package-engine-redistribution",
       "area": "packaging",
-      "summary": "The packaged desktop/Mac app is built WITHOUT the ESP32/ESP32-S3 engine and mask ROMs. Shipping them inside the app would redistribute MIT and Apache-2.0 material without their copyright and license notices. The web and local-build path fetches them onto the user's own machine and is not affected.",
+      "summary": "The packaged desktop app ships the esp32sim engine and the two Espressif mask ROMs inside the bundle (web/esp32sim/engine.wasm, roms/*.elf). Shipping them means carrying their licence texts, so the bundle carries the engine's MIT text and the ROM release's Apache-2.0 text next to the NOTICE that names both. The web and local-build path fetches the same files onto the user's own machine and is unaffected.",
       "severity": "medium",
       "status": "open",
       "owner": "integration",
       "evidence": "desktop/package.json",
-      "nextStep": "Before any engine-in-package build: include the engine pin MIT LICENSE (github.com/mikroverk/esp32sim at the pinned commit) and the ROM release Apache-2.0 LICENSE (espressif/esp-rom-elfs, pinned release) in the app, check whether the ROM release has a NOTICE file, account for the licenses of Rust dependencies linked into the engine binary, and use an explicit resource allowlist instead of the whole vendor folder. Security re-review before enabling. What was covered when: the engine pin MIT LICENSE and the ROM Apache-2.0 LICENSE were covered at packaging time on 2026-11-29; Rust std and compiler-builtins were covered on 2026-12-05, after a Cargo.lock inventory (bb8300680daa, 14 packages, all esp32sim workspace members, no crates.io or git sources) showed nothing third-party is linked, so the notices file names Rust std, MIT OR Apache-2.0, copyright The Rust Project Developers, statically linked because the engine is built with std rather than no_std, and points at the MIT and Apache-2.0 texts already carried for the engine and the ROM. The desktop path that carries them is proven on a packed Linux build, not macOS.",
+      "nextStep": "Remaining before a public release: use an explicit resource allowlist instead of copying the whole vendor folder into public/esp32sim, and run the security re-review that was deferred. Licence texts are in place as of this row's correction: engines/esp32sim/LICENSE-MIT-esp32sim.txt is the MIT text from the pinned engine commit, engines/esp32sim/LICENSE-APACHE-2.0.txt is the esp-rom-elfs LICENSE at release 20260528 (it previously held SheetJS's copy of the Apache text, which named the wrong copyright holder), and desktop/build/electron-notices carries Electron's LICENSE and LICENSES.chromium.html into both platforms because electron-builder leaves them out of a macOS .app.",
       "added": "2026-11-29"
     },
     {
