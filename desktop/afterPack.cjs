@@ -52,7 +52,7 @@ function writeBuildInfo(context) {
   const lines = [
     'Tarboush Circuit Studio',
     `commit: ${sha}${dirty ? ' (working tree was DIRTY at build time: this artifact does not match the commit)' : ''}`,
-    `built: ${new Date().toISOString()}`,
+    `built: ${git(['show', '-s', '--format=%cI', sha || 'HEAD']) || 'unknown'} (committer date of the commit, not the moment of this build)`,
     `electron: ${electronVersion}`,
     `platform: ${context.electronPlatformName}`,
     'signing: none (unsigned build; macOS needs right-click Open, Windows shows the SmartScreen warning)',

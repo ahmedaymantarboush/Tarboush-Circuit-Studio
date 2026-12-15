@@ -46,6 +46,13 @@ describe('licence texts carried by the packaged app', () => {
     expect(hook).toContain("git(['rev-parse', 'HEAD'])");
     // a dirty tree must say so: a sha on a dirty build names a commit the bytes do not match
     expect(hook).toContain('working tree was DIRTY at build time');
+    // the built line is the commit's committer date, not the wall clock, so the file is a function of the sha
+    expect(hook).toContain("git(['show', '-s', '--format=%cI', sha || 'HEAD'])");
+    expect(hook).not.toContain('new Date().toISOString()');
+    // and the bundle's own build note comes from the same place, or every build renames the bundle
+    const vite = read('vite.config.ts');
+    expect(vite).toContain("execFileSync('git', ['show', '-s', '--format=%cI', 'HEAD']");
+    expect(vite).not.toContain('new Date().toISOString()');
   });
 
   it('carries Electron\'s own notices, which electron-builder leaves out of a macOS .app', () => {

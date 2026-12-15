@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
+import { execFileSync } from 'node:child_process';
 import react from '@vitejs/plugin-react';
 import { createStudioApi } from './server/api.mjs';
 import { esp32simWebPlugin } from './server/esp32simWebPlugin.mjs';
@@ -75,13 +76,29 @@ export const esp32simWorkerBuild = {
   rollupOptions: { output: { entryFileNames: 'assets/[name].js' } },
 };
 
+
+/** The committer date of HEAD as "YYYY-MM-DD HH:MM UTC", or 'unknown' outside a git checkout. */
+function commitTime(): string {
+  try {
+    const iso = execFileSync('git', ['show', '-s', '--format=%cI', 'HEAD'], { encoding: 'utf8' }).trim();
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'unknown';
+    return `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  } catch {
+    return 'unknown';
+  }
+}
+
 export default defineConfig({
   base: './',
   // The dev server watches the project, and .cache holds build output that is not source: the Rust target directory for the
   // engine alone is thousands of files, and watching it exhausts the OS file-watcher limit and kills `npm start` with ENOSPC
   // before the app is reachable. Nothing under .cache is imported by the app.
   server: { watch: { ignored: ['**/.cache/**'] } },
-  define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC') },
+  // The build note names the commit, not the moment the machine ran: a wall-clock stamp here made every build produce a
+  // different bundle hash from identical sources, so the packaged app could never be reproduced byte for byte. The committer
+  // date of HEAD is a property of the commit, so the same sha always yields the same bundle.
+  define: { __BUILD_TIME__: JSON.stringify(commitTime()) },
   worker: esp32simWorkerBuild,
   plugins: [react(), workspaceProjectsPlugin(), studioBackendPlugin(), esp32simWebPlugin()],
 });
