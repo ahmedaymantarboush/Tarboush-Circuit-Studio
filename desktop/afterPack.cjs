@@ -62,7 +62,13 @@ function writeBuildInfo(context) {
     'this file is written by desktop/afterPack.cjs; it is not part of the application',
     '',
   ];
-  fs.writeFileSync(path.join(context.appOutDir, 'BUILD.txt'), lines.join('\n'));
+  const text = lines.join('\n');
+  fs.writeFileSync(path.join(context.appOutDir, 'BUILD.txt'), text);
+  // A macOS zip packs only the .app, so the file at the output root never reaches the archive; put it inside the bundle too.
+  if (context.electronPlatformName === 'darwin') {
+    const resources = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources');
+    fs.writeFileSync(path.join(resources, 'BUILD.txt'), text);
+  }
 }
 
 exports.default = async function afterPack(context) {

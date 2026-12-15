@@ -41,6 +41,8 @@ describe('licence texts carried by the packaged app', () => {
     const hook = read('desktop/afterPack.cjs');
     // written into appOutDir, which is the zip root for both platforms, and it carries the commit rather than only the file name
     expect(hook).toContain("path.join(context.appOutDir, 'BUILD.txt')");
+    // a macOS zip packs only the .app, so the copy inside Contents/Resources is the one that reaches the archive
+    expect(hook).toContain("'Contents', 'Resources');\n    fs.writeFileSync(path.join(resources, 'BUILD.txt'), text);");
     expect(hook).toContain("git(['rev-parse', 'HEAD'])");
     // a dirty tree must say so: a sha on a dirty build names a commit the bytes do not match
     expect(hook).toContain('working tree was DIRTY at build time');
