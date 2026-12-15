@@ -33,7 +33,7 @@ const EXEMPT: Record<string, string> = {
   'gateEnv.test.ts': 'checks env scrubbing on literal strings; names ESP32SIM_DIR only as data',
   'ledgerEvidenceResolution.test.ts': 'checks ledger evidence path resolution; names the install.json path as data',
   'sourcesLedgerExternalTool.test.ts': 'checks the shipping scan on temp trees; names XTENSA_CACHE_DIR as data',
-  'packagedLicences.test.ts': 'reads the licence texts tracked in engines/esp32sim/ and desktop/build/, which are in the repo, not the installed engine',
+  'packagedLicences.test.ts': 'reads the licence texts as data: tracked files in engines/esp32sim/ and desktop/build/, not the installed engine',
 };
 const NEEDS_DIR = files.filter((f) => !(f in EXEMPT));
 // Measured with the engine hidden (2026-12-04): 14 to 15 files red depending on load. Floors, not equalities; every file that reads the dir is separately required red above.
@@ -72,7 +72,7 @@ describe('engine hidden under ESP32SIM_REQUIRED=1: the engine-dependent files go
   it('the exemption list is pinned: adding or removing a file is a second, deliberate edit here', () => {
     expect(Object.keys(EXEMPT).sort()).toEqual([
       'esp32s3EngineCard.test.ts', 'esp32simEngineLib.test.ts', 'esp32simIpc.test.ts', 'esp32simPinBridge.test.ts', 'esp32simRomIpc.test.ts',
-      'esp32simWeb.test.ts', 'esp32simWebStack.test.ts', 'gateDumpGuard.test.ts', 'gateEnv.test.ts', 'ledgerEvidenceResolution.test.ts', 'sourcesLedgerExternalTool.test.ts',
+      'esp32simWeb.test.ts', 'esp32simWebStack.test.ts', 'gateDumpGuard.test.ts', 'gateEnv.test.ts', 'ledgerEvidenceResolution.test.ts', 'packagedLicences.test.ts', 'sourcesLedgerExternalTool.test.ts',
     ]);
   });
 
