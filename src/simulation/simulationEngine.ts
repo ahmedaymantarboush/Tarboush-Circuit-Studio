@@ -267,6 +267,7 @@ export class SimulationEngine {
           const drives: McuRuntimePinMap = {};
           for (const r of this.runners.values()) Object.assign(drives, r.getPinDrives());
           Object.assign(drives, this.shiftRegisterDrives(), this.i2cPinDrives());
+          this.dropCameraOwnedDrives(drives);
           this.latestTelemetry = solveCircuitElectricalNetwork(
             this.project, drives, this.scratchSpiceMemory(), 0.016, this.customBoards, this.customComponents, { dcOp: true }
           );
@@ -838,6 +839,43 @@ export class SimulationEngine {
 
   /** One UART line per key per UART_EVENT_MIN_GAP_MS: a busy bus must not push every other protocol event out of the
       80-line log. What was held back is counted into the next line for that key, never dropped silently. */
+  /** Pins already reported as camera-owned in this run: one line per pin, because a drive inside loop() would bury everything else. */
+  private cameraPinNotes = new Set<string>();
+  /** boardId -> owned pins the sketch has tried to drive this run, shown in the camera panel. */
+  private cameraConflicts: Record<string, number[]> = {};
+
+  /**
+   * Drop drives on pins the board's camera owns while it is initialized, and say so once per pin per run.
+   *
+   * On the board the sensor holds those pads, so a digitalWrite there does nothing; the app used to move the pin anyway, which
+   * taught a behaviour the hardware does not have (ledger s3-cam-pins-shared-with-camera). The owned set comes from the camera
+   * model, which knows the board's camera wiring, and is empty whenever the camera is off or was deinitialized.
+   */
+  private dropCameraOwnedDrives(drives: McuRuntimePinMap): void {
+    for (const [boardId, st] of Object.entries(this.peripheralState.cameras)) {
+      if (!st?.initialized || !st.ownedPins?.length) continue;
+      for (const pin of st.ownedPins) {
+        const key = `${boardId}:GPIO${pin}`;
+        if (!(key in drives)) continue;
+        delete drives[key];
+        const seen = (this.cameraConflicts[boardId] ??= []);
+        if (!seen.includes(pin)) seen.push(pin);
+        const noteKey = `${boardId}:cam${pin}`;
+        if (this.cameraPinNotes.has(noteKey)) continue;
+        this.cameraPinNotes.add(noteKey);
+        this.protocolEvents.unshift({
+          id: `${Date.now()}-camera-pin-${Math.random().toString(36).slice(2, 7)}`,
+          timeMs: Math.round(this.simTimeMs),
+          bus: 'Sim',
+          boardId,
+          summary: `GPIO${pin} is owned by the camera`,
+          detail: `The sketch drives GPIO${pin}, which the camera on this board owns while it is initialized: the write does nothing, as on the board.`,
+        });
+        if (this.protocolEvents.length > 80) this.protocolEvents.pop();
+      }
+    }
+  }
+
   private uartNote(boardId: string, key: string, summary: string, detail: string, count = 1): void {
     const k = this.uartEvKeys.get(key) ?? { lastMs: -Infinity, pending: 0 };
     if (this.simTimeMs - k.lastMs < UART_EVENT_MIN_GAP_MS) { k.pending += count; k.held = { boardId, summary, detail }; this.uartEvKeys.set(key, k); return; }
@@ -1053,6 +1091,7 @@ export class SimulationEngine {
     this.routeUartPads();
     this.routePwmPads();
     Object.assign(allPinDrives, this.shiftRegisterDrives(), this.i2cPinDrives());
+    this.dropCameraOwnedDrives(allPinDrives);
 
     // Update interactive PWM servos connected to PWM pins
     for (const comp of this.project.components) {
@@ -1220,6 +1259,13 @@ export class SimulationEngine {
   }
 
   public getPeripheralState(): PeripheralVisualState {
+    // The camera panel says which owned pins the sketch is driving, so a student whose LED stopped working sees why without
+    // reading the protocol log. Cleared for a board whose camera is off: a drive there is not a conflict.
+    for (const [boardId, pins] of Object.entries(this.cameraConflicts)) {
+      const st = this.peripheralState.cameras[boardId];
+      if (!st) continue;
+      st.conflictPins = st.initialized ? [...pins] : [];
+    }
     return this.peripheralState;
   }
 

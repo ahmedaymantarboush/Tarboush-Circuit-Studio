@@ -179,6 +179,11 @@ export const CameraPreview: React.FC<Props> = ({ spec, state, config, boardId = 
             <div>frames #{state.frames}{state.lastFrameBytes ? ` · last ${(state.lastFrameBytes / 1024).toFixed(1)} KB` : ''}</div>
             <div>buffers held {state.outstanding}/{state.buffers ?? '?'}</div>
             <div style={{ color: 'var(--text-faint)' }}>{source === 'pattern' ? 'test pattern' : source === 'image' ? 'your picture' : 'host camera'}: no lens, exposure or noise model</div>
+            {state.conflictPins?.length ? (
+              <div style={{ color: 'var(--syn-err)' }}>
+                GPIO{state.conflictPins.join(', GPIO')} {state.conflictPins.length > 1 ? 'are' : 'is'} owned by the camera: the sketch's writes there do nothing
+              </div>
+            ) : null}
             {state.error && <div style={{ color: 'var(--syn-err)' }}>{state.error}</div>}
           </>
         ) : (

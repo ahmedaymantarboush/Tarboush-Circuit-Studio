@@ -49,6 +49,10 @@ export interface CameraVisualState {
   outstanding: number;
   /** Frame buffers in the pool (camera_config_t.fb_count), set at init. */
   buffers?: number;
+  /** The GPIOs the sensor owns while the camera is initialized, from the board's camera wiring. Empty when it is off. */
+  ownedPins?: number[];
+  /** Owned pins the sketch tried to drive this run: filled by the engine when it drops such a drive. */
+  conflictPins?: number[];
   error?: string;
 }
 
@@ -98,6 +102,17 @@ export class VirtualCamera {
     this.onChange({ ...this.state });
   }
 
+  /**
+   * The GPIOs the sensor owns while it is initialized: the board's camera wiring, from the sensor map the probe checks
+   * against. A sketch that drives one of these after esp_camera_init succeeds is driving a pad the sensor holds, which on the
+   * board does nothing; the engine drops the drive and says so. PWDN is -1 on boards without one, so it is filtered out.
+   */
+  sensorPins(): number[] {
+    const p = this.spec.pins;
+    return [p.d0, p.d1, p.d2, p.d3, p.d4, p.d5, p.d6, p.d7, p.xclk, p.pclk, p.vsync, p.href, p.siod, p.sioc, p.pwdn]
+      .filter((n) => typeof n === 'number' && n >= 0);
+  }
+
   /** config: camera_config_t fields as set by the sketch. Returns esp_err_t. */
   init(config: Record<string, unknown>): number {
     if (this.state.initialized) {
@@ -143,6 +158,7 @@ export class VirtualCamera {
     const q = num(config.jpeg_quality, 12);
     this.state.quality = Math.max(0, Math.min(63, q));
     this.state.initialized = true;
+    this.state.ownedPins = this.sensorPins();
     this.state.error = undefined;
     this.state.outstanding = 0;
     this.state.buffers = this.fbCount;
@@ -165,6 +181,7 @@ export class VirtualCamera {
   deinit(): number {
     if (!this.state.initialized) return ESP_ERR_INVALID_STATE;
     this.state.initialized = false;
+    this.state.ownedPins = [];
     this.state.outstanding = 0;
     this.publish();
     return 0;

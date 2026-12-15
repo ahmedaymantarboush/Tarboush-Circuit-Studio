@@ -22,6 +22,20 @@ const flush = () => act(async () => { await Promise.resolve(); await Promise.res
 
 afterEach(() => { document.body.innerHTML = ''; (hostLive.list() as { partId: string; kind: 'video' | 'audio' }[]).forEach((d) => hostLive.remove(d.partId, d.kind)); });
 
+  it('says which pins the camera owns when the sketch drives one of them', async () => {
+    // The row this comes from: a student whose LED stopped working will not read the notice list, so the panel says it here.
+    const withConflict = { ...(state as object), conflictPins: [5, 18] } as never;
+    const m = mount(<CameraPreview spec={spec} state={withConflict} config={{ source: 'pattern' }} boardId="b1" boardName="U1" />);
+    await flush();
+    expect(m.host.textContent).toMatch(/GPIO5, GPIO18 are owned by the camera/);
+    expect(m.host.textContent).toMatch(/writes there do nothing/);
+    m.unmount();
+    const clean = mount(<CameraPreview spec={spec} state={state} config={{ source: 'pattern' }} boardId="b1" boardName="U1" />);
+    await flush();
+    expect(clean.host.textContent).not.toMatch(/owned by the camera/);
+    clean.unmount();
+  });
+
 describe('CameraPreview with the webcam source', () => {
   it('does NOT open the camera just because firmware initialised the sensor; waits for an explicit click', async () => {
     const gum = vi.fn();
