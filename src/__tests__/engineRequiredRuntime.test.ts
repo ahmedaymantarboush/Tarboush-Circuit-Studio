@@ -33,6 +33,7 @@ const EXEMPT: Record<string, string> = {
   'gateEnv.test.ts': 'checks env scrubbing on literal strings; names ESP32SIM_DIR only as data',
   'ledgerEvidenceResolution.test.ts': 'checks ledger evidence path resolution; names the install.json path as data',
   'sourcesLedgerExternalTool.test.ts': 'checks the shipping scan on temp trees; names XTENSA_CACHE_DIR as data',
+  'packagedLicences.test.ts': 'reads the licence texts tracked in engines/esp32sim/ and desktop/build/, which are in the repo, not the installed engine',
 };
 const NEEDS_DIR = files.filter((f) => !(f in EXEMPT));
 // Measured with the engine hidden (2026-12-04): 14 to 15 files red depending on load. Floors, not equalities; every file that reads the dir is separately required red above.
