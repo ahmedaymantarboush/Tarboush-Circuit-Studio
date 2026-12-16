@@ -36,6 +36,24 @@ function copyElectronNotices(context) {
 
 
 /**
+ * The project's own licence. The notices above are the third parties'; the text that covers our own code was the one file no
+ * package carried, so the 15 December build shipped Electron's, Chromium's and the engine's texts and nothing that says what
+ * the rest of the application is licensed under. Copied from the repo root into the same places the notices go, and the build
+ * fails rather than ship a package without it.
+ */
+function copyProjectLicence(context) {
+  const licence = path.join(__dirname, '..', 'LICENSE.md');
+  if (!fs.existsSync(licence)) throw new Error(`The project's own LICENSE.md is missing from ${licence}; the package would ship without it.`);
+  if (context.electronPlatformName === 'darwin') {
+    const resources = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources');
+    fs.copyFileSync(licence, path.join(resources, 'LICENSE.md'));
+    return;
+  }
+  fs.copyFileSync(licence, path.join(context.appOutDir, 'LICENSE.md'));
+}
+
+
+/**
  * The artifact has to name the commit it was built from. The 14 December build did not: the only claim was the file name, and the
  * bundle's own contents named no sha at all. This writes BUILD.txt at the root of the packaged output (the zip root for both
  * platforms) with the commit, whether the tree was dirty when it was built, the Electron version and the licence files carried.
@@ -56,7 +74,8 @@ function writeBuildInfo(context) {
     `electron: ${electronVersion}`,
     `platform: ${context.electronPlatformName}`,
     'signing: none (unsigned build; macOS needs right-click Open, Windows shows the SmartScreen warning)',
-    'licence texts carried: LICENSE.electron.txt, LICENSES.chromium.html, web/esp32sim/NOTICE,',
+    'licence texts carried: LICENSE.md (the project\'s own Apache-2.0 text), LICENSE.electron.txt, LICENSES.chromium.html,',
+    '  web/esp32sim/NOTICE,',
     '  web/esp32sim/LICENSE-APACHE-2.0.txt (esp-rom-elfs release 20260528), web/esp32sim/LICENSE-MIT-esp32sim.txt',
     'engine: esp32sim built from engines/esp32sim/pin.json, with the mask ROMs from the same pin',
     'this file is written by desktop/afterPack.cjs; it is not part of the application',
@@ -88,6 +107,7 @@ exports.default = async function afterPack(context) {
   }
   fs.rmSync(marker, { force: true });
   copyElectronNotices(context);
+  copyProjectLicence(context);
   writeBuildInfo(context);
   await adhocSign(context);
 };

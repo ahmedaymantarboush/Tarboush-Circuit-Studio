@@ -55,6 +55,24 @@ describe('licence texts carried by the packaged app', () => {
     expect(vite).not.toContain('new Date().toISOString()');
   });
 
+  it('carries the project\'s own licence, not only the third parties\' notices', () => {
+    // The 15 December build carried Electron's, Chromium's and the engine's texts and nothing covering our own code.
+    const own = read('LICENSE.md');
+    expect(own).toContain('Apache License');
+    expect(own).toContain('Version 2.0, January 2004');
+    const hook = read('desktop/afterPack.cjs');
+    // the source is the repo's own file, and a missing one fails the build rather than shipping a package without it
+    expect(hook).toContain("path.join(__dirname, '..', 'LICENSE.md')");
+    expect(hook).toContain("The project's own LICENSE.md is missing from");
+    // it lands in both outputs, at the same places the notices go: the Mac bundle's Resources and the Windows payload root
+    expect(hook).toContain("fs.copyFileSync(licence, path.join(resources, 'LICENSE.md'))");
+    expect(hook).toContain("fs.copyFileSync(licence, path.join(context.appOutDir, 'LICENSE.md'))");
+    // and the build note says the package carries it, or BUILD.txt under-reports what shipped
+    expect(hook).toContain("LICENSE.md (the project\\'s own Apache-2.0 text)");
+    // the copy is wired into the pack, not only defined
+    expect(hook).toContain('copyProjectLicence(context);');
+  });
+
   it('carries Electron\'s own notices, which electron-builder leaves out of a macOS .app', () => {
     const chromium = read('desktop/build/electron-notices/LICENSES.chromium.html');
     const electron = read('desktop/build/electron-notices/LICENSE.electron.txt');
