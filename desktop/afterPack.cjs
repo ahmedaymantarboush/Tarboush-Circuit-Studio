@@ -1,6 +1,7 @@
 // electron-builder afterPack: flip the Electron fuses first, check them, then (macOS only) ad-hoc sign.
 // Order matters: flipping changes the binary, so the signature has to come after it.
 const { applyFuses, readFuses, diffFuses, binaryPathFor } = require('./fuses.cjs');
+const { fixAsarIntegrityPath } = require('./asarIntegrityPath.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const adhocSign = require('./adhocSign.cjs').default;
@@ -50,6 +51,20 @@ function copyProjectLicence(context) {
     return;
   }
   fs.copyFileSync(licence, path.join(context.appOutDir, 'LICENSE.md'));
+}
+
+
+/**
+ * Windows asar integrity: the resource must name the asar the way Windows builds the path, and the escape makes that
+ * payload one byte longer than the one electron-builder writes, so asarIntegrityPath.cjs relocates it inside .rsrc and
+ * repoints the data entry rather than swapping a byte. Windows only: the Mac integrity entry is a plist key with forward
+ * slashes and must not be touched.
+ */
+function fixWindowsAsarIntegrityPath(context) {
+  if (context.electronPlatformName !== 'win32') return;
+  const exe = binaryPathFor(context);
+  const { changed, buf } = fixAsarIntegrityPath(fs.readFileSync(exe));
+  if (changed) fs.writeFileSync(exe, buf);
 }
 
 
@@ -108,6 +123,7 @@ exports.default = async function afterPack(context) {
   fs.rmSync(marker, { force: true });
   copyElectronNotices(context);
   copyProjectLicence(context);
+  fixWindowsAsarIntegrityPath(context);
   writeBuildInfo(context);
   await adhocSign(context);
 };
