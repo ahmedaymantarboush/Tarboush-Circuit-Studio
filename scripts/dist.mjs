@@ -82,6 +82,11 @@ function removeTargetOutput(flag) {
 }
 
 function distDesktop(flag) {
+  // The target key is 'mac-zip' (npm script dist:mac:zip) while the pack itself is a mac pack: the fuse check and the
+  // cleanup compare against the platform, so they get the platform, not the npm script name. Before this, 'mac:zip'
+  // matched nothing in either, so the post-pack fuse check found no binary, threw, and the cleanup died on an undefined
+  // helper - the run always ended with "own is not a function" and the fuse check never ran for that target.
+  const platform = flag.split(':')[0];
   const desktop = path.join(root, 'desktop');
   ensureDeps(desktop);
   seedCache(electronCache, process.env.ELECTRON_CACHE,
@@ -100,13 +105,13 @@ function distDesktop(flag) {
       CSC_IDENTITY_AUTO_DISCOVERY: 'false',
     });
   } catch (e) {
-    if (fs.existsSync(FUSE_MARKER)) { removeTargetOutput(flag); throw new FuseCheckError(`${flag}: the fuses did not match after packing (afterPack.cjs), output removed. ${e.message}`); }
+    if (fs.existsSync(FUSE_MARKER)) { removeTargetOutput(platform); throw new FuseCheckError(`${flag}: the fuses did not match after packing (afterPack.cjs), output removed. ${e.message}`); }
     throw e;
   }
   try {
-    checkPackedFuses(flag);
+    checkPackedFuses(platform);
   } catch (e) {
-    removeTargetOutput(flag);
+    removeTargetOutput(platform);
     throw new FuseCheckError(`${flag}: ${e.message} (output removed)`);
   }
 }

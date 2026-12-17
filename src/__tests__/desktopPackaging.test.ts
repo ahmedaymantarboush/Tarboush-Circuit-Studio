@@ -117,3 +117,22 @@ describe('rustup pin helper', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
+
+// The mac zip target is reached by its npm script name, but the fuse check and the cleanup below it work in platforms. The
+// two disagreed once: 'mac:zip' matched nothing in checkPackedFuses, which threw, and removeTargetOutput looked up an
+// undefined helper and died with "own is not a function", so the run always ended non-zero and the post-pack fuse check
+// never ran for that target. These read the hook, which is where the fix lives.
+describe('dist target flags', () => {
+  const dist = fs.readFileSync(path.join(root, 'scripts', 'dist.mjs'), 'utf8');
+  it('gives the fuse check and the cleanup the platform, not the npm script name', () => {
+    expect(dist).toContain("const platform = flag.split(':')[0];");
+    expect(dist).toContain('checkPackedFuses(platform);');
+    expect(dist).toContain('removeTargetOutput(platform);');
+    // the map those two use is keyed by platform, so a name with a colon in it can never reach it
+    expect(dist).toContain("mac: (n) =>");
+    expect(dist).toContain("win: (n) =>");
+    expect(dist).toContain("linux: (n) =>");
+    // and the target itself still exists, under the name the release scripts call
+    expect(dist).toContain("'mac-zip': () => distDesktop('mac:zip')");
+  });
+});
