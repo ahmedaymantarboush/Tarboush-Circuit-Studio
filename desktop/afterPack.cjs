@@ -54,6 +54,35 @@ function copyProjectLicence(context) {
 
 
 /**
+ * Windows asar integrity: the resource has to name the asar the way Windows builds the path.
+ * Electron (shell/common/asar/archive_win.cc) keys its integrity cache by the asar's path relative to the assets directory,
+ * computed with base::FilePath, so on Windows the key is "resources\\app.asar" with a backslash. electron-builder writes that
+ * key with path.join, which uses the HOST separator, so a Windows package cross-built on Linux carries "resources/app.asar",
+ * the lookup misses, and the app aborts at startup with "Failed to find file integrity info" before any window appears.
+ * Found by running the 16 December Windows build: it never started on any machine.
+ * The rewrite is a same-length in-place byte edit inside the resource data, so no PE offset moves and the hash is untouched.
+ */
+function fixAsarIntegrityPath(context) {
+  if (context.electronPlatformName !== 'win32') return;
+  const exe = binaryPathFor(context);
+  const from = Buffer.from('"file":"resources/app.asar"', 'utf8');
+  const to = Buffer.from('"file":"resources\\app.asar"', 'utf8');
+  if (to.length !== from.length) throw new Error('the asar integrity rewrite must not change the length of the resource');
+  const data = fs.readFileSync(exe);
+  const at = data.indexOf(from);
+  if (at < 0) {
+    if (data.indexOf(to) >= 0) return;
+    throw new Error(`the asar integrity entry ${from.toString()} is not in ${exe}; a Windows build without it cannot start, so this must not pass silently.`);
+  }
+  if (data.indexOf(from, at + 1) >= 0) throw new Error(`more than one asar integrity entry in ${exe}; refusing to guess which one the app will look up.`);
+  to.copy(data, at);
+  fs.writeFileSync(exe, data);
+  const after = fs.readFileSync(exe);
+  if (after.indexOf(to) < 0 || after.indexOf(from) >= 0) throw new Error(`the asar integrity path in ${exe} did not take the backslash form; the Windows app would not start.`);
+}
+
+
+/**
  * The artifact has to name the commit it was built from. The 14 December build did not: the only claim was the file name, and the
  * bundle's own contents named no sha at all. This writes BUILD.txt at the root of the packaged output (the zip root for both
  * platforms) with the commit, whether the tree was dirty when it was built, the Electron version and the licence files carried.
@@ -108,6 +137,7 @@ exports.default = async function afterPack(context) {
   fs.rmSync(marker, { force: true });
   copyElectronNotices(context);
   copyProjectLicence(context);
+  fixAsarIntegrityPath(context);
   writeBuildInfo(context);
   await adhocSign(context);
 };
