@@ -15,7 +15,9 @@ describe('desktop package file list', () => {
   // them would put a build helper inside the app and make @electron/fuses a runtime dependency of the packaged build.
   // The rule is stated here, not a skip list: the runtime graph starts at main.cjs and preload.cjs, and the three hooks are named with the reason.
   // Nothing is outside the runtime graph on purpose any more: the dormant real-Wi-Fi slices (netPolicy, netGrants, netConsent) were deleted under Security's ruling of 2026-12-05, so UNWIRED is empty and the inventory test fails if a desktop module stops being reachable.
-  const BUILD_HOOKS = ['afterPack.cjs', 'adhocSign.cjs', 'fuses.cjs'];
+  // asarIntegrityPath.cjs is the rewrite afterPack applies to the Windows executable's asar-integrity resource: a build
+  // host concern, so it belongs here and never in build.files.
+  const BUILD_HOOKS = ['afterPack.cjs', 'adhocSign.cjs', 'fuses.cjs', 'asarIntegrityPath.cjs'];
   const ENTRY_POINTS = ['main.cjs', 'preload.cjs'];
   const requiresOf = (f: string) =>
     [...fs.readFileSync(path.join(desktop, f), 'utf8').matchAll(/\b(?:require|import)\s*\(\s*'(\.[^'\n]*\.cjs)'\s*\)/g)].map((m) => path.normalize(m[1]).replace(/^\.\//, ''));
